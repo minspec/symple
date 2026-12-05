@@ -43,7 +43,7 @@ Keep `xormania/symfony-dev` completely independent of UXor recipes and demo code
 to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
 configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
 `composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,
-`composer.lock`, `resources/mago/Dockerfile`, `src/Preparation/SymfonyPreparation.php`, and tests together
+`composer.lock`, `resources/mago/Dockerfile`, `src/Preparation/PreparationSnapshot.php`, and tests together
 when upgrading either provider.
 
 ## Generated documentation

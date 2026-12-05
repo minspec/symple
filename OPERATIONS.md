@@ -16,16 +16,18 @@ The standalone CLI defaults project operations to the current directory. It requ
 
 ## Set up and inspect the development environment
 
-By default (`extra.symfony-dev.auto-setup: false`), installing `xormania/symfony-dev` initializes Symfony AI Mate without writing application configuration files. Use `setup` to preview proposed files, inspect dependency compatibility, reconcile configuration, or add a Serena MCP binding without running Composer or Symfony:
+By default (`extra.symfony-dev.auto-setup: false`), installing `xormania/symfony-dev` writes no project files and does not initialize Symfony AI Mate — it only refreshes Mate discovery if `mate/extensions.php` already exists. To initialize Mate on a fresh checkout, run `vendor/bin/mate init` and `vendor/bin/mate discover --composer` (or opt into `extra.symfony-dev.auto-setup: true`). Use `setup` to preview proposed files, inspect dependency compatibility, reconcile configuration, or add a Serena MCP binding without running Composer or Symfony:
 
 ```sh
+vendor/bin/mate init
+vendor/bin/mate discover --composer
 vendor/bin/symfony-dev setup --project-root=/app --format=json
 vendor/bin/symfony-dev setup --project-root=/app --apply --format=json
 vendor/bin/symfony-dev environment --project-root=/app --format=json
 vendor/bin/symfony-dev environment --project-root=/app --probe --trust-project-code --format=json
 ```
 
-`--apply` writes the proposed project configuration for enabled modules and preserves existing application files. Set `extra.symfony-dev.auto-setup` to `true` in `composer.json` only if you want Composer install/update to bootstrap missing configuration automatically.
+`--apply` writes the proposed project configuration for enabled modules and preserves existing application files. Set `extra.symfony-dev.auto-setup` to `true` in `composer.json` only if you want Composer install/update to initialize Mate and bootstrap missing configuration automatically.
 
 `xormania/symfony-dev` requires Symfony's debug pack and the Monolog Mate extension as part of its Composer installation. Symfony Flex can replace the debug pack and its nested profiler pack with direct component requirements. Setup and environment inspection report the installed components even when neither pack name appears in the lock. If a fork or the application itself provides or replaces a component, the report identifies which package satisfies Composer's constraint.
 
@@ -48,7 +50,7 @@ The corresponding Mate tools are `symfony_dev_project`, `symfony_dev_setup`, `sy
 
 ### Custom Composer directories
 
-With a project-local custom `vendor-dir`, invoke `symfony-dev mate` in Composer's configured binary directory. Mate 1.0 Beta1 resolves extension files under `<application>/vendor`; during a development install, `symfony-dev` creates a tracked relative `vendor` compatibility link when the path is unused and preserves any pre-existing directory, file, or foreign symlink. `symfony-dev detach --apply` and Composer plugin uninstall remove only an identifiable `symfony-dev`-created compatibility link.
+With a project-local custom `vendor-dir`, invoke `symfony-dev mate` in Composer's configured binary directory. Mate 1.0 Beta1 resolves extension files under `<application>/vendor`; during a development install, `symfony-dev` creates a tracked relative `vendor` compatibility link only when `extra.symfony-dev.auto-setup` is `true` and the path is unused, preserving any pre-existing directory, file, or foreign symlink. With the default `auto-setup: false`, no `vendor` link is created automatically: standalone `<bin-dir>/symfony-dev` commands work without it, while Mate requires either creating a relative `vendor` symlink pointing to the configured `vendor-dir` before running `<bin-dir>/symfony-dev mate init` and `<bin-dir>/symfony-dev mate discover --composer` or opting into `extra.symfony-dev.auto-setup: true`. `symfony-dev detach --apply` and Composer plugin uninstall remove only an identifiable `symfony-dev`-created compatibility link.
 
 ## Prepare the providers on the Docker host
 

@@ -97,8 +97,11 @@ final class EnvironmentStatus
         }
 
         $next = [];
-        if ([] !== DevelopmentDependencies::missing($dependencies) || !$capabilities['mate']['configured']) {
+        if ([] !== DevelopmentDependencies::missing($dependencies)) {
             $next[] = 'Run Composer in the application PHP environment with development dependencies enabled.';
+        }
+        if (!$capabilities['mate']['configured']) {
+            $next[] = 'Run vendor/bin/mate init and vendor/bin/mate discover --composer (or enable extra.symfony-dev.auto-setup: true) to initialize Symfony AI Mate.';
         }
         if ($config->moduleEnabled('mago') && !$capabilities['mago']['configured']) {
             $next[] = 'Review the application configuration with symfony-dev setup and apply it with setup --apply.';

@@ -95,6 +95,22 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+def configured_state_dir(project=PROJECT):
+    composer = project / "composer.json"
+    try:
+        if composer.is_symlink() or not composer.is_file() or composer.stat().st_size > 1_048_576:
+            return ".symfony-dev"
+        raw = json.loads(composer.read_text(encoding="utf-8"))["extra"]["symfony-dev"]["state-dir"]
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
+        return ".symfony-dev"
+    if not isinstance(raw, str):
+        return ".symfony-dev"
+    normalized = re.sub(r"^(?:\./)+", "", raw.replace("\\", "/")).rstrip("/")
+    if not normalized or normalized.startswith("/") or re.search(r"[\x00-\x1f\x7f:]", normalized) or {"", ".", ".."} & set(normalized.split("/")):
+        return ".symfony-dev"
+    return normalized
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--write", action="store_true", help="Allow editing application files.")
@@ -124,11 +140,14 @@ def main():
             "web_dashboard_open_on_launch": False,
             "gui_log_window": False,
         })
+        ignored_paths = list(dict.fromkeys([
+            "var", ".serena", configured_state_dir(PROJECT), ".phpunit.cache", "public/assets",
+        ]))
         write_json(project / "project.yml", {
             "project_name": "application",
             "language_servers": ["mago"],
             "read_only": not args.write,
-            "ignored_paths": ["var", ".serena", ".symfony-dev", ".phpunit.cache", "public/assets"],
+            "ignored_paths": ignored_paths,
             "included_apis": [
                 "lsp.restart_language_server",
                 "lsp.get_diagnostics_for_file",

@@ -16,12 +16,14 @@ composer config 'allow-plugins.symfony/ai-mate-composer-plugin' true
 composer require --dev 'xormania/symfony-dev:^0.1'
 ```
 
-By default, `auto-setup` is `false` — installing the package does **not** write project configuration files until you review and apply a setup plan:
+By default, `auto-setup` is `false` — installing the package does **not** write project configuration files or initialize Symfony AI Mate until you opt in:
 
 ```sh
 vendor/bin/symfony-dev setup --format=json
 vendor/bin/symfony-dev setup --apply --format=json
 ```
+
+To initialize Symfony AI Mate tools on a fresh checkout, run `vendor/bin/mate init` and `vendor/bin/mate discover --composer` (or set `extra.symfony-dev.auto-setup` to `true`).
 
 ## Configure (`extra.symfony-dev`)
 
