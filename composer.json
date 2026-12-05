@@ -34,9 +34,6 @@
         "phpunit/phpunit": "^13.4",
         "symfony/filesystem": "^7.4 || ^8.0"
     },
-    "suggest": {
-        "xormania/uxor": "UXor Symfony UX Toolkit component catalog, offline references, workflows, and wiring checks"
-    },
     "autoload": {
         "psr-4": {
             "Xormania\\SymfonyDev\\": "src/"
