@@ -132,12 +132,18 @@ final class DeveloperEnvironmentTest extends TestCase
     public function testComposerDefaultAutoSetupFalseLeavesProjectUntouchedOnInstall(): void
     {
         mkdir($this->project.'/vendor/xormania/symfony-dev', 0777, true);
-        $this->writeInstalledPackages(['xormania/symfony-dev' => '0.1.0']);
+        mkdir($this->project.'/vendor/symfony/ai-mate/bin', 0777, true);
+        file_put_contents($this->project.'/vendor/symfony/ai-mate/bin/mate', "#!/usr/bin/env php\n<?php exit(0);\n");
+        $this->writeInstalledPackages([
+            'xormania/symfony-dev' => '0.1.0',
+            'symfony/ai-mate' => '1.0.0-BETA1',
+        ]);
         mkdir($this->project.'/vendor/bin');
-        file_put_contents($this->project.'/vendor/bin/mate', "<?php exit(0);\n");
-        mkdir($this->project.'/mate');
-        file_put_contents($this->project.'/mate/config.php', "<?php return [];\n");
-        file_put_contents($this->project.'/mate/extensions.php', "<?php return [];\n");
+        copy($this->project.'/vendor/symfony/ai-mate/bin/mate', $this->project.'/vendor/bin/mate');
+        file_put_contents($this->project.'/AGENTS.md', "# Project instructions\n");
+        file_put_contents($this->project.'/CLAUDE.md', "# Claude instructions\n");
+        // Intentionally do NOT pre-create mate/config.php or mate/extensions.php:
+        // default auto-setup: false must not run Mate init, write mate/, or edit AGENTS.md/composer.json.
         $before = $this->snapshot($this->project);
         $composerFile = getenv('COMPOSER');
         putenv('COMPOSER='.$this->project.'/composer.json');
@@ -149,6 +155,8 @@ final class DeveloperEnvironmentTest extends TestCase
             $dispatcher->dispatchScript(ScriptEvents::POST_INSTALL_CMD, true);
 
             self::assertSame($before, $this->snapshot($this->project));
+            self::assertFileDoesNotExist($this->project.'/mate/config.php');
+            self::assertFileDoesNotExist($this->project.'/mate/extensions.php');
             self::assertFileDoesNotExist($this->project.'/.symfony-dev/browser.mjs');
             self::assertFileDoesNotExist($this->project.'/mago.toml');
             self::assertFileDoesNotExist($this->project.'/application-executed');

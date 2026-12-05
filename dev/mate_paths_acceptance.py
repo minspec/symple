@@ -30,19 +30,33 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
     root.mkdir()
     config = {"vendor-dir": VENDOR, "bin-dir": BIN, "allow-plugins": {
         PACKAGE: True, "carthage-software/mago": True, "symfony/ai-mate-composer-plugin": True, "symfony/runtime": True}}
+    # Verify default auto-setup: false creates no vendor link, state dir, or Mate files on relocated install.
+    unopted = parent / "unopted"
+    unopted.mkdir()
+    unopted_manifest = {"name": "consumer/custom-paths-unopted", "type": "project", "config": config,
+                        "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
+    (unopted / "composer.json").write_text(json.dumps(unopted_manifest, indent=4) + "\n")
+    (unopted / "AGENTS.md").write_text("# Consumer-owned installation notes\n")
+    package = PACKAGE + ":" + candidate["package"]["version"]
+    run("composer.require-unopted", [*composer, "require", "--dev", package, *OPTIONS], unopted, timeout=600)
+    for forbidden in ("vendor", ".symfony-dev", "mate", "mago.toml"):
+        if os.path.lexists(unopted / forbidden):
+            raise RuntimeError(f"Default auto-setup: false unexpectedly created {forbidden} on relocated install")
+    if (unopted / "AGENTS.md").read_text() != "# Consumer-owned installation notes\n":
+        raise RuntimeError("Default auto-setup: false modified AGENTS.md on relocated install")
+
+    # Now exercise opt-in auto-setup: true with relocated vendor-dir and bin-dir.
     manifest = {"name": "consumer/custom-paths", "type": "project", "config": config,
+                "extra": {"symfony-dev": {"auto-setup": True}},
                 "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
     (root / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
     instructions = root / "AGENTS.md"
     owned_text = "# Consumer-owned installation notes\n"
     instructions.write_text(owned_text)
-    package = PACKAGE + ":" + candidate["package"]["version"]
     run("composer.require", [*composer, "require", "--dev", package, *OPTIONS], root, timeout=600)
     alias = root / "vendor"
     if not alias.is_symlink() or not alias.samefile(root / VENDOR):
         raise RuntimeError("The relocated install did not create a project-local link to its Composer dependencies")
-    # Apply explicit setup after verifying Mate compatibility link worked with default auto-setup: false.
-    run("symfony-dev.setup", [php, BIN + "/symfony-dev", "setup", "--apply", "--format=json"], root, allowed=(0, 2))
     mate = [php, BIN + "/symfony-dev", "mate"]
     check_application(root.resolve(), mate, VENDOR, BIN)
     if not (root / "mate/config.php").is_file() or not instructions.read_text().startswith(owned_text):

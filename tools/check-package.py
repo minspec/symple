@@ -627,13 +627,22 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     installed = application / "vendor" / PACKAGE_NAME
     if installed.is_symlink() or not installed.is_dir():
         raise RuntimeError("Independent consumer must install the archive, not a source symlink")
-    # Default auto-setup is false: installing the package must not write Mago or .symfony-dev files.
-    if (application / "mago.toml").exists() or (application / ".symfony-dev").exists():
-        raise RuntimeError("Default auto-setup: false must not write project setup files on Composer install")
+    # Default auto-setup is false: installing the package must not write setup files,
+    # initialize Mate, or mutate AGENTS.md / CLAUDE.md.
+    for untouched in ("mago.toml", ".symfony-dev", "mate/config.php", "mate/extensions.php"):
+        if (application / untouched).exists():
+            raise RuntimeError(f"Default auto-setup: false must not write {untouched} on Composer install")
+    if instructions_path.read_text() != custom_instructions:
+        raise RuntimeError("Default auto-setup: false must not edit AGENTS.md on Composer install")
+    if (application / "CLAUDE.md").read_text() != "# Application conventions\n\nKeep the project's panel layout.\n":
+        raise RuntimeError("Default auto-setup: false must not edit CLAUDE.md on Composer install")
     check_mate_versions(application)
     execute("mago.help", ["vendor/bin/symfony-dev-mago", "--help"], application)
     php = os.environ.get("PHP_BIN", "php")
     mate = [php, "vendor/bin/mate"]
+    # Explicit Mate initialization after default opt-in install.
+    execute("mate.init", [*mate, "init", "--no-interaction"], application)
+    execute("mate.discover", [*mate, "discover", "--composer", "--no-interaction"], application)
     check_install_handoff(application, php, consumer_sources, old_marker)
     environment.setup(application, php)
     first_instructions = instructions_path.read_text()

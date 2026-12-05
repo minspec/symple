@@ -7,7 +7,8 @@ Usage: symfony-dev-browser [--docker] [--output PATH] [--wait-for SELECTOR] [--t
 
 Visit a running HTTP(S) app with headless Chromium. Wait for page load and optionally
 a visible selector. Each wait defaults to 10000 ms. PATH defaults to
-var/symfony-dev/browser-diagnostics.json in the current project.
+SYMFONY_DEV_BROWSER_OUTPUT, then extra.symfony-dev.browser-output in composer.json,
+then var/symfony-dev/browser-diagnostics.json in the current project.
 
 Print the artifact path on stdout. Exit 0 for a clean visit, 1 for a recorded
 failure and 2 for a command or runtime error. The native runtime uses Node.js
@@ -21,7 +22,9 @@ fail() {
 }
 
 docker=false
-output=${SYMFONY_DEV_BROWSER_OUTPUT:-var/symfony-dev/browser-diagnostics.json}
+output=${SYMFONY_DEV_BROWSER_OUTPUT:-}
+output_override=false
+if [ -n "$output" ]; then output_override=true; fi
 selector=''
 timeout=10000
 address=''
@@ -32,7 +35,7 @@ while [ "$#" -gt 0 ]; do
         --output|--wait-for|--timeout-ms)
             if [ "$#" -lt 2 ] || [ -z "$2" ]; then fail "$1 needs a value"; fi
             case "$1" in
-                --output) output=$2 ;;
+                --output) output=$2; output_override=true ;;
                 --wait-for) selector=$2 ;;
                 --timeout-ms) timeout=$2 ;;
             esac
@@ -43,6 +46,71 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+script_path=$0
+while [ -L "$script_path" ]; do
+    link_target=$(readlink "$script_path") || fail 'Could not resolve the launcher symlink.'
+    case "$link_target" in
+        /*) script_path=$link_target ;;
+        *) script_path=$(dirname "$script_path")/$link_target ;;
+    esac
+done
+package_root=$(CDPATH='' cd -P "$(dirname "$script_path")/.." && pwd) || fail 'Could not locate xormania/symfony-dev.'
+
+default_output='var/symfony-dev/browser-diagnostics.json'
+if ! "$output_override"; then
+    if [ -L ./composer.json ] || { [ -e ./composer.json ] && [ ! -f ./composer.json ]; }; then
+        fail 'composer.json must be a regular file.'
+    elif [ -f ./composer.json ]; then
+        php_bin=${PHP_BIN:-php}
+        if command -v "$php_bin" >/dev/null 2>&1; then
+            # shellcheck disable=SC2016 # single-quoted PHP variables
+            output=$("$php_bin" -r '
+                require $argv[1]."/src/Preparation/PreparationSnapshot.php";
+                require $argv[1]."/src/Preparation/ProjectPath.php";
+                require $argv[1]."/src/Config.php";
+                try {
+                    $raw = file_get_contents($argv[2]);
+                    if (false === $raw) {
+                        throw new RuntimeException("Cannot read composer.json.");
+                    }
+                    $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+                    if (!is_array($decoded)) {
+                        throw new InvalidArgumentException("composer.json must decode to an object.");
+                    }
+                    echo Xormania\SymfonyDev\Config::fromComposer($decoded)->browserOutput;
+                } catch (Throwable $e) {
+                    fwrite(STDERR, $e->getMessage()."\n");
+                    exit(1);
+                }
+            ' "$package_root" ./composer.json) || fail 'Could not read extra.symfony-dev.browser-output from composer.json.'
+        elif command -v node >/dev/null 2>&1; then
+            output=$(node -e '
+                const fs = require("node:fs");
+                const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new Error("composer.json must decode to an object.");
+                }
+                const extra = data.extra && typeof data.extra === "object" ? data.extra["symfony-dev"] : undefined;
+                if (extra !== undefined && (!extra || typeof extra !== "object" || Array.isArray(extra))) {
+                    throw new Error("composer.json extra.symfony-dev must be an object.");
+                }
+                const configured = extra ? extra["browser-output"] : undefined;
+                if (configured === undefined) {
+                    process.stdout.write(process.argv[2]);
+                } else if (typeof configured !== "string" || configured.trim() === "") {
+                    throw new Error("extra.symfony-dev.browser-output must be a non-empty relative path string.");
+                } else {
+                    process.stdout.write(configured.replace(/^\.\//, ""));
+                }
+            ' ./composer.json "$default_output") || fail 'Could not read extra.symfony-dev.browser-output from composer.json.'
+        else
+            output=$default_output
+        fi
+    else
+        output=$default_output
+    fi
+fi
+
 case "$address" in http://?*|https://?*) ;; *) fail 'Supply an HTTP or HTTPS URL.' ;; esac
 authority=${address#*://}
 authority=${authority%%[/?#]*}
@@ -52,7 +120,7 @@ if [ "$timeout" -lt 1 ] || [ "$timeout" -gt 120000 ]; then fail 'Timeout must be
 case "/$output/" in *'/../'*|*'//'*|*\\*|*:*) fail 'Select a project-relative browser-diagnostics.json path.' ;; esac
 [ "${output##*/}" = browser-diagnostics.json ] || fail 'The artifact filename must be browser-diagnostics.json.'
 
-assets=$(CDPATH='' cd -P "$(dirname "$0")/../resources/browser" && pwd) || fail 'Could not find the shipped browser runtime.'
+assets=$(CDPATH='' cd -P "$package_root/resources/browser" && pwd) || fail 'Could not find the shipped browser runtime.'
 project=$(pwd -P) || fail 'Could not resolve the current project.'
 directory=$(dirname "./$output")
 ancestor=$directory

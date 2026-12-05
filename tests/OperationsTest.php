@@ -245,4 +245,76 @@ PHP);
         self::assertSame('failed', $result['status']);
         self::assertStringContainsString('exceeds 1 MiB', $result['summary']);
     }
+
+    public function testBrowserLauncherHonorsConfiguredOutputPathAndOverrides(): void
+    {
+        $root = $this->directory.'/app';
+        $stubBin = $this->directory.'/stub-bin';
+        mkdir($stubBin, 0777, true);
+        // Stub npm + node so the shell launcher runs without starting Chromium.
+        file_put_contents($stubBin.'/npm', "#!/bin/sh\nexit 0\n");
+        file_put_contents($stubBin.'/node', <<<'SH'
+#!/bin/sh
+if [ "$1" = "-e" ]; then
+    exit 0
+fi
+printf '{"version":1,"responses":[{"requestId":1,"token":"cap77","method":"GET","url":"%s","status":200,"turboFrame":null}],"requestFailures":[],"pageErrors":[]}\n' "$3"
+SH);
+        chmod($stubBin.'/npm', 0755);
+        chmod($stubBin.'/node', 0755);
+
+        $launcher = dirname(__DIR__).'/bin/symfony-dev-browser';
+        $symlinkLauncher = $this->directory.'/symfony-dev-browser-link';
+        symlink($launcher, $symlinkLauncher);
+
+        $runLauncher = static function (array $args, array $extraEnv = []) use ($root, $stubBin): array {
+            $env = array_merge($_ENV, [
+                'PATH' => $stubBin.PATH_SEPARATOR.(string) getenv('PATH'),
+                'PHP_BIN' => PHP_BINARY,
+                'SYMFONY_DEV_BROWSER_OUTPUT' => '',
+            ], $extraEnv);
+            $process = new \Symfony\Component\Process\Process($args, $root, $env);
+            $process->run();
+
+            return [$process->getExitCode(), trim($process->getOutput()), trim($process->getErrorOutput())];
+        };
+
+        // 1. Default capture honors extra.symfony-dev.browser-output (var/custom/browser-diagnostics.json) via symlinked launcher.
+        [$code, $stdout, $stderr] = $runLauncher([$symlinkLauncher, 'http://127.0.0.1:8765/orders']);
+        self::assertSame(0, $code, $stderr);
+        self::assertSame('var/custom/browser-diagnostics.json', $stdout);
+        self::assertFileExists($root.'/var/custom/browser-diagnostics.json');
+        self::assertFileDoesNotExist($root.'/var/symfony-dev/browser-diagnostics.json');
+
+        // BrowserDiagnostics::read() with omitted path reads that exact captured artifact.
+        $read = $this->operations->run('browser-diagnostics', ['project_root' => $root]);
+        self::assertSame('completed', $read['status']);
+        self::assertSame('var/custom/browser-diagnostics.json', $read['data']['artifact']);
+        self::assertSame('symfony-profiler://profile/cap77', $read['data']['responses'][0]['profileUri']);
+
+        // 2. Environment variable overrides composer.json.
+        [$code, $stdout, $stderr] = $runLauncher([$launcher, 'http://127.0.0.1:8765/env'], [
+            'SYMFONY_DEV_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json',
+        ]);
+        self::assertSame(0, $code, $stderr);
+        self::assertSame('var/env-override/browser-diagnostics.json', $stdout);
+        self::assertFileExists($root.'/var/env-override/browser-diagnostics.json');
+
+        // 3. Explicit --output flag overrides both environment variable and composer.json.
+        [$code, $stdout, $stderr] = $runLauncher(
+            [$launcher, '--output', 'var/flag-override/browser-diagnostics.json', 'http://127.0.0.1:8765/flag'],
+            ['SYMFONY_DEV_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json'],
+        );
+        self::assertSame(0, $code, $stderr);
+        self::assertSame('var/flag-override/browser-diagnostics.json', $stdout);
+        self::assertFileExists($root.'/var/flag-override/browser-diagnostics.json');
+
+        // 4. Invalid configured extra.symfony-dev.browser-output fails with exit 2 instead of silently writing elsewhere.
+        file_put_contents($root.'/composer.json', json_encode([
+            'extra' => ['symfony-dev' => ['browser-output' => '../escape/browser-diagnostics.json']],
+        ], JSON_THROW_ON_ERROR));
+        [$code, , $stderr] = $runLauncher([$launcher, 'http://127.0.0.1:8765/bad']);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('browser-output', $stderr);
+    }
 }

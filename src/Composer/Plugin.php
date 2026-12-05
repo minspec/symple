@@ -108,16 +108,29 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
         }
         [$vendor, $bin] = $paths;
 
-        if ($cfg->autoSetup) {
-            $ownership = new SetupOwnership(new ApplicationFiles(new ProjectInspector()));
-            if (!$ownership->hasRecordedSetup($root, $cfg)) {
-                $result = Operations::create()->run('setup', ['project_root' => $root, 'apply' => true]);
-                if ('failed' === $result['status']) {
-                    throw new \RuntimeException($result['summary']);
-                }
-                if ('incomplete' === $result['status']) {
-                    $event->getIO()->writeError('<warning>symfony-dev: review preserved application configuration with symfony-dev setup.</warning>');
-                }
+        if (!$cfg->autoSetup) {
+            if (!is_file($root.'/mate/extensions.php')) {
+                return;
+            }
+            if ('vendor' !== $vendor && !MateVendorLink::available($root, $vendor)) {
+                return;
+            }
+            if (null === $composer->getRepositoryManager()->getLocalRepository()->findPackage('symfony/ai-mate', '*')) {
+                return;
+            }
+            $this->mateReady = true;
+
+            return;
+        }
+
+        $ownership = new SetupOwnership(new ApplicationFiles(new ProjectInspector()));
+        if (!$ownership->hasRecordedSetup($root, $cfg)) {
+            $result = Operations::create()->run('setup', ['project_root' => $root, 'apply' => true]);
+            if ('failed' === $result['status']) {
+                throw new \RuntimeException($result['summary']);
+            }
+            if ('incomplete' === $result['status']) {
+                $event->getIO()->writeError('<warning>symfony-dev: review preserved application configuration with symfony-dev setup.</warning>');
             }
         }
 

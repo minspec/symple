@@ -139,7 +139,7 @@ final class EnvironmentSetup
 
         if ($config->moduleEnabled('browser')) {
             $bridgeDepth = substr_count($config->browserBridge, '/');
-            $prefix = str_repeat('../', $bridgeDepth);
+            $prefix = $bridgeDepth > 0 ? str_repeat('../', $bridgeDepth) : './';
             $browserImport = $prefix.$project['vendor'].'/xormania/symfony-dev/resources/browser/diagnostics.mjs';
             $templates[$config->browserBridge] = "import { test as base, expect } from '@playwright/test';\n"
                 .'import { recordBrowserDiagnostics } from '.json_encode($browserImport, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).";\n\n"

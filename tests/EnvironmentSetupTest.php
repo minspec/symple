@@ -114,4 +114,46 @@ final class EnvironmentSetupTest extends TestCase
         self::assertStringContainsString('[mcp_servers.other]', $after);
         self::assertStringNotContainsString('[mcp_servers.sf-lsp]', $after);
     }
+
+    public function testRootLevelAndNestedBrowserBridgeUseRelativeModuleSpecifiers(): void
+    {
+        file_put_contents($this->root.'/composer.json', json_encode([
+            'require' => ['php' => '^8.4'],
+            'extra' => [
+                'symfony-dev' => [
+                    'browser-bridge' => 'browser.mjs',
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $applied = $this->operations->run('setup', ['project_root' => $this->root, 'apply' => true]);
+        self::assertSame('completed', $applied['status']);
+        $rootBridge = (string) file_get_contents($this->root.'/browser.mjs');
+        self::assertStringContainsString(
+            "import { recordBrowserDiagnostics } from './vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs';",
+            str_replace('"', "'", $rootBridge)
+        );
+        self::assertStringNotContainsString(
+            'from "vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs"',
+            $rootBridge
+        );
+
+        // Nested browser bridge (depth 2) uses ../../ relative specifier.
+        file_put_contents($this->root.'/composer.json', json_encode([
+            'require' => ['php' => '^8.4'],
+            'extra' => [
+                'symfony-dev' => [
+                    'browser-bridge' => 'tests/e2e/browser.mjs',
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $nested = $this->operations->run('setup', ['project_root' => $this->root, 'apply' => true]);
+        self::assertSame('completed', $nested['status']);
+        $nestedBridge = (string) file_get_contents($this->root.'/tests/e2e/browser.mjs');
+        self::assertStringContainsString(
+            'from "../../vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs"',
+            $nestedBridge
+        );
+    }
 }
