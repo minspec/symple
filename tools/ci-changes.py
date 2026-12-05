@@ -25,7 +25,6 @@ REPO_DOCS_ONLY_PATHS: frozenset[str] = frozenset({
     "AGENTS.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
-    "CHANGELOG.md",
     "docs/repository-gates.md",
     "docs/AGENT-ONBOARDING.md",
     ".github/pull_request_template.md",
