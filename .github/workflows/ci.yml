@@ -73,9 +73,9 @@ jobs:
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  key: composer-root-${{ runner.os }}-${{ hashFiles('composer.lock') }}
                   restore-keys: |
-                      composer-${{ runner.os }}-
+                      composer-root-${{ runner.os }}-
 
             - name: Point Composer to the cached download directory
               run: |
@@ -161,9 +161,10 @@ jobs:
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  key: composer-root-${{ matrix.dependencies }}-${{ runner.os }}-${{ hashFiles('composer.lock') }}
                   restore-keys: |
-                      composer-${{ runner.os }}-
+                      composer-root-${{ matrix.dependencies }}-${{ runner.os }}-
+                      composer-root-${{ runner.os }}-
 
             - name: Point Composer to the cached download directory
               run: |
@@ -203,9 +204,9 @@ jobs:
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  key: composer-root-${{ runner.os }}-${{ hashFiles('composer.lock') }}
                   restore-keys: |
-                      composer-${{ runner.os }}-
+                      composer-root-${{ runner.os }}-
 
             - name: Point Composer to the cached download directory
               run: |
@@ -253,9 +254,10 @@ jobs:
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  key: composer-lifecycle-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
                   restore-keys: |
-                      composer-${{ runner.os }}-
+                      composer-lifecycle-${{ runner.os }}-
+                      composer-dev-app-${{ runner.os }}-
 
             - name: Point Composer to the cached download directory
               run: |

@@ -44,6 +44,7 @@ jobs:
                   driver: docker
 
             - name: Cache BuildKit layers for development PHP image
+              id: buildx-cache
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: /tmp/buildx-cache-dev-php
@@ -52,33 +53,46 @@ jobs:
                       buildx-dev-php-${{ runner.os }}-${{ runner.arch }}-
 
             - name: Pre-warm BuildKit layer store for development PHP image
+              env:
+                  CACHE_HIT: ${{ steps.buildx-cache.outputs.cache-hit }}
               run: |
                   set -euo pipefail
                   cache_dir=/tmp/buildx-cache-dev-php
                   next_dir=/tmp/buildx-cache-dev-php-new
-                  rm -rf "$next_dir"
                   cache_from=()
                   if [ -f "$cache_dir/index.json" ]; then
                       cache_from=(--cache-from "type=local,src=$cache_dir")
                   fi
-                  docker buildx build \
-                      --output=type=cacheonly \
-                      "${cache_from[@]}" \
-                      --cache-to "type=local,dest=$next_dir,mode=max" \
-                      --build-arg "SYMFONY_DEV_UID=$(id -u)" \
-                      --build-arg "SYMFONY_DEV_GID=$(id -g)" \
-                      dev/images/php
-                  rm -rf "$cache_dir"
-                  mv "$next_dir" "$cache_dir"
+                  if [ "${CACHE_HIT:-}" = "true" ]; then
+                      docker buildx build \
+                          --load \
+                          --tag symfony-dev-ci-prewarm:dev-php \
+                          "${cache_from[@]}" \
+                          --build-arg "SYMFONY_DEV_UID=$(id -u)" \
+                          --build-arg "SYMFONY_DEV_GID=$(id -g)" \
+                          dev/images/php
+                      docker rmi symfony-dev-ci-prewarm:dev-php >/dev/null
+                  else
+                      rm -rf "$next_dir"
+                      docker buildx build \
+                          --output=type=cacheonly \
+                          "${cache_from[@]}" \
+                          --cache-to "type=local,dest=$next_dir,mode=max" \
+                          --build-arg "SYMFONY_DEV_UID=$(id -u)" \
+                          --build-arg "SYMFONY_DEV_GID=$(id -g)" \
+                          dev/images/php
+                      rm -rf "$cache_dir"
+                      mv "$next_dir" "$cache_dir"
+                  fi
 
             - name: Cache Composer downloads
               id: composer-cache
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  key: composer-dev-app-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
                   restore-keys: |
-                      composer-${{ runner.os }}-
+                      composer-dev-app-${{ runner.os }}-
 
             - name: Seed container Composer cache from host cache
               run: |
