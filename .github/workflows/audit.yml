@@ -2,7 +2,7 @@ name: Audit
 
 on:
     schedule:
-        - cron: '17 6 * * 1'
+        - cron: '17 6 */3 * *'
     pull_request:
         paths:
             - composer.json
@@ -15,6 +15,9 @@ on:
             - resources/browser/package-lock.json
             - dev/package.json
             - dev/package-lock.json
+            - resources/mago/serena/pyproject.toml
+            - resources/mago/serena/uv.lock
+            - tools/audit-uv-lock.py
             - .github/workflows/audit.yml
     workflow_dispatch:
 
@@ -97,3 +100,21 @@ jobs:
               if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
               working-directory: ${{ matrix.directory }}
               run: npm audit --package-lock-only
+
+    uv-audit:
+        name: uv lockfile audit (serena)
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+
+            - id: changed
+              if: github.event_name == 'pull_request'
+              run: git diff --quiet HEAD^1 HEAD -- resources/mago/serena/pyproject.toml resources/mago/serena/uv.lock tools/audit-uv-lock.py .github/workflows/audit.yml || echo 'files=true' >> "$GITHUB_OUTPUT"
+
+            - name: Audit Serena uv.lock PyPI packages via OSV
+              if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
+              run: python3 tools/audit-uv-lock.py resources/mago/serena/uv.lock

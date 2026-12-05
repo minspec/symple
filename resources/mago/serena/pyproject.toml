@@ -10,9 +10,9 @@ dependencies = [
 [tool.uv]
 package = false
 environments = ["sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')"]
-# Retain the dependency fixes needed by the previous runtime while upstream
-# Serena still requires Werkzeug 3.1.7 and filelock 3.25.2.
-override-dependencies = ["werkzeug==3.1.9", "filelock==4.2.1"]
+# Retain the minimum security-patched versions needed by the runtime while upstream
+# Serena still constrains Werkzeug and filelock to older versions.
+override-dependencies = ["werkzeug>=3.1.9", "filelock>=4.3.0"]
 build-constraint-dependencies = [
   "hatchling==1.27.0",
   "packaging==26.3",

@@ -1,29 +1,40 @@
-# Weekly dependency update pull requests targeting `main`, grouped per ecosystem.
-# CI runs on each pull request; maintainers review and merge updates explicitly.
+# Dependency update pull requests targeting `main` every 3 days with a 3-day cooldown.
+# Minor and patch version updates are grouped per ecosystem; major bumps stay as separate
+# individual PRs so breaking changes never poison routine updates. Security updates bypass
+# the cooldown and group per ecosystem.
+# Note: resources/mago/serena/uv.lock resolves a Docker-staged path dependency (../adapter),
+# so it is audited via .github/workflows/audit.yml (tools/audit-uv-lock.py) and Dependabot alerts.
 version: 2
 updates:
     - package-ecosystem: github-actions
       directory: /
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: ci
       groups:
-          actions:
+          actions-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          actions-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: composer
       directory: /
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       ignore:
@@ -31,68 +42,97 @@ updates:
           - dependency-name: carthage-software/mago
           - dependency-name: byte-kitsune/mago-symfony-wiring
       groups:
-          composer:
+          composer-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          composer-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: composer
       directory: /dev/app
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       groups:
-          consumer-composer:
+          consumer-composer-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          consumer-composer-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: composer
       directory: /website
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       groups:
-          website-composer:
+          website-composer-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          website-composer-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: npm
       directory: /resources/browser
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       ignore:
           # Keep playwright-core aligned with the Chromium image pinned in bin/symfony-dev-browser.
           - dependency-name: playwright-core
       groups:
-          browser-npm:
+          browser-npm-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          browser-npm-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: npm
       directory: /dev
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       ignore:
           - dependency-name: '@playwright/test'
       groups:
-          consumer-npm:
+          consumer-npm-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          consumer-npm-security:
+              applies-to: security-updates
               patterns: ['*']
 
     - package-ecosystem: docker
@@ -102,12 +142,18 @@ updates:
           - /resources/mago/serena
       target-branch: main
       schedule:
-          interval: weekly
-          day: monday
-          time: '08:47'
-          timezone: UTC
+          interval: cron
+          cronjob: '47 8 */3 * *'
+          timezone: Etc/UTC
+      cooldown:
+          default-days: 3
       commit-message:
           prefix: chore
       groups:
-          docker:
+          docker-minor-patch:
+              applies-to: version-updates
+              update-types: [minor, patch]
+              patterns: ['*']
+          docker-security:
+              applies-to: security-updates
               patterns: ['*']
