@@ -23,7 +23,7 @@ and browser diagnostic scripts under `vendor/xormania/symfony-dev/`. All executi
 path-containment checks, MCP configuration merges, Composer plugin lifecycle hooks, container mounts,
 and browser diagnostics boundaries are in scope.
 
-The standalone consumer fixture in `dev/`, repository tests, and maintainer scripts are development
+The standalone consumer fixture in `dev/`, static documentation site in `website/`, repository tests, and maintainer scripts are development
 infrastructure excluded from shipped Composer archives (`export-ignore`). Report repository or
 release-workflow vulnerabilities through the same private channel.
 

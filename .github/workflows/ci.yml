@@ -86,7 +86,7 @@ jobs:
               run: composer install --no-interaction --no-progress
 
             - name: Check PHP syntax
-              run: git ls-files -z -- '*.php' 'bin/symfony-dev' | xargs -0 -n1 php -l
+              run: git ls-files -z -- '*.php' 'bin/symfony-dev' 'website/bin/build' | xargs -0 -n1 php -l
 
             - name: Validate composer.json and lockfile
               run: python3 tools/validate-composer.py
@@ -181,6 +181,41 @@ jobs:
 
             - name: Run PHPUnit
               run: composer test
+
+    website:
+        name: Static documentation site
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: mbstring
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Cache website Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-website-${{ runner.os }}-${{ hashFiles('website/composer.lock') }}
+                  restore-keys: |
+                      composer-website-${{ runner.os }}-
+
+            - name: Validate and build documentation website
+              run: |
+                  composer validate --strict --working-dir=website
+                  composer install --working-dir=website --no-interaction --no-progress
+                  website/vendor/bin/phpunit -c website/phpunit.xml.dist
+                  php website/bin/build \
+                      --output="$RUNNER_TEMP/site" \
+                      --base-path="/${GITHUB_REPOSITORY#*/}" \
+                      --branch=main \
+                      --check-links
 
     harness:
         name: Python harness and policy tests
@@ -319,7 +354,7 @@ jobs:
     checks:
         name: checks
         if: always()
-        needs: [changes, lint, test, harness, archive-consumer]
+        needs: [changes, lint, test, website, harness, archive-consumer]
         runs-on: ubuntu-24.04
         timeout-minutes: 5
         steps:
@@ -332,6 +367,7 @@ jobs:
                   SELECT_ARCHIVE_CONSUMER: ${{ needs.changes.outputs.archive_consumer }}
                   LINT: ${{ needs.lint.result }}
                   TEST: ${{ needs.test.result }}
+                  WEBSITE: ${{ needs.website.result }}
                   HARNESS: ${{ needs.harness.result }}
                   ARCHIVE_CONSUMER: ${{ needs.archive-consumer.result }}
               run: |
@@ -358,6 +394,7 @@ jobs:
                   changes_status=$(status_label test "$CHANGES" = success)
                   lint_status=$(status_label test "$LINT" = success)
                   test_status=$(status_label test "$TEST" = success)
+                  website_status=$(status_label test "$WEBSITE" = success)
                   harness_status=$(status_label lane_ok "$SELECT_HARNESS" "$HARNESS")
                   archive_status=$(status_label lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER")
 
@@ -371,6 +408,7 @@ jobs:
                       echo "| \`changes\` | always | \`${CHANGES:-unknown}\` | ${changes_status} |"
                       echo "| \`lint\` | always | \`${LINT:-unknown}\` | ${lint_status} |"
                       echo "| \`test\` | always | \`${TEST:-unknown}\` | ${test_status} |"
+                      echo "| \`website\` | always | \`${WEBSITE:-unknown}\` | ${website_status} |"
                       echo "| \`harness\` | \`${SELECT_HARNESS:-unknown}\` | \`${HARNESS:-unknown}\` | ${harness_status} |"
                       echo "| \`archive-consumer\` | \`${SELECT_ARCHIVE_CONSUMER:-unknown}\` | \`${ARCHIVE_CONSUMER:-unknown}\` | ${archive_status} |"
                   } >> "$GITHUB_STEP_SUMMARY"
@@ -378,5 +416,6 @@ jobs:
                   test "$CHANGES" = success
                   test "$LINT" = success
                   test "$TEST" = success
+                  test "$WEBSITE" = success
                   lane_ok "$SELECT_HARNESS" "$HARNESS"
                   lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER"

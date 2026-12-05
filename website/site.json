@@ -1,0 +1,126 @@
+{
+    "name": "Symfony Dev",
+    "package": "xormania/symfony-dev",
+    "kicker": "Symfony Dev Tooling",
+    "hero_title": "xormania/symfony-dev",
+    "title": "Mago, Serena, Headless Browser & Mate Tooling for Symfony",
+    "description": "Configurable Symfony Composer dev plugin providing Mago static analysis, Serena PHP navigation, headless browser diagnostics, and Symfony AI Mate tooling.",
+    "hero_lead": "Equip any Symfony 7.4+ or 8.x application with Mago static analysis, Serena PHP code intelligence, headless Chromium request diagnostics, and Symfony AI Mate workflows — with explicit opt-in setup and zero production footprint.",
+    "og_image_alt": "xormania/symfony-dev — Mago, Serena, and Browser Diagnostics for Symfony",
+    "repository": "https://github.com/xormania/symfony-dev",
+    "packagist": "https://packagist.org/packages/xormania/symfony-dev",
+    "license_url": "https://opensource.org/licenses/MIT",
+    "runtime_platform": "Symfony / Composer",
+    "programming_languages": ["PHP", "Shell", "Python", "JavaScript"],
+    "keywords": "xormania/symfony-dev, Symfony, Mago static analysis, Serena MCP, Symfony AI Mate, headless browser diagnostics, Playwright, Composer plugin",
+    "badges": [
+        "PHP 8.4+",
+        "Symfony 7.4 / 8.x",
+        "Opt-in Setup",
+        "MIT License"
+    ],
+    "product_nav": [
+        { "slug": "overview", "label": "Overview" },
+        { "slug": "onboarding", "label": "Onboarding" },
+        { "slug": "operations", "label": "Operations" },
+        { "slug": "configuration", "label": "Configuration" }
+    ],
+    "site_nav": [],
+    "hero_actions": [
+        { "label": "Get started", "slug": "overview" },
+        { "label": "Agent onboarding", "slug": "onboarding", "secondary": true },
+        { "label": "Configuration reference", "slug": "configuration", "secondary": true }
+    ],
+    "install": {
+        "heading": "Install in any Symfony app",
+        "intro": "Add `xormania/symfony-dev` as a development dependency. By default (`extra.symfony-dev.auto-setup: false`), installation modifies no project files until you inspect and apply a setup plan.",
+        "command": "composer require --dev xormania/symfony-dev",
+        "followup": "Preview changes with `vendor/bin/symfony-dev setup --format=json`, apply with `vendor/bin/symfony-dev setup --apply`, or initialize Mate via `vendor/bin/mate init && vendor/bin/mate discover --composer`."
+    },
+    "at_a_glance": {
+        "heading": "At a glance",
+        "intro": "Every managed path, provider, MCP binding, and module toggle is configurable through `extra.symfony-dev` in your application's `composer.json`.",
+        "items": [
+            { "term": "Package", "value": "`xormania/symfony-dev` (`type: composer-plugin`)" },
+            { "term": "PHP & Symfony", "value": "PHP 8.4+, Symfony 7.4 LTS or 8.x" },
+            { "term": "Executables", "value": "`vendor/bin/symfony-dev`, `vendor/bin/symfony-dev-mago`, `vendor/bin/symfony-dev-browser`" },
+            { "term": "Mate tools", "value": "`symfony_dev_project`, `symfony_dev_environment`, `symfony_dev_browser_diagnostics`" },
+            { "term": "Mate skills", "value": "`mate-symfony-dev-setup`, `mate-symfony-dev-build`, `mate-symfony-dev-verify`" }
+        ]
+    },
+    "highlights_heading": "What it provides",
+    "highlights_intro": "Everything lives under `require-dev`, separates read-only inspection from trusted execution (`--trust-project-code`) and file writes (`--write`), and disappears cleanly with `--no-dev`.",
+    "highlights": [
+        {
+            "title": "Mago static analysis & Symfony wiring",
+            "slug": "operations",
+            "description": "Run Mago formatting, linting, and static analysis with compiled Symfony container wiring via `vendor/bin/symfony-dev-mago` natively or in Docker."
+        },
+        {
+            "title": "Serena PHP MCP / LSP navigation",
+            "slug": "onboarding",
+            "description": "Launch a container-isolated Serena language server backed by Mago for accurate symbol, reference, and definition navigation across Symfony projects."
+        },
+        {
+            "title": "Headless browser diagnostics",
+            "slug": "operations",
+            "description": "Capture console errors, failed network requests, HTTP status codes, and Symfony profiler tokens with `vendor/bin/symfony-dev-browser` and inspect bounded JSON reports."
+        },
+        {
+            "title": "Symfony AI Mate tools & skills",
+            "slug": "instructions",
+            "description": "Ships focused `mate-symfony-dev-setup`, `mate-symfony-dev-build`, and `mate-symfony-dev-verify` skills alongside Monolog, Symfony, and Maker Mate integration."
+        }
+    ],
+    "ecosystem": [],
+    "guides": {
+        "overview": {
+            "section": "Getting started",
+            "file": "README.md",
+            "title": "Install & overview",
+            "description": "Install xormania/symfony-dev, understand opt-in auto-setup, and explore the bundled binaries, Mate tools, and skills."
+        },
+        "onboarding": {
+            "section": "Getting started",
+            "file": "docs/AGENT-ONBOARDING.md",
+            "title": "Agent onboarding",
+            "description": "Step-by-step setup for Symfony applications: previewing setup plans, initializing Mate, preparing wiring, and capturing browser diagnostics."
+        },
+        "operations": {
+            "section": "Reference",
+            "file": "OPERATIONS.md",
+            "title": "CLI & operations reference",
+            "description": "Complete CLI command reference, provider lifecycle, execution-trust boundaries, write gates, and relocated vendor-dir guidance."
+        },
+        "configuration": {
+            "section": "Reference",
+            "file": "docs/CONFIGURATION.md",
+            "title": "Configuration reference",
+            "description": "Every extra.symfony-dev option, default value, managed path, provider image pin, and environment variable."
+        },
+        "instructions": {
+            "section": "Agent skills",
+            "file": "INSTRUCTIONS.md",
+            "title": "Coding agent instructions",
+            "description": "How coding agents combine Mate tools, Serena/Mago navigation, Symfony profiles, and browser diagnostics."
+        },
+        "skill-setup": {
+            "section": "Agent skills",
+            "file": "skills/symfony-dev-setup/SKILL.md",
+            "title": "Setup skill (mate-symfony-dev-setup)",
+            "description": "Configure Mago, Serena MCP bindings, browser diagnostics, and Symfony profiler defaults safely."
+        },
+        "skill-build": {
+            "section": "Agent skills",
+            "file": "skills/symfony-dev-build/SKILL.md",
+            "title": "Build skill (mate-symfony-dev-build)",
+            "description": "Navigate PHP code with Serena, check compiled Symfony container wiring, and run Mago checks during development."
+        },
+        "skill-verify": {
+            "section": "Agent skills",
+            "file": "skills/symfony-dev-verify/SKILL.md",
+            "title": "Verify skill (mate-symfony-dev-verify)",
+            "description": "Diagnose failed requests using headless Chromium captures, Symfony Web Profiler tokens, and Monolog logs."
+        }
+    }
+}

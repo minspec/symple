@@ -1,0 +1,27 @@
+{
+    "name": "xormania/pages-website",
+    "type": "project",
+    "description": "Static documentation website generator with SEO and AEO exports.",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4",
+        "ext-mbstring": "*",
+        "league/commonmark": "^2.8",
+        "symfony/filesystem": "^8.1",
+        "twig/twig": "^3.29"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Xormania\\Website\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": {
+            "php": "8.4.1"
+        }
+    }
+}

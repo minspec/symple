@@ -1,0 +1,8 @@
+{% extends 'base.html.twig' %}
+
+{% set page_title = 'Page not found · ' ~ site.name %}
+
+{% block body %}
+    <h1>Page not found</h1>
+    <p><a href="{{ page_url('/') }}">Return to {{ site.name }}</a> or <a href="{{ page_url('/') }}#guides">browse the documentation</a>.</p>
+{% endblock %}

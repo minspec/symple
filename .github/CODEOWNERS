@@ -14,3 +14,4 @@
 /scripts/release-plan.sh @xormania
 /tools/check-package.py @xormania
 /tools/validate-composer.py @xormania
+/website/ @xormania
