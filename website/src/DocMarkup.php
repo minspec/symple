@@ -111,7 +111,7 @@ final class DocMarkup
     {
         if (null !== $repositoryBlobPrefix && str_starts_with($target, $repositoryBlobPrefix)) {
             $rest = substr($target, \strlen($repositoryBlobPrefix));
-            if (preg_match('#^(?:main|\d+\.\d+\.\d+|[0-9a-f]{40})/(.+)$#', $rest, $match)) {
+            if (preg_match('#^(?:main|\d+\.\d+\.\d+|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})/(.+)$#', $rest, $match)) {
                 $dir = '';
                 $target = $match[1];
             } else {
