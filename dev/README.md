@@ -1,0 +1,19 @@
+# Development consumer harness
+
+This directory contains the independent Symfony consumer (`dev/app/`), its pinned FrankenPHP Docker recipe
+(`dev/images/php/Dockerfile`, `dev/compose.yaml`, `dev/Caddyfile`), acceptance helpers, and Python test suites
+for verifying `xormania/symfony-dev`.
+
+```sh
+python3 dev/run.py up
+python3 dev/run.py status
+python3 dev/run.py check
+python3 dev/run.py down
+```
+
+For native host PHP `>=8.4` and Composer 2:
+
+```sh
+python3 dev/run.py --native prepare
+python3 dev/run.py --native check
+```

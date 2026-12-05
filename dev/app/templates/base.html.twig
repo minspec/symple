@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}symfony-dev consumer{% endblock %}</title>
+        <meta name="csp-nonce" nonce="{{ app.request.attributes.get('csp_nonce') }}">
+        {% block stylesheets %}{% endblock %}
+        {% block javascripts %}{% endblock %}
+    </head>
+    <body>{% block body %}{% endblock %}</body>
+</html>

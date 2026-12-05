@@ -1,0 +1,6 @@
+/vendor/
+/.phpunit.cache/
+/out/
+__pycache__/
+CLAUDE.local.md
+**/.claude/settings.local.json

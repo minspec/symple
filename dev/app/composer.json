@@ -1,0 +1,69 @@
+{
+    "name": "xormania/symfony-dev-consumer",
+    "description": "Independent Symfony consumer used to develop and verify xormania/symfony-dev",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4",
+        "ext-ctype": "*",
+        "ext-iconv": "*",
+        "symfony/console": "8.2.*",
+        "symfony/dotenv": "8.2.*",
+        "symfony/framework-bundle": "8.2.*",
+        "symfony/runtime": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
+        "symfony/yaml": "8.2.*"
+    },
+    "require-dev": {
+        "xormania/symfony-dev": "dev-main"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../..",
+            "options": {
+                "symlink": true,
+                "reference": "none",
+                "versions": {
+                    "xormania/symfony-dev": "dev-main"
+                }
+            }
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Mate\\": "mate/src/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "carthage-software/mago": true,
+            "symfony/ai-mate-composer-plugin": true,
+            "symfony/runtime": true,
+            "xormania/symfony-dev": true
+        },
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "platform": {
+            "php": "8.4.1"
+        }
+    },
+    "extra": {
+        "ai-mate": {
+            "extension": false,
+            "scan-dirs": [
+                "mate/src"
+            ],
+            "includes": [
+                "mate/config.php"
+            ]
+        }
+    },
+    "minimum-stability": "beta",
+    "prefer-stable": true
+}

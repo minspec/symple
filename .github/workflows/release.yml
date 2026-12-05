@@ -1,0 +1,168 @@
+name: Release
+
+on:
+    workflow_run:
+        workflows: [CI]
+        types: [completed]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        name: Verify unreleased archive install
+        if: >-
+            github.event_name == 'workflow_run'
+            && github.event.workflow_run.conclusion == 'success'
+            && github.event.workflow_run.event == 'push'
+            && github.event.workflow_run.head_branch == 'main'
+            && github.event.workflow_run.head_repository.full_name == github.repository
+            || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 25
+        outputs:
+            commit: ${{ steps.commit.outputs.commit }}
+            versions: ${{ steps.versions.outputs.versions }}
+            newest: ${{ steps.versions.outputs.newest }}
+            checked: ${{ steps.install.outputs.checked }}
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: main
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Verify commit is on main
+              id: commit
+              env:
+                  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+              run: |
+                  if ! git merge-base --is-ancestor "$COMMIT" HEAD; then
+                      echo "::error::$COMMIT is not on main"
+                      exit 1
+                  fi
+                  echo "commit=$(git rev-parse "$COMMIT")" >> "$GITHUB_OUTPUT"
+
+            - name: Find changelog versions without a GitHub Release
+              id: versions
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  COMMIT: ${{ steps.commit.outputs.commit }}
+              run: |
+                  versions=''
+                  while read -r version; do
+                      if ! gh release view "$version" >/dev/null 2>&1; then
+                          versions="$versions $version"
+                      fi
+                  done < <(git show "$COMMIT:CHANGELOG.md" | sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p')
+                  newest=$(git show "$COMMIT:CHANGELOG.md" | sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' | sed -n 1p)
+                  echo "versions=${versions# }" >> "$GITHUB_OUTPUT"
+                  echo "newest=$newest" >> "$GITHUB_OUTPUT"
+                  echo "To release: ${versions:-none}"
+
+            - name: Plan tags and notes
+              if: steps.versions.outputs.versions != ''
+              env:
+                  VERSIONS: ${{ steps.versions.outputs.versions }}
+                  COMMIT: ${{ steps.commit.outputs.commit }}
+              run: |
+                  read -r -a version_list <<< "$VERSIONS"
+                  scripts/release-plan.sh --dry-run --ref "$COMMIT" "${version_list[@]}"
+                  scripts/release-plan.sh --ref "$COMMIT" --notes-dir "$RUNNER_TEMP/notes" "${version_list[@]}" > "$RUNNER_TEMP/plan"
+
+            - if: steps.versions.outputs.versions != ''
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: intl, mbstring, pdo_sqlite, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - if: steps.versions.outputs.versions != ''
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+
+            - name: Check exported archive installation for newest version
+              id: install
+              if: steps.versions.outputs.versions != ''
+              env:
+                  NEWEST: ${{ steps.versions.outputs.newest }}
+              run: |
+                  while read -r -u 3 version commit state; do
+                      [ "$version" = "$NEWEST" ] || continue
+                      echo "$version: $state, $(git log -1 --format='%h %s' "$commit")"
+                      if [ "$state" = untagged ]; then
+                          python3 tools/check-package.py --consumer --revision "$commit" --target-version "$version"
+                          echo "checked=$commit" >> "$GITHUB_OUTPUT"
+                      fi
+                  done 3< "$RUNNER_TEMP/plan"
+
+    release:
+        name: Tag and publish GitHub Release
+        needs: check
+        if: needs.check.outputs.versions != ''
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        concurrency:
+            group: release
+            cancel-in-progress: false
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: main
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Plan tags and notes from main
+              env:
+                  VERSIONS: ${{ needs.check.outputs.versions }}
+                  COMMIT: ${{ needs.check.outputs.commit }}
+              run: |
+                  if ! git merge-base --is-ancestor "$COMMIT" HEAD; then
+                      echo "::error::$COMMIT is not on main"
+                      exit 1
+                  fi
+                  read -r -a version_list <<< "$VERSIONS"
+                  scripts/release-plan.sh --dry-run --ref "$COMMIT" "${version_list[@]}"
+                  scripts/release-plan.sh --ref "$COMMIT" --notes-dir "$RUNNER_TEMP/notes" "${version_list[@]}" > "$RUNNER_TEMP/plan"
+
+            - name: Tag and publish newest version
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  NEWEST: ${{ needs.check.outputs.newest }}
+                  CHECKED: ${{ needs.check.outputs.checked }}
+              run: |
+                  git config user.name 'github-actions[bot]'
+                  git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+                  while read -r version commit state; do
+                      [ "$version" = "$NEWEST" ] || continue
+                      if gh release view "$version" >/dev/null 2>&1; then
+                          echo "$version: already released"
+                          continue
+                      fi
+                      case "$state" in
+                          untagged)
+                              if [ "$CHECKED" != "$commit" ]; then
+                                  echo "::error::$version: install of $commit was not verified (checked: ${CHECKED:-none})"
+                                  exit 1
+                              fi
+                              git tag -a "$version" "$commit" -m "xormania/symfony-dev $version"
+                              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+                                  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+                                  git push origin "refs/tags/$version"
+                              ;;
+                          tagged)
+                              ;;
+                          *)
+                              echo "::error::$version: $state"
+                              exit 1
+                              ;;
+                      esac
+                      gh release create "$version" --verify-tag --latest --title "$version" --notes-file "$RUNNER_TEMP/notes/$version.md"
+                  done < "$RUNNER_TEMP/plan"

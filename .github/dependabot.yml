@@ -1,0 +1,99 @@
+# Weekly dependency update pull requests targeting `main`, grouped per ecosystem.
+# CI runs on each pull request; maintainers review and merge updates explicitly.
+version: 2
+updates:
+    - package-ecosystem: github-actions
+      directory: /
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: ci
+      groups:
+          actions:
+              patterns: ['*']
+
+    - package-ecosystem: composer
+      directory: /
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: chore
+      ignore:
+          # Exact provider pins aligned with resources/mago/Dockerfile; update together by hand.
+          - dependency-name: carthage-software/mago
+          - dependency-name: byte-kitsune/mago-symfony-wiring
+      groups:
+          composer:
+              patterns: ['*']
+
+    - package-ecosystem: composer
+      directory: /dev/app
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: chore
+      groups:
+          consumer-composer:
+              patterns: ['*']
+
+    - package-ecosystem: npm
+      directory: /resources/browser
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: chore
+      ignore:
+          # Keep playwright-core aligned with the Chromium image pinned in bin/symfony-dev-browser.
+          - dependency-name: playwright-core
+      groups:
+          browser-npm:
+              patterns: ['*']
+
+    - package-ecosystem: npm
+      directory: /dev
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: chore
+      ignore:
+          - dependency-name: '@playwright/test'
+      groups:
+          consumer-npm:
+              patterns: ['*']
+
+    - package-ecosystem: docker
+      directories:
+          - /dev/images/php
+          - /resources/mago
+          - /resources/mago/serena
+      target-branch: main
+      schedule:
+          interval: weekly
+          day: monday
+          time: '08:47'
+          timezone: UTC
+      commit-message:
+          prefix: chore
+      groups:
+          docker:
+              patterns: ['*']

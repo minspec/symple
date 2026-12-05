@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$autoload = $_composer_autoload_path ?? null;
+foreach ([__DIR__.'/../vendor/autoload.php', __DIR__.'/../../../autoload.php'] as $candidate) {
+    if (null === $autoload && is_file($candidate)) {
+        $autoload = $candidate;
+    }
+}
+if (null === $autoload || !is_file($autoload)) {
+    fwrite(STDERR, "Install Composer dependencies before running symfony-dev.\n");
+    exit(1);
+}
+require $autoload;
+
+exit((new Xormania\SymfonyDev\Console\Application())->run());
