@@ -17,6 +17,36 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    changes:
+        name: Classify changed paths
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        outputs:
+            lint: ${{ steps.classify.outputs.lint }}
+            test: ${{ steps.classify.outputs.test }}
+            harness: ${{ steps.classify.outputs.harness }}
+            archive_consumer: ${{ steps.classify.outputs.archive_consumer }}
+            classification: ${{ steps.classify.outputs.classification }}
+            reason: ${{ steps.classify.outputs.reason }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Classify changed paths for CI lanes
+              id: classify
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  python3 tools/ci-changes.py \
+                      --event "$EVENT_NAME" \
+                      --base "$BASE_SHA" \
+                      --head "$HEAD_SHA" \
+                      --github-output "$GITHUB_OUTPUT"
+
     lint:
         name: Lint, docs, archive and attribution
         runs-on: ubuntu-24.04
@@ -39,6 +69,19 @@ jobs:
                   tools: composer:v2
                   coverage: none
 
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
+
             - name: Install package dependencies
               run: composer install --no-interaction --no-progress
 
@@ -54,21 +97,30 @@ jobs:
             - name: Check Python syntax
               run: python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
 
+            - name: Cache pinned actionlint and ShellCheck binaries
+              id: ci-tools-cache
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/ci-tools
+                  key: ci-tools-${{ runner.os }}-${{ runner.arch }}-actionlint-${{ env.ACTIONLINT_SHA256 }}-shellcheck-${{ env.SHELLCHECK_SHA256 }}
+
             - name: Install pinned actionlint and ShellCheck
+              if: steps.ci-tools-cache.outputs.cache-hit != 'true'
               working-directory: ${{ runner.temp }}
               run: |
                   curl -fsSLo actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
                   curl -fsSLo shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
                   printf '%s  %s\n' "$ACTIONLINT_SHA256" actionlint.tar.gz "$SHELLCHECK_SHA256" shellcheck.tar.xz | sha256sum --check --strict
-                  mkdir -p bin
-                  tar -xzf actionlint.tar.gz -C bin actionlint
-                  tar -xJf shellcheck.tar.xz -C bin --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+                  mkdir -p "$HOME/.cache/ci-tools"
+                  tar -xzf actionlint.tar.gz -C "$HOME/.cache/ci-tools" actionlint
+                  tar -xJf shellcheck.tar.xz -C "$HOME/.cache/ci-tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+                  chmod 755 "$HOME/.cache/ci-tools/actionlint" "$HOME/.cache/ci-tools/shellcheck"
 
             - name: Lint workflows and shell scripts
               run: |
-                  "$RUNNER_TEMP/bin/actionlint" -shellcheck="$RUNNER_TEMP/bin/shellcheck" -pyflakes=
+                  "$HOME/.cache/ci-tools/actionlint" -shellcheck="$HOME/.cache/ci-tools/shellcheck" -pyflakes=
                   bash -n bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
-                  "$RUNNER_TEMP/bin/shellcheck" bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+                  "$HOME/.cache/ci-tools/shellcheck" bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
 
             - name: Verify exported Composer archive
               run: python3 tools/check-package.py
@@ -105,6 +157,19 @@ jobs:
                   tools: composer:v2
                   coverage: none
 
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
+
             - name: Install highest dependencies
               if: matrix.dependencies == 'highest'
               run: composer install --no-interaction --no-progress
@@ -118,6 +183,8 @@ jobs:
 
     harness:
         name: Python harness and policy tests
+        needs: [changes]
+        if: needs.changes.outputs.harness == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         steps:
@@ -131,6 +198,19 @@ jobs:
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none
+
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
 
             - name: Install package dependencies
               run: composer install --no-interaction --no-progress
@@ -153,6 +233,8 @@ jobs:
 
     archive-consumer:
         name: Exported archive consumer lifecycle
+        needs: [changes]
+        if: needs.changes.outputs.archive_consumer == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
@@ -166,6 +248,19 @@ jobs:
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none
+
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
 
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
@@ -222,18 +317,64 @@ jobs:
     checks:
         name: checks
         if: always()
-        needs: [lint, test, harness, archive-consumer]
+        needs: [changes, lint, test, harness, archive-consumer]
         runs-on: ubuntu-24.04
         timeout-minutes: 5
         steps:
             - name: Verify all required CI jobs succeeded
               env:
+                  CHANGES: ${{ needs.changes.result }}
+                  CLASSIFICATION: ${{ needs.changes.outputs.classification }}
+                  REASON: ${{ needs.changes.outputs.reason }}
+                  SELECT_HARNESS: ${{ needs.changes.outputs.harness }}
+                  SELECT_ARCHIVE_CONSUMER: ${{ needs.changes.outputs.archive_consumer }}
                   LINT: ${{ needs.lint.result }}
                   TEST: ${{ needs.test.result }}
                   HARNESS: ${{ needs.harness.result }}
                   ARCHIVE_CONSUMER: ${{ needs.archive-consumer.result }}
               run: |
+                  lane_ok() {
+                      selected=$1
+                      result=$2
+                      if [ "$selected" = true ]; then
+                          [ "$result" = success ]
+                      elif [ "$selected" = false ]; then
+                          [ "$result" = skipped ] || [ "$result" = success ]
+                      else
+                          return 1
+                      fi
+                  }
+
+                  status_label() {
+                      if "$@"; then
+                          printf 'pass'
+                      else
+                          printf 'fail'
+                      fi
+                  }
+
+                  changes_status=$(status_label test "$CHANGES" = success)
+                  lint_status=$(status_label test "$LINT" = success)
+                  test_status=$(status_label test "$TEST" = success)
+                  harness_status=$(status_label lane_ok "$SELECT_HARNESS" "$HARNESS")
+                  archive_status=$(status_label lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER")
+
+                  {
+                      echo '### CI lane selection'
+                      echo ''
+                      echo "- Classification: \`${CLASSIFICATION:-unknown}\` (${REASON:-changes job did not complete})"
+                      echo ''
+                      echo '| Lane | Selected | Result | Gate |'
+                      echo '| --- | --- | --- | --- |'
+                      echo "| \`changes\` | always | \`${CHANGES:-unknown}\` | ${changes_status} |"
+                      echo "| \`lint\` | always | \`${LINT:-unknown}\` | ${lint_status} |"
+                      echo "| \`test\` | always | \`${TEST:-unknown}\` | ${test_status} |"
+                      echo "| \`harness\` | \`${SELECT_HARNESS:-unknown}\` | \`${HARNESS:-unknown}\` | ${harness_status} |"
+                      echo "| \`archive-consumer\` | \`${SELECT_ARCHIVE_CONSUMER:-unknown}\` | \`${ARCHIVE_CONSUMER:-unknown}\` | ${archive_status} |"
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+                  test "$CHANGES" = success
                   test "$LINT" = success
                   test "$TEST" = success
-                  test "$HARNESS" = success
-                  test "$ARCHIVE_CONSUMER" = success
+                  lane_ok "$SELECT_HARNESS" "$HARNESS"
+                  lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER"

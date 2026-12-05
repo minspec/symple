@@ -705,7 +705,7 @@ class AttributionTests(unittest.TestCase):
         self.assertNotIn("ref: ${{ github.event.pull_request.head.sha }}", trusted)
 
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn("needs: [lint, test, harness, archive-consumer]", ci)
+        self.assertIn("needs: [changes, lint, test, harness, archive-consumer]", ci)
         self.assertIn('test "$LINT" = success', ci)
 
 

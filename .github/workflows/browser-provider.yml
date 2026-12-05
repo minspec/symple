@@ -21,6 +21,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: browser-provider-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
     chromium:
         name: Packaged Chromium on Docker
@@ -38,8 +42,56 @@ jobs:
                   tools: composer:v2
                   coverage: none
 
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
+
+            - name: Enable containerd image store for BuildKit cache export
+              uses: docker/setup-docker-action@2bf61fb9464cc67f0cbdeabed6aa0380accd1c70 # v5
+              with:
+                  daemon-config: '{"features":{"containerd-snapshotter":true}}'
+
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  driver: docker
+
+            - name: Cache BuildKit layers for browser provider
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: /tmp/buildx-cache-browser
+                  key: buildx-browser-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('resources/browser/**') }}
+                  restore-keys: |
+                      buildx-browser-${{ runner.os }}-${{ runner.arch }}-
+
             - name: Install the package in its locked consumer
               run: python3 dev/run.py --native prepare --no-assets
+
+            - name: Pre-warm BuildKit layer store for browser provider
+              run: |
+                  set -euo pipefail
+                  cache_dir=/tmp/buildx-cache-browser
+                  next_dir=/tmp/buildx-cache-browser-new
+                  rm -rf "$next_dir"
+                  cache_from=()
+                  if [ -f "$cache_dir/index.json" ]; then
+                      cache_from=(--cache-from "type=local,src=$cache_dir")
+                  fi
+                  docker buildx build \
+                      --output=type=cacheonly \
+                      "${cache_from[@]}" \
+                      --cache-to "type=local,dest=$next_dir,mode=max" \
+                      resources/browser
+                  rm -rf "$cache_dir"
+                  mv "$next_dir" "$cache_dir"
 
             - name: Check HTTP pages through the installed container launcher, CLI and Mate
               run: python3 dev/check-headless.py --docker dev/app

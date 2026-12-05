@@ -16,6 +16,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: serena-arm64-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
     arm64-provider:
         name: Serena provider (Linux arm64)
@@ -26,12 +30,44 @@ jobs:
               with:
                   persist-credentials: false
 
+            - name: Enable containerd image store for BuildKit cache export
+              uses: docker/setup-docker-action@2bf61fb9464cc67f0cbdeabed6aa0380accd1c70 # v5
+              with:
+                  daemon-config: '{"features":{"containerd-snapshotter":true}}'
+
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  driver: docker
+
+            - name: Cache BuildKit layers for Serena arm64 provider
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: /tmp/buildx-cache-serena-arm64
+                  key: buildx-serena-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('resources/mago/serena/**', 'src/Preparation/**') }}
+                  restore-keys: |
+                      buildx-serena-${{ runner.os }}-${{ runner.arch }}-
 
             - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
               with:
                   version: '0.13.10'
                   enable-cache: false
+
+            - name: Pre-warm BuildKit layer store for Serena arm64 provider
+              run: |
+                  set -euo pipefail
+                  cache_dir=/tmp/buildx-cache-serena-arm64
+                  next_dir=/tmp/buildx-cache-serena-arm64-new
+                  rm -rf "$next_dir"
+                  cache_from=()
+                  if [ -f "$cache_dir/index.json" ]; then
+                      cache_from=(--cache-from "type=local,src=$cache_dir")
+                  fi
+                  sh resources/mago/serena/build.sh \
+                      --output=type=cacheonly \
+                      "${cache_from[@]}" \
+                      --cache-to "type=local,dest=$next_dir,mode=max"
+                  rm -rf "$cache_dir"
+                  mv "$next_dir" "$cache_dir"
 
             - name: Build native providers and query Serena over MCP
               run: |
