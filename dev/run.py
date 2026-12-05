@@ -126,6 +126,7 @@ def prepare(env: dict[str, str], native: bool, *, assets: bool = True) -> None:
     common = ["install", "--prefer-dist", "--no-interaction", "--no-progress"]
     execute(["composer", *common], env, native, cwd=ROOT, running=False)
     execute(["composer", *common], env, native, running=False)
+    execute(["php", "vendor/bin/mate", "discover", "--composer", "--no-interaction"], env, native, running=False)
     execute(["php", "bin/console", "cache:clear", "--no-interaction"], env, native, running=False)
 
 
