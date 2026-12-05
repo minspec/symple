@@ -1,0 +1,61 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Symfony\Component\Filesystem\Filesystem;
+use Xormania\Website\Website;
+
+$autoload = __DIR__.'/../vendor/autoload.php';
+if (!is_file($autoload)) {
+    fwrite(\STDERR, "Run `composer install --working-dir=website` before building the site.\n");
+    exit(1);
+}
+require $autoload;
+
+$options = getopt('', [
+    'output:',
+    'base-path::',
+    'site-url::',
+    'release::',
+    'branch::',
+    'commit::',
+    'lastmod::',
+    'check-links',
+]);
+
+$output = $options['output'] ?? null;
+if (!is_string($output) || '' === trim($output)) {
+    fwrite(\STDERR, "Usage: php website/bin/build --output=_site [--base-path=/repo] [--site-url=https://...] [--release=X.Y.Z] [--branch=main] [--commit=SHA] [--lastmod=YYYY-MM-DD] [--check-links]\n");
+    exit(2);
+}
+
+$sourceRoot = dirname(__DIR__, 2);
+$config = json_decode((string) file_get_contents($sourceRoot.'/website/site.json'), true, flags: \JSON_THROW_ON_ERROR);
+$repository = (string) ($config['repository'] ?? '');
+$basePath = is_string($options['base-path'] ?? null) ? rtrim($options['base-path'], '/') : '';
+$siteUrl = is_string($options['site-url'] ?? null) && '' !== $options['site-url']
+    ? $options['site-url']
+    : Website::pagesUrl($repository, $basePath);
+$release = is_string($options['release'] ?? null) && '' !== $options['release'] ? $options['release'] : null;
+$branch = is_string($options['branch'] ?? null) && '' !== $options['branch'] ? $options['branch'] : 'main';
+$commit = is_string($options['commit'] ?? null) && '' !== $options['commit'] ? $options['commit'] : null;
+$lastmod = is_string($options['lastmod'] ?? null) && '' !== $options['lastmod'] ? $options['lastmod'] : null;
+$checkLinks = array_key_exists('check-links', $options);
+
+if (null === $lastmod) {
+    $date = trim((string) shell_exec('git -C '.escapeshellarg($sourceRoot).' log -1 --format=%cs 2>/dev/null'));
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        $lastmod = $date;
+    }
+}
+
+$files = new Filesystem();
+if (is_dir($output)) {
+    $files->remove($output);
+}
+
+$website = new Website($sourceRoot, $basePath, $siteUrl, $release, $branch, $commit, $lastmod);
+$website->build($output, $checkLinks);
+
+fwrite(\STDOUT, sprintf("Built static site into %s (%s)\n", $output, rtrim($siteUrl, '/').'/'));

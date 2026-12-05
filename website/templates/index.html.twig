@@ -1,0 +1,104 @@
+{% extends 'base.html.twig' %}
+
+{% set page_title = site.name ~ ' — ' ~ site.title %}
+{% set description = site.description %}
+
+{% block head_extra %}
+    <link rel="preload" as="image" href="{{ asset('hero.webp') }}" type="image/webp" fetchpriority="high">
+{% endblock %}
+
+{% block hero %}
+    <section class="xor-hero" aria-labelledby="site-heading">
+        <div class="wrap hero-inner">
+            {% if site.kicker is defined and site.kicker %}
+                <p class="hero-kicker">{{ site.kicker }}</p>
+            {% endif %}
+            <h1 id="site-heading">{{ site.hero_title ?? site.name }}</h1>
+            <p class="hero-lead">{{ site.hero_lead }}</p>
+            {% if site.badges is defined and site.badges|length > 0 %}
+                <div class="pill-row">
+                    {% for badge in site.badges %}
+                        <span class="badge">{{ badge }}</span>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            <div class="actions">
+                {% for action in site.hero_actions|default([]) %}
+                    {% set href = action.slug is defined ? page_url('/' ~ action.slug ~ '/') : (action.anchor is defined ? '#' ~ action.anchor : action.url) %}
+                    <a href="{{ href }}" class="action{% if action.secondary|default(false) %} secondary{% endif %}">{{ action.label }}</a>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+{% endblock %}
+
+{% block body %}
+    {% if site.install is defined or site.at_a_glance is defined %}
+        <div class="section examples-overview">
+            {% if site.install is defined %}
+                <section id="install" aria-labelledby="install-heading">
+                    <h2 id="install-heading">{{ site.install.heading ?? 'Install' }}</h2>
+                    <p>{{ site.install.intro|inline_markdown }}</p>
+                    <pre tabindex="0"><code>{{ site.install.command }}</code></pre>
+                    {% if site.install.followup is defined %}
+                        <p>{{ site.install.followup|inline_markdown }}</p>
+                    {% endif %}
+                </section>
+            {% endif %}
+            {% if site.at_a_glance is defined %}
+                <section aria-labelledby="glance-heading">
+                    <h2 id="glance-heading">{{ site.at_a_glance.heading ?? 'At a glance' }}</h2>
+                    {% if site.at_a_glance.intro is defined %}
+                        <p>{{ site.at_a_glance.intro|inline_markdown }}</p>
+                    {% endif %}
+                    <dl class="meta-list">
+                        {% for item in site.at_a_glance.items|default([]) %}
+                            <dt>{{ item.term }}</dt>
+                            <dd>{{ item.value|inline_markdown }}</dd>
+                        {% endfor %}
+                    </dl>
+                </section>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    {% if site.highlights is defined and site.highlights|length > 0 %}
+        <section id="capabilities" class="section" aria-labelledby="capabilities-heading">
+            <h2 id="capabilities-heading">{{ site.highlights_heading ?? 'What it provides' }}</h2>
+            {% if site.highlights_intro is defined %}
+                <p>{{ site.highlights_intro|inline_markdown }}</p>
+            {% endif %}
+            <ul class="cards">
+                {% for item in site.highlights %}
+                    <li class="card">
+                        {% if item.slug is defined %}
+                            <a href="{{ page_url('/' ~ item.slug ~ '/') }}" class="card-link">{{ item.title }}</a>
+                        {% else %}
+                            <h3>{{ item.title }}</h3>
+                        {% endif %}
+                        <p>{{ item.description|inline_markdown(false) }}</p>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    <section id="guides" class="section" aria-labelledby="guides-heading">
+        <h2 id="guides-heading">Documentation</h2>
+        <div class="guide-directory">
+            {% for section in guide_sections %}
+                <section>
+                    <h3>{{ section.title }}</h3>
+                    <ul>
+                        {% for slug, guide in section.guides %}
+                            <li>
+                                <a href="{{ page_url('/' ~ slug ~ '/') }}">{{ guide.title }}</a>
+                                <p>{{ guide.description }}</p>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endfor %}
+        </div>
+    </section>
+{% endblock %}

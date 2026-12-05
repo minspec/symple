@@ -3,7 +3,7 @@
     "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
     "type": "composer-plugin",
     "license": "MIT",
-    "homepage": "https://github.com/xormania/symfony-dev",
+    "homepage": "https://xormania.github.io/symfony-dev/",
     "support": {
         "issues": "https://github.com/xormania/symfony-dev/issues",
         "source": "https://github.com/xormania/symfony-dev"

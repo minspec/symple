@@ -691,8 +691,9 @@ class AttributionTests(unittest.TestCase):
 
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("scripts/check_attribution.py", ci)
-        self.assertIn("needs: [changes, lint, test, harness, archive-consumer]", ci)
+        self.assertIn("needs: [changes, lint, test, website, harness, archive-consumer]", ci)
         self.assertIn('test "$LINT" = success', ci)
+        self.assertIn('test "$WEBSITE" = success', ci)
 
 
 if __name__ == "__main__":

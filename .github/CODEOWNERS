@@ -3,6 +3,7 @@
 * @xormania
 
 # Protected policy block (kept last because CODEOWNERS uses the last matching rule).
+/.agents/ @xormania
 /.claude/ @xormania
 /.github/ @xormania
 /AGENTS.md @xormania
@@ -14,3 +15,4 @@
 /scripts/release-plan.sh @xormania
 /tools/check-package.py @xormania
 /tools/validate-composer.py @xormania
+/website/ @xormania

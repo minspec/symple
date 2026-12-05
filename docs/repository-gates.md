@@ -7,7 +7,7 @@ The stable status contexts required on `main` are:
 
 - `checks` (GitHub Actions, app ID `15368`) — the aggregate result of `.github/workflows/ci.yml`
   (`lint` including full-history and pull-request attribution audit, `test` highest and lowest,
-  `harness`, and conditional `archive-consumer`).
+  `website` static docs build and tests, `harness`, and conditional `archive-consumer`).
 - `CodeQL` — static security analysis for `actions`, `javascript-typescript`, and `python`.
 
 Keep the `checks` context name stable when changing individual job structure. Do not require

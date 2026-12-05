@@ -46,7 +46,7 @@ COMMIT_SHA_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 DEVELOPMENT_DIRECTORIES = (
     ".agents", ".claude", ".codex", ".git", ".github", ".phpunit.cache", "blob-report", "coverage",
     "dev", "docs", "node_modules", "out", "playwright-report", "playwright-results", "scripts",
-    "test-results", "tests", "tools", "var", "vendor",
+    "test-results", "tests", "tools", "var", "vendor", "website",
 )
 DEVELOPMENT_FILES = {
     ".editorconfig", ".gitattributes", ".gitignore", ".mcp.json", "AGENTS.md", "CHANGELOG.md",

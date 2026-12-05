@@ -34,6 +34,7 @@ composer install
 | `dev/` | Standalone Symfony consumer fixture, container stack, acceptance checks, and harness tests | No (`export-ignore`) |
 | `docs/` | Maintainer and onboarding guides (`CONFIGURATION.md`, `AGENT-ONBOARDING.md`, `repository-gates.md`) | No (`export-ignore`) |
 | `scripts/` | Attribution checker (`check_attribution.py`) and release planner (`release-plan.sh`) | No (`export-ignore`) |
+| `website/` | Static GitHub Pages documentation generator, shared theme, and SEO/AEO exports | No (`export-ignore`) |
 
 Keep `xormania/symfony-dev` completely independent of UXor recipes and demo code.
 
@@ -137,5 +138,6 @@ managed settings can override it. The history audit remains the repository polic
 2. Open a release pull request against `main` (`release/X.Y.Z`) and wait for all required checks to pass.
 3. Once merged into `main` and `CI` succeeds, `.github/workflows/release.yml` validates the archive install
    for the newest version heading in `CHANGELOG.md`, creates annotated tag `X.Y.Z` on the commit that added
-   that heading, and publishes the GitHub Release using that section as the release notes.
+   that heading, publishes the GitHub Release using that section as the release notes, and calls
+   `.github/workflows/pages.yml` to deploy the documentation website for that release.
 4. Maintainers verify Packagist synchronization after the tag is published.

@@ -1,5 +1,8 @@
 /vendor/
 /.phpunit.cache/
+/website/vendor/
+/website/.phpunit.cache/
+/_site/
 /out/
 __pycache__/
 CLAUDE.local.md

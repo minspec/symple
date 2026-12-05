@@ -340,7 +340,7 @@ class CiChangesClassificationTest(unittest.TestCase):
         for label, extra_env, expected_code in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
                 summary = Path(tmp) / "summary.md"
-                env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary), **extra_env)
+                env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary), WEBSITE="success", **extra_env)
                 proc = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                     env=env,

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% set description = description ?? site.description %}
+    {% set og_type = og_type ?? 'website' %}
+    {% set og_image_alt = site.og_image_alt ?? (site.name ~ ' — ' ~ site.title) %}
+    <title>{{ page_title }}</title>
+    <meta name="description" content="{{ description }}">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)">
+    {% if canonical %}
+        <meta name="robots" content="index, follow">
+        <link rel="canonical" href="{{ canonical }}">
+        <meta property="og:type" content="{{ og_type }}">
+        <meta property="og:locale" content="en_US">
+        <meta property="og:site_name" content="{{ site.name }}">
+        <meta property="og:title" content="{{ page_title }}">
+        <meta property="og:description" content="{{ description }}">
+        <meta property="og:url" content="{{ canonical }}">
+        <meta property="og:image" content="{{ og_image }}">
+        <meta property="og:image:width" content="1200">
+        <meta property="og:image:height" content="630">
+        <meta property="og:image:alt" content="{{ og_image_alt }}">
+        <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:title" content="{{ page_title }}">
+        <meta name="twitter:description" content="{{ description }}">
+        <meta name="twitter:image" content="{{ og_image }}">
+        <meta name="twitter:image:alt" content="{{ og_image_alt }}">
+    {% else %}
+        <meta name="robots" content="noindex">
+    {% endif %}
+    {% if markdown_url is defined %}
+        <link rel="alternate" type="text/markdown" href="{{ markdown_url }}">
+    {% endif %}
+    <link rel="alternate" type="text/plain" href="{{ base_path }}/llms.txt" title="LLMs index">
+    <link rel="alternate" type="text/plain" href="{{ base_path }}/llms-full.txt" title="Full Markdown documentation">
+    <link rel="alternate" type="application/json" href="{{ base_path }}/catalog.json" title="Machine-readable documentation catalog">
+    {% block head_extra %}{% endblock %}
+    <link rel="icon" href="{{ asset('logo.jpg') }}" type="image/jpeg">
+    <script>(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
+    <link rel="stylesheet" href="{{ asset('site.css') }}">
+    <script src="{{ asset('site.js') }}" defer></script>
+    {% if json_ld %}
+        <script type="application/ld+json">{{ json_ld|raw }}</script>
+    {% endif %}
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+    <nav class="wrap main-nav" aria-label="Main">
+        <a class="brand" href="{{ page_url('/') }}"><img src="{{ asset('logo.jpg') }}" width="28" height="28" alt="" decoding="async"><span>{{ site.name }}</span></a>
+        <div class="product-nav">
+            {% for item in site.product_nav|default([]) %}
+                <a href="{{ page_url('/' ~ item.slug ~ '/') }}"{% if name|default('') == item.slug %} aria-current="page"{% endif %}>{{ item.label }}</a>
+            {% endfor %}
+        </div>
+        <div class="site-nav">
+            <a href="{{ page_url('/') }}#guides">Guides</a>
+            {% for item in site.site_nav|default([]) %}
+                <a href="{{ item.url }}">{{ item.label }}</a>
+            {% endfor %}
+            {% if site.packagist is defined and site.packagist %}
+                <a href="{{ site.packagist }}">Packagist</a>
+            {% endif %}
+            <a href="{{ repository }}">GitHub</a>
+            <button type="button" class="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false" hidden><span aria-hidden="true">◐</span></button>
+        </div>
+    </nav>
+</header>
+<aside class="release-note" aria-label="Version">
+    <div class="wrap">
+        {% if release %}
+            Documentation for release <a href="{{ repository }}/releases/tag/{{ release }}">{{ release }}</a>.
+        {% else %}
+            Development documentation {% if commit %}at <a href="{{ repository }}/commit/{{ commit }}">{{ commit[:7] }}</a> {% endif %}on <code>{{ branch }}</code>.
+        {% endif %}
+    </div>
+</aside>
+<main id="main" tabindex="-1">
+    {% block hero %}{% endblock %}
+    <div class="wrap content">{% block body %}{% endblock %}</div>
+</main>
+<footer>
+    <nav class="wrap footer-nav" aria-label="Documentation">
+        {% for section in guide_sections %}
+            <div>
+                <p>{{ section.title }}</p>
+                <ul>
+                    {% for slug, guide in section.guides %}
+                        <li><a href="{{ page_url('/' ~ slug ~ '/') }}">{{ guide.title }}</a></li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endfor %}
+        {% if site.ecosystem is defined and site.ecosystem|length > 0 %}
+            <div>
+                <p>Ecosystem</p>
+                <ul>
+                    {% for item in site.ecosystem %}
+                        <li><a href="{{ item.url }}">{{ item.title }}</a></li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+        <div>
+            <p>Project</p>
+            <ul>
+                <li><a href="{{ repository }}/blob/{{ release ?? branch }}/README.md">README</a></li>
+                <li><a href="{{ repository }}/blob/{{ release ?? branch }}/CHANGELOG.md">Changelog</a></li>
+                <li><a href="{{ repository }}/releases">Releases</a></li>
+                {% if site.packagist is defined and site.packagist %}
+                    <li><a href="{{ site.packagist }}">Packagist</a></li>
+                {% endif %}
+                <li><a href="{{ repository }}/blob/main/SECURITY.md">Security</a></li>
+                <li><a href="{{ repository }}/blob/{{ release ?? branch }}/LICENSE">MIT license</a></li>
+                <li><a href="{{ base_path }}/llms.txt">llms.txt</a></li>
+                <li><a href="{{ base_path }}/llms-full.txt">llms-full.txt</a></li>
+                <li><a href="{{ base_path }}/catalog.json">catalog.json</a></li>
+            </ul>
+        </div>
+    </nav>
+</footer>
+</body>
+</html>

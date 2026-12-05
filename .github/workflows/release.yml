@@ -107,6 +107,8 @@ jobs:
         if: needs.check.outputs.versions != ''
         runs-on: ubuntu-24.04
         timeout-minutes: 10
+        outputs:
+            published: ${{ steps.publish.outputs.published }}
         concurrency:
             group: release
             cancel-in-progress: false
@@ -133,6 +135,7 @@ jobs:
                   scripts/release-plan.sh --ref "$COMMIT" --notes-dir "$RUNNER_TEMP/notes" "${version_list[@]}" > "$RUNNER_TEMP/plan"
 
             - name: Tag and publish newest version
+              id: publish
               env:
                   GH_TOKEN: ${{ github.token }}
                   NEWEST: ${{ needs.check.outputs.newest }}
@@ -165,4 +168,17 @@ jobs:
                               ;;
                       esac
                       gh release create "$version" --verify-tag --latest --title "$version" --notes-file "$RUNNER_TEMP/notes/$version.md"
+                      echo "published=true" >> "$GITHUB_OUTPUT"
                   done < "$RUNNER_TEMP/plan"
+
+    pages:
+        name: Publish documentation
+        needs: [check, release]
+        if: needs.release.outputs.published == 'true'
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        uses: ./.github/workflows/pages.yml
+        with:
+            release: ${{ needs.check.outputs.newest }}
