@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Composer;
+namespace Xormania\PhpXor\Composer;
 
 use Symfony\Component\Process\Process;
-use Xormania\SymfonyDev\ApplicationFiles;
-use Xormania\SymfonyDev\Config;
-use Xormania\SymfonyDev\Preparation\ProjectPath;
+use Xormania\PhpXor\ApplicationFiles;
+use Xormania\PhpXor\Config;
+use Xormania\PhpXor\Preparation\ProjectPath;
 
 /** Mate reads installed extensions at <application>/vendor, independently of Composer's vendor-dir. */
 final class MateVendorLink
 {
-    private const KIND = 'symfony-dev-mate-vendor-link';
+    private const KIND = 'php-xor-mate-vendor-link';
 
     public static function available(string $root, string $vendor): bool
     {
@@ -29,7 +29,7 @@ final class MateVendorLink
         }
         $alias = $root.'/vendor';
         if (file_exists($alias) || is_link($alias)) {
-            return 'Mate needs vendor to point to '.$vendor.'. symfony-dev preserved the existing vendor path. Reconcile it, then run composer install again.';
+            return 'Mate needs vendor to point to '.$vendor.'. php-xor preserved the existing vendor path. Reconcile it, then run composer install again.';
         }
         $statePath = ProjectPath::writablePath($root, $stateDir);
         $record = $statePath.'/mate-vendor-link.json';
@@ -58,7 +58,7 @@ final class MateVendorLink
         }
         $stream = @fopen($record, 'x');
         if (false === $stream) {
-            return 'Mate can use vendor, but symfony-dev could not record its creation. Inspect the link before removal.';
+            return 'Mate can use vendor, but php-xor could not record its creation. Inspect the link before removal.';
         }
         try {
             $json = ApplicationFiles::encode(['kind' => self::KIND, 'schema' => 1, 'target' => $vendor, 'identity' => $identity]);
@@ -75,7 +75,7 @@ final class MateVendorLink
     public static function detachment(string $root, string $stateDir = Config::DEFAULT_STATE_DIR, bool $apply = false): array
     {
         if (is_link($root.'/'.$stateDir) || (file_exists($root.'/'.$stateDir) && !is_dir($root.'/'.$stateDir))) {
-            return ['files' => [], 'note' => 'symfony-dev preserved the application’s '.$stateDir.' path; its local Mate link record could not be inspected.'];
+            return ['files' => [], 'note' => 'php-xor preserved the application’s '.$stateDir.' path; its local Mate link record could not be inspected.'];
         }
         $recordRel = $stateDir.'/mate-vendor-link.json';
         $witnessRel = $stateDir.'/mate-vendor-link.id';
@@ -102,7 +102,7 @@ final class MateVendorLink
         }
         $files[] = $recordRel;
         $note = !$owned && (is_link($alias) || file_exists($alias))
-            ? 'symfony-dev preserved vendor because its original ownership could not be verified. Inspect this path before removal.'
+            ? 'php-xor preserved vendor because its original ownership could not be verified. Inspect this path before removal.'
             : null;
         if ($apply) {
             foreach ($files as $path) {

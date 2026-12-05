@@ -4,7 +4,7 @@
          bootstrap="vendor/autoload.php" colors="true" cacheDirectory=".phpunit.cache"
          failOnWarning="true" failOnRisky="true">
     <testsuites>
-        <testsuite name="symfony-dev">
+        <testsuite name="php-xor">
             <directory>tests</directory>
         </testsuite>
     </testsuites>

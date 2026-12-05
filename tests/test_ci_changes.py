@@ -73,10 +73,10 @@ class CiChangesClassificationTest(unittest.TestCase):
     def test_shipped_code_docs_config_tools_dev_tests_and_ci_run_everything(self) -> None:
         full_paths = [
             "src/Config.php",
-            "bin/symfony-dev",
+            "bin/php-xor",
             "config/services.php",
             "resources/mago/Dockerfile",
-            "skills/symfony-dev-setup/SKILL.md",
+            "skills/php-xor-setup/SKILL.md",
             "composer.json",
             "composer.lock",
             "README.md",

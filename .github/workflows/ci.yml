@@ -86,7 +86,7 @@ jobs:
               run: composer install --no-interaction --no-progress
 
             - name: Check PHP syntax
-              run: git ls-files -z -- '*.php' 'bin/symfony-dev' 'website/bin/build' | xargs -0 -n1 php -l
+              run: git ls-files -z -- '*.php' 'bin/php-xor' 'website/bin/build' | xargs -0 -n1 php -l
 
             - name: Validate composer.json and lockfile
               run: python3 tools/validate-composer.py
@@ -119,8 +119,8 @@ jobs:
             - name: Lint workflows and shell scripts
               run: |
                   "$HOME/.cache/ci-tools/actionlint" -shellcheck="$HOME/.cache/ci-tools/shellcheck" -pyflakes=
-                  bash -n bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
-                  "$HOME/.cache/ci-tools/shellcheck" bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+                  bash -n bin/php-xor-mago bin/php-xor-browser resources/mago/serena/build.sh scripts/release-plan.sh
+                  "$HOME/.cache/ci-tools/shellcheck" bin/php-xor-mago bin/php-xor-browser resources/mago/serena/build.sh scripts/release-plan.sh
 
             - name: Verify exported Composer archive
               run: python3 tools/check-package.py
@@ -261,7 +261,7 @@ jobs:
 
             - name: Run consumer development harness tests
               env:
-                  SYMFONY_DEV_TEST_TMUX: '1'
+                  PHP_XOR_TEST_TMUX: '1'
               run: python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
 
             - name: Run repository policy tests
@@ -319,7 +319,7 @@ jobs:
                   if [ -d /dev/shm ] && [ -w /dev/shm ]; then
                       avail_kb=$(df -Pk /dev/shm | awk 'NR==2 { print $4 }')
                       if [[ "${avail_kb:-}" =~ ^[0-9]+$ ]] && [ "$avail_kb" -ge 2097152 ]; then
-                          probe_dir=$(mktemp -d /dev/shm/symfony-dev-probe-XXXXXX)
+                          probe_dir=$(mktemp -d /dev/shm/php-xor-probe-XXXXXX)
                           printf '#!/bin/sh\nexit 0\n' > "$probe_dir/check"
                           chmod 700 "$probe_dir/check"
                           if "$probe_dir/check" 2>/dev/null; then
@@ -338,7 +338,7 @@ jobs:
                   fi
                   watch_status=0
                   python3 "$harness" watch "$run_dir" || watch_status=$?
-                  if (( watch_status == 0 && using_shm )) && [[ $run_dir == /dev/shm/symfony-dev-lifecycle-* ]]; then
+                  if (( watch_status == 0 && using_shm )) && [[ $run_dir == /dev/shm/php-xor-lifecycle-* ]]; then
                       rm -rf "$run_dir"
                   fi
                   exit "$watch_status"

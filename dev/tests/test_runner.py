@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-SPEC = importlib.util.spec_from_file_location("symfony_dev_runner", Path(__file__).parents[1] / "run.py")
+SPEC = importlib.util.spec_from_file_location("php_xor_runner", Path(__file__).parents[1] / "run.py")
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 
@@ -14,11 +14,11 @@ SPEC.loader.exec_module(runner)
 class DevelopmentRunnerTest(unittest.TestCase):
     def test_repository_package_and_application_roots_agree(self):
         """The repository root is the package; Composer, Compose and Caddy reach it and the nested consumer."""
-        self.assertEqual("xormania/symfony-dev", json.loads((runner.ROOT / "composer.json").read_text())["name"])
+        self.assertEqual("xormania/php-xor", json.loads((runner.ROOT / "composer.json").read_text())["name"])
         application = runner.APP.relative_to(runner.ROOT).as_posix()
         self.assertEqual("dev/app", application)
         manifest = json.loads((runner.APP / "composer.json").read_text())
-        self.assertIn("xormania/symfony-dev", manifest["require-dev"])
+        self.assertIn("xormania/php-xor", manifest["require-dev"])
         paths = [repository["url"] for repository in manifest["repositories"] if repository["type"] == "path"]
         self.assertEqual([runner.ROOT], [(runner.APP / url).resolve() for url in paths])
         compose = (runner.DEV / "compose.yaml").read_text()
@@ -36,7 +36,7 @@ class DevelopmentRunnerTest(unittest.TestCase):
     def test_consumer_builds_its_local_recipe_and_runs_as_the_checkout_owner(self):
         compose = (runner.DEV / "compose.yaml").read_text()
         self.assertIn("context: ./images/php", compose)
-        self.assertIn('user: "${SYMFONY_DEV_UID:-1000}:${SYMFONY_DEV_GID:-1000}"', compose)
+        self.assertIn('user: "${PHP_XOR_UID:-1000}:${PHP_XOR_GID:-1000}"', compose)
         self.assertIn("pull_policy: never", compose)
         recipe = (runner.DEV / "images/php/Dockerfile").read_text()
         self.assertRegex(recipe, r"(?m)^FROM composer:[0-9.]+@sha256:[0-9a-f]{64} AS composer$")
@@ -53,10 +53,10 @@ class DevelopmentRunnerTest(unittest.TestCase):
             directory.mkdir(parents=True)
             recipe = directory / "Dockerfile"
             recipe.write_text("first")
-            first = runner.environment()["SYMFONY_DEV_PHP_IMAGE"]
+            first = runner.environment()["PHP_XOR_PHP_IMAGE"]
             recipe.write_text("second")
-            self.assertNotEqual(first, runner.environment()["SYMFONY_DEV_PHP_IMAGE"])
-            self.assertNotIn("SYMFONY_DEV_PHP_IMAGE", runner.environment(True))
+            self.assertNotEqual(first, runner.environment()["PHP_XOR_PHP_IMAGE"])
+            self.assertNotIn("PHP_XOR_PHP_IMAGE", runner.environment(True))
 
     def test_worktrees_have_separate_stack_names_and_default_ports(self):
         first = runner.workspace_identity(Path("/work/one"))
@@ -71,7 +71,7 @@ class DevelopmentRunnerTest(unittest.TestCase):
             self.assertEqual(["/tools/php", "bin/console", "name;echo secret"], runner.native_command(["bin/console", "name;echo secret"]))
 
     def test_an_explicit_port_is_bounded(self):
-        with patch.dict(runner.os.environ, {"SYMFONY_DEV_HTTP_PORT": "1"}):
+        with patch.dict(runner.os.environ, {"PHP_XOR_HTTP_PORT": "1"}):
             with self.assertRaisesRegex(ValueError, "between"):
                 runner.environment(True)
 
@@ -116,7 +116,7 @@ class DevelopmentRunnerTest(unittest.TestCase):
         opener.open.return_value = response
         with patch.object(runner.urllib.request, "build_opener", return_value=opener):
             with self.assertRaisesRegex(ValueError, "not valid"):
-                runner.readiness({"SYMFONY_DEV_HTTP_PORT": "21080"})
+                runner.readiness({"PHP_XOR_HTTP_PORT": "21080"})
 
 
 if __name__ == "__main__":

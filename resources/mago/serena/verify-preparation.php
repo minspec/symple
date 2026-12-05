@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Xormania\SymfonyDev\Preparation\PreparationSnapshot;
+use Xormania\PhpXor\Preparation\PreparationSnapshot;
 
 // Both files come from the provider image; never load the mounted application's autoloader.
 require dirname(__DIR__, 3).'/src/Preparation/ProjectPath.php';

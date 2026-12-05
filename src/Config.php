@@ -2,23 +2,23 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
-use Xormania\SymfonyDev\Preparation\PreparationSnapshot;
-use Xormania\SymfonyDev\Preparation\ProjectPath;
+use Xormania\PhpXor\Preparation\PreparationSnapshot;
+use Xormania\PhpXor\Preparation\ProjectPath;
 
 /**
- * Per-application configuration loaded from composer.json extra.symfony-dev.
+ * Per-application configuration loaded from composer.json extra.php-xor.
  * Allows customizing every path, MCP server key, enabled module, and auto-setup policy
  * to prevent namespace and filesystem collisions across projects and toolchains.
  */
 final readonly class Config
 {
     public const DEFAULT_STATE_DIR = PreparationSnapshot::DEFAULT_STATE_DIR;
-    public const DEFAULT_SERVER_NAME = 'symfony-dev-mago';
+    public const DEFAULT_SERVER_NAME = 'php-xor-mago';
     public const DEFAULT_MAGO_CONFIG = PreparationSnapshot::DEFAULT_MAGO_CONFIG;
-    public const DEFAULT_PROFILER_STEM = 'packages/dev/symfony_dev';
-    public const DEFAULT_BROWSER_OUTPUT = 'var/symfony-dev/browser-diagnostics.json';
+    public const DEFAULT_PROFILER_STEM = 'packages/dev/php_xor';
+    public const DEFAULT_BROWSER_OUTPUT = 'var/php-xor/browser-diagnostics.json';
     public const ALL_MODULES = ['mago', 'serena', 'browser', 'profiler', 'debug', 'maker', 'monolog'];
 
     /** @param array<string, bool> $modules */
@@ -45,9 +45,9 @@ final readonly class Config
 
     public static function fromComposer(array $composer): self
     {
-        $raw = $composer['extra']['symfony-dev'] ?? [];
+        $raw = $composer['extra']['php-xor'] ?? [];
         if (!is_array($raw)) {
-            throw new \InvalidArgumentException('composer.json extra.symfony-dev must be an object.');
+            throw new \InvalidArgumentException('composer.json extra.php-xor must be an object.');
         }
 
         $stateDir = isset($raw['state-dir'])
@@ -72,7 +72,7 @@ final readonly class Config
         $autoSetup = false;
         if (array_key_exists('auto-setup', $raw)) {
             if (!is_bool($raw['auto-setup'])) {
-                throw new \InvalidArgumentException('extra.symfony-dev.auto-setup must be a boolean.');
+                throw new \InvalidArgumentException('extra.php-xor.auto-setup must be a boolean.');
             }
             $autoSetup = $raw['auto-setup'];
         }
@@ -80,11 +80,11 @@ final readonly class Config
         $modules = array_fill_keys(self::ALL_MODULES, true);
         if (array_key_exists('modules', $raw)) {
             if (!is_array($raw['modules'])) {
-                throw new \InvalidArgumentException('extra.symfony-dev.modules must be an object mapping module names to booleans.');
+                throw new \InvalidArgumentException('extra.php-xor.modules must be an object mapping module names to booleans.');
             }
             foreach ($raw['modules'] as $name => $enabled) {
                 if (!is_string($name) || !array_key_exists($name, $modules) || !is_bool($enabled)) {
-                    throw new \InvalidArgumentException('Unknown or non-boolean module in extra.symfony-dev.modules: '.(string) $name);
+                    throw new \InvalidArgumentException('Unknown or non-boolean module in extra.php-xor.modules: '.(string) $name);
                 }
                 $modules[$name] = $enabled;
             }
@@ -157,7 +157,7 @@ final readonly class Config
     private static function relativeOption(mixed $value, string $key): string
     {
         if (!is_string($value) || '' === trim($value)) {
-            throw new \InvalidArgumentException(sprintf('extra.symfony-dev.%s must be a non-empty relative path string.', $key));
+            throw new \InvalidArgumentException(sprintf('extra.php-xor.%s must be a non-empty relative path string.', $key));
         }
 
         return ProjectPath::relative($value);
@@ -166,7 +166,7 @@ final readonly class Config
     private static function serverNameOption(mixed $value): string
     {
         if (!is_string($value)) {
-            throw new \InvalidArgumentException('extra.symfony-dev.server-name must be a string.');
+            throw new \InvalidArgumentException('extra.php-xor.server-name must be a string.');
         }
         self::assertServerName($value);
 

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Composer;
+namespace Xormania\PhpXor\Composer;
 
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
@@ -15,17 +15,17 @@ use Composer\Script\Event;
 use Composer\Script\ScriptEvents;
 use Symfony\AI\Mate\ComposerPlugin\MatePlugin;
 use Symfony\Component\Process\Process;
-use Xormania\SymfonyDev\ApplicationFiles;
-use Xormania\SymfonyDev\Config;
-use Xormania\SymfonyDev\Operations;
-use Xormania\SymfonyDev\Preparation\ProjectPath;
-use Xormania\SymfonyDev\ProjectInspector;
-use Xormania\SymfonyDev\SetupOwnership;
+use Xormania\PhpXor\ApplicationFiles;
+use Xormania\PhpXor\Config;
+use Xormania\PhpXor\Operations;
+use Xormania\PhpXor\Preparation\ProjectPath;
+use Xormania\PhpXor\ProjectInspector;
+use Xormania\PhpXor\SetupOwnership;
 
 /**
- * Composer plugin for xormania/symfony-dev.
+ * Composer plugin for xormania/php-xor.
  *
- * File setup is opt-in (extra.symfony-dev.auto-setup: true) so installing the package
+ * File setup is opt-in (extra.php-xor.auto-setup: true) so installing the package
  * never mutates application configuration without explicit consent.
  */
 final class Plugin implements PluginInterface, EventSubscriberInterface
@@ -37,7 +37,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
     {
         $repo = $composer->getRepositoryManager()->getLocalRepository();
         $file = realpath(Factory::getComposerFile());
-        if (false === $file || null === $repo->findPackage('xormania/symfony-dev', '*')) {
+        if (false === $file || null === $repo->findPackage('xormania/php-xor', '*')) {
             return;
         }
         $root = dirname($file);
@@ -69,7 +69,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
             $lock = ApplicationFiles::lockProject($root);
             $result = MateVendorLink::detachment($root, $cfg->stateDir, true);
             if (null !== $result['note']) {
-                $io->writeError('<warning>symfony-dev: '.$result['note'].'</warning>');
+                $io->writeError('<warning>php-xor: '.$result['note'].'</warning>');
             }
         }
     }
@@ -130,14 +130,14 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
                 throw new \RuntimeException($result['summary']);
             }
             if ('incomplete' === $result['status']) {
-                $event->getIO()->writeError('<warning>symfony-dev: review preserved application configuration with symfony-dev setup.</warning>');
+                $event->getIO()->writeError('<warning>php-xor: review preserved application configuration with php-xor setup.</warning>');
             }
         }
 
         if ('vendor' !== $vendor) {
             $problem = MateVendorLink::connect($root, $vendor, $cfg->stateDir);
             if (null !== $problem) {
-                $event->getIO()->writeError('<warning>symfony-dev: '.$problem.'</warning>');
+                $event->getIO()->writeError('<warning>php-xor: '.$problem.'</warning>');
                 if (!MateVendorLink::available($root, $vendor)) {
                     return;
                 }
@@ -152,7 +152,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
         $matePath = $composer->getInstallationManager()->getInstallPath($native).'/bin/mate';
         $usableNative = $proxy->matches($matePath, $root.'/'.$bin.'/mate');
         if (!$usableNative) {
-            $event->getIO()->writeError('<warning>symfony-dev: '.$bin.'/mate is missing or belongs to another command. Use '.$bin.'/symfony-dev mate.</warning>');
+            $event->getIO()->writeError('<warning>php-xor: '.$bin.'/mate is missing or belongs to another command. Use '.$bin.'/php-xor mate.</warning>');
         }
         $this->mateReady = true;
         $freshConfig = !is_file($root.'/mate/config.php');
@@ -220,14 +220,14 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
             $declaredVendor = ProjectPath::composerDirectory($root, $manifest['config']['vendor-dir'] ?? 'vendor');
             $declaredBin = ProjectPath::composerDirectory($root, $manifest['config']['bin-dir'] ?? $declaredVendor.'/bin');
             if ($effective !== [$declaredVendor, $declaredBin]) {
-                $event->getIO()->writeError('<warning>symfony-dev: Composer’s effective vendor or binary directory differs from composer.json.</warning>');
+                $event->getIO()->writeError('<warning>php-xor: Composer’s effective vendor or binary directory differs from composer.json.</warning>');
 
                 return null;
             }
 
             return $effective;
         } catch (\InvalidArgumentException $error) {
-            $event->getIO()->writeError('<warning>symfony-dev: onboarding requires project-local Composer directories. '.$error->getMessage().'</warning>');
+            $event->getIO()->writeError('<warning>php-xor: onboarding requires project-local Composer directories. '.$error->getMessage().'</warning>');
 
             return null;
         }
@@ -235,7 +235,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function configureInvocation(string $root, string $bin, bool $native): void
     {
-        $command = $bin.'/'.($native ? 'mate' : 'symfony-dev');
+        $command = $bin.'/'.($native ? 'mate' : 'php-xor');
         if ($native && 'vendor/bin/mate' === $command) {
             return;
         }
@@ -259,7 +259,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function applicationRoot(Event $event): ?string
     {
-        if (!$event->isDevMode() || null === $event->getComposer()->getRepositoryManager()->getLocalRepository()->findPackage('xormania/symfony-dev', '*')) {
+        if (!$event->isDevMode() || null === $event->getComposer()->getRepositoryManager()->getLocalRepository()->findPackage('xormania/php-xor', '*')) {
             return null;
         }
         $file = realpath(Factory::getComposerFile());

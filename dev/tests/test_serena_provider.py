@@ -21,7 +21,7 @@ HELPER = Path(__file__).resolve().parents[2] / "resources/mago/serena/start.py"
 
 
 def load_helper():
-    spec = importlib.util.spec_from_file_location("symfony_dev_serena_provider_acceptance", HELPER)
+    spec = importlib.util.spec_from_file_location("php_xor_serena_provider_acceptance", HELPER)
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     return helper
@@ -47,7 +47,7 @@ class SerenaProviderStateTest(unittest.TestCase):
         os.umask(previous_mask)
         self.addCleanup(os.umask, previous_mask)
 
-    def worker(self, state_dir=".symfony-dev"):
+    def worker(self, state_dir=".php-xor"):
         directory = self.project / state_dir / "mago"
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "worker.php").write_text("<?php // protocol fixture\n")
@@ -56,7 +56,7 @@ class SerenaProviderStateTest(unittest.TestCase):
     def response(self, data, status=0):
         return subprocess.CompletedProcess(["php"], status, json.dumps(data), "")
 
-    def producer(self, operation, vendor="vendor", preparation_id="a" * 32, state_dir=".symfony-dev", mago_config="mago.toml"):
+    def producer(self, operation, vendor="vendor", preparation_id="a" * 32, state_dir=".php-xor", mago_config="mago.toml"):
         """Use the real package producer's serialization, never application PHP."""
         code = r"""
 require dirname($argv[1]).'/Preparation/ProjectPath.php';
@@ -65,25 +65,25 @@ require dirname($argv[1]).'/Config.php';
 require $argv[1];
 $stateDir = $argv[6];
 $magoConfig = $argv[7];
-$paths = \Xormania\SymfonyDev\Preparation\PreparationSnapshot::pathsFor($stateDir);
+$paths = \Xormania\PhpXor\Preparation\PreparationSnapshot::pathsFor($stateDir);
 if ($argv[2] === 'files') {
     echo json_encode([
-        'files' => \Xormania\SymfonyDev\SymfonyPreparation::configurationFiles($argv[4], $stateDir),
-        'active' => \Xormania\SymfonyDev\Preparation\PreparationSnapshot::activeConfig($stateDir),
+        'files' => \Xormania\PhpXor\SymfonyPreparation::configurationFiles($argv[4], $stateDir),
+        'active' => \Xormania\PhpXor\Preparation\PreparationSnapshot::activeConfig($stateDir),
     ], JSON_THROW_ON_ERROR);
     exit(0);
 }
 if ($argv[2] === 'status') {
     require dirname($argv[1]).'/ProjectInspector.php';
-    echo json_encode((new \Xormania\SymfonyDev\SymfonyPreparation())->status($argv[3]), JSON_THROW_ON_ERROR);
+    echo json_encode((new \Xormania\PhpXor\SymfonyPreparation())->status($argv[3]), JSON_THROW_ON_ERROR);
     exit(0);
 }
-$snapshot = (new \Xormania\SymfonyDev\Preparation\PreparationSnapshot())->snapshot($argv[3], $argv[4], null, $stateDir, $magoConfig);
+$snapshot = (new \Xormania\PhpXor\Preparation\PreparationSnapshot())->snapshot($argv[3], $argv[4], null, $stateDir, $magoConfig);
 $manifest = [
     'schema' => 1, 'state' => 'ready', 'enabled' => true, 'preparation_id' => $argv[5],
     'prepared_at' => '2026-01-01T00:00:00+00:00', 'environment' => 'dev', 'debug' => true,
     'vendor_directory' => $argv[4], 'php_version' => PHP_VERSION,
-    'dependencies' => \Xormania\SymfonyDev\SymfonyPreparation::REQUIREMENTS,
+    'dependencies' => \Xormania\PhpXor\SymfonyPreparation::REQUIREMENTS,
     'reference_sha256' => hash_file('sha256', $argv[3].'/'.$paths['reference']),
     'inputs_sha256' => $snapshot['sha256'], 'input_files' => $snapshot['files'],
 ];
@@ -97,12 +97,12 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
 
-    def publish_manifest(self, vendor="vendor", preparation_id="a" * 32, state_dir=".symfony-dev", mago_config="mago.toml"):
+    def publish_manifest(self, vendor="vendor", preparation_id="a" * 32, state_dir=".php-xor", mago_config="mago.toml"):
         content = self.producer("manifest", vendor, preparation_id, state_dir, mago_config)
         (self.project / state_dir / "mago/preparation.json").write_text(content)
         return json.loads(content)
 
-    def prepared(self, vendor="vendor", state_dir=".symfony-dev", mago_config="mago.toml"):
+    def prepared(self, vendor="vendor", state_dir=".php-xor", mago_config="mago.toml"):
         self.php = shutil.which("php")
         self.assertIsNotNone(self.php, "Provider verification requires a PHP runtime")
         composer_doc = {
@@ -110,8 +110,8 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             "config": {"vendor-dir": vendor},
             "autoload": {"psr-4": {"App\\": "src/"}},
         }
-        if state_dir != ".symfony-dev" or mago_config != "mago.toml":
-            composer_doc["extra"] = {"symfony-dev": {"state-dir": state_dir, "mago-config": mago_config}}
+        if state_dir != ".php-xor" or mago_config != "mago.toml":
+            composer_doc["extra"] = {"php-xor": {"state-dir": state_dir, "mago-config": mago_config}}
         files = {
             "composer.json": json.dumps(composer_doc),
             "composer.lock": "{}\n",
@@ -175,7 +175,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
     def test_fabricated_worker_freshness_cannot_replace_missing_preparation_artifacts(self):
         self.assertIsNotNone(shutil.which("php"), "The freshness canary requires a PHP runtime")
         directory = self.worker()
-        (directory / "config.toml").write_text("[extension-hosts.symfony-dev-wiring]\n")
+        (directory / "config.toml").write_text("[extension-hosts.php-xor-wiring]\n")
         (directory / "worker.php").write_text(
             "<?php\n"
             "file_put_contents(dirname(__DIR__, 2).'/freshness-canary', 'executed');\n"
@@ -242,7 +242,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.php = shutil.which("php")
         configuration = json.loads(self.producer("files"))
         directory = self.worker()
-        (directory / "config.toml").write_text(configuration["files"][".symfony-dev/mago/config.toml"])
+        (directory / "config.toml").write_text(configuration["files"][".php-xor/mago/config.toml"])
         (directory / "worker.php").write_text(
             "<?php file_put_contents(dirname(__DIR__, 2).'/native-canary', 'executed');\n")
         self.assertIsNone(self.verify())
@@ -252,7 +252,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         directory = self.worker()
         with self.assertRaises(RuntimeError):
             self.verify()
-        (directory / "config.toml").write_text("[extension-hosts.symfony-dev-wiring]\n")
+        (directory / "config.toml").write_text("[extension-hosts.php-xor-wiring]\n")
         (directory / "worker.php").unlink()
         with self.assertRaises(RuntimeError):
             self.verify()
@@ -275,7 +275,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.assertRegex(generation, r"^[0-9a-f]{64}$")
         self.assertEqual(1, run.call_count)
         self.assertEqual([shutil.which("php"), "-n", str(verifier), str(self.project)], run.call_args.args[0])
-        self.assertNotIn(str(self.project / ".symfony-dev/mago/worker.php"), run.call_args.args[0])
+        self.assertNotIn(str(self.project / ".php-xor/mago/worker.php"), run.call_args.args[0])
         self.assertFalse((self.project / "autoload-canary").exists())
 
     def test_provider_response_requires_bounded_verified_generation(self):
@@ -521,7 +521,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
 
     def test_invalid_or_oversized_metadata_and_artifacts_are_rejected(self):
         self.prepared()
-        for relative in (".symfony-dev/mago/preparation.json", "composer.json", "vendor/composer/installed.json"):
+        for relative in (".php-xor/mago/preparation.json", "composer.json", "vendor/composer/installed.json"):
             path = self.project / relative
             original = path.read_bytes()
             for document in ("{broken", "null", '"not an object"', "[]"):
@@ -531,8 +531,8 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
                         self.verify()
             path.write_bytes(original)
         for relative, maximum in (
-            (".symfony-dev/mago/preparation.json", 1024 * 1024),
-            (".symfony-dev/mago/container-reference.dev.json", 64 * 1024 * 1024),
+            (".php-xor/mago/preparation.json", 1024 * 1024),
+            (".php-xor/mago/container-reference.dev.json", 64 * 1024 * 1024),
             ("src/Consumer.php", 16 * 1024 * 1024),
         ):
             with self.subTest(oversized=relative):

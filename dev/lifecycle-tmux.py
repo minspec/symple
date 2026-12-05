@@ -48,7 +48,7 @@ def start(story: str, target: str | None, timeout: int, revision: str | None = N
         if target is not None:
             describe.extend(["--target-version", target])
         target = subprocess.check_output(describe, cwd=ROOT, text=True, timeout=timeout).strip()
-    run = Path(tempfile.mkdtemp(prefix="symfony-dev-lifecycle-")).resolve()
+    run = Path(tempfile.mkdtemp(prefix="php-xor-lifecycle-")).resolve()
     record = {"checkout": str(ROOT), "revision": revision, "story": story, "target_version": target,
               "timeout_seconds": timeout, "started": time.time()}
     (run / "run.json").write_text(json.dumps(record, indent=2) + "\n")
@@ -127,7 +127,7 @@ def worker(run: Path, record: dict) -> int:
             next_title = 0 if sys.stdout.isatty() else float("inf")
             process = subprocess.Popen(args, cwd=ROOT, start_new_session=True, stdout=log, stderr=subprocess.STDOUT,
                                        env=dict(os.environ, TMPDIR=str(run), PYTHONUNBUFFERED="1",
-                                                SYMFONY_DEV_LIFECYCLE_EVENTS=str(journal)))
+                                                PHP_XOR_LIFECYCLE_EVENTS=str(journal)))
             while process.poll() is None:
                 chunk = view.read(65536)
                 if chunk:
@@ -239,7 +239,7 @@ def main() -> int:
         return start(args.story, args.target_version, args.timeout)
     run = args.directory.resolve(strict=True)
     record = json.loads((run / "run.json").read_text())
-    if not run.name.startswith("symfony-dev-lifecycle-") or record.get("checkout") != str(ROOT):
+    if not run.name.startswith("php-xor-lifecycle-") or record.get("checkout") != str(ROOT):
         raise ValueError("Use the run directory printed by this checkout's start command.")
     if args.command == "_run":
         return worker(run, record)

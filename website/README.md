@@ -6,7 +6,7 @@ runtime or build tooling.
 ## Shared theme vs. repository-specific files
 
 This generator shares its visual theme, templates, CSS/JS minifier, and SEO/AEO output across
-Xormania documentation repositories (`xormania/uxor-companion`, `xormania/symfony-dev`, matching
+Xormania documentation repositories (`xormania/uxor-companion`, `xormania/php-xor`, matching
 `xormania/uxor`). When updating the theme across repositories:
 
 - **Shared files (copy verbatim across repositories):**

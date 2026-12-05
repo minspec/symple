@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
 use Composer\Package\AliasPackage;
 use Composer\Package\CompleteAliasPackage;

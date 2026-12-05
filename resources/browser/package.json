@@ -1,5 +1,5 @@
 {
-  "name": "symfony-dev-headless-browser",
+  "name": "php-xor-headless-browser",
   "private": true,
   "dependencies": {
     "playwright-core": "1.65.1"

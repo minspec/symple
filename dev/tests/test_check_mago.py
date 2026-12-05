@@ -39,7 +39,7 @@ class AnalyzeReportTest(unittest.TestCase):
             ],
         }]}
         with tempfile.TemporaryDirectory() as directory:
-            launcher = Path(directory) / "symfony-dev-mago"
+            launcher = Path(directory) / "php-xor-mago"
             launcher.write_text("#!/bin/sh\ncat <<'JSON'\n" + json.dumps(report) + "\nJSON\nexit 1\n")
             launcher.chmod(0o755)
             status, diagnostics = load_check().analyze(launcher, Path(directory), "src/Broken.php")

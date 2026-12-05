@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "6a04d61c802eb60a4eba981a5ac9f7df",
+    "content-hash": "0bd04196d08a0ba018e33bc2ed2d0902",
     "packages": [
         {
             "name": "psr/cache",
@@ -5861,7 +5861,7 @@
             "time": "2026-11-27T15:07:20+00:00"
         },
         {
-            "name": "xormania/symfony-dev",
+            "name": "xormania/php-xor",
             "version": "dev-main",
             "dist": {
                 "type": "path",
@@ -5889,13 +5889,13 @@
                 "symfony/filesystem": "^7.4 || ^8.0"
             },
             "bin": [
-                "bin/symfony-dev",
-                "bin/symfony-dev-mago",
-                "bin/symfony-dev-browser"
+                "bin/php-xor",
+                "bin/php-xor-mago",
+                "bin/php-xor-browser"
             ],
             "type": "composer-plugin",
             "extra": {
-                "class": "Xormania\\SymfonyDev\\Composer\\Plugin",
+                "class": "Xormania\\PhpXor\\Composer\\Plugin",
                 "ai-mate": {
                     "scan-dirs": [
                         "src/Mate"
@@ -5911,12 +5911,12 @@
             },
             "autoload": {
                 "psr-4": {
-                    "Xormania\\SymfonyDev\\": "src/"
+                    "Xormania\\PhpXor\\": "src/"
                 }
             },
             "autoload-dev": {
                 "psr-4": {
-                    "Xormania\\SymfonyDev\\Tests\\": "tests/"
+                    "Xormania\\PhpXor\\Tests\\": "tests/"
                 }
             },
             "scripts": {
@@ -5939,10 +5939,10 @@
                 }
             ],
             "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
-            "homepage": "https://xormania.github.io/symfony-dev/",
+            "homepage": "https://xormania.github.io/php-xor/",
             "support": {
-                "issues": "https://github.com/xormania/symfony-dev/issues",
-                "source": "https://github.com/xormania/symfony-dev"
+                "issues": "https://github.com/xormania/php-xor/issues",
+                "source": "https://github.com/xormania/php-xor"
             },
             "transport-options": {
                 "symlink": true,
@@ -5953,7 +5953,7 @@
     "aliases": [],
     "minimum-stability": "beta",
     "stability-flags": {
-        "xormania/symfony-dev": 20
+        "xormania/php-xor": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

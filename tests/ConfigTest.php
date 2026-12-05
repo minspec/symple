@@ -2,39 +2,39 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Tests;
+namespace Xormania\PhpXor\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Xormania\SymfonyDev\Config;
+use Xormania\PhpXor\Config;
 
 final class ConfigTest extends TestCase
 {
     public function testDefaultsAreCollisionFreeAndAutoSetupIsOff(): void
     {
         $config = Config::fromComposer([]);
-        self::assertSame('.symfony-dev', $config->stateDir);
-        self::assertSame('symfony-dev-mago', $config->serverName);
+        self::assertSame('.php-xor', $config->stateDir);
+        self::assertSame('php-xor-mago', $config->serverName);
         self::assertSame('mago.toml', $config->magoConfig);
-        self::assertSame('packages/dev/symfony_dev', $config->profilerStem);
-        self::assertSame('.symfony-dev/browser.mjs', $config->browserBridge);
-        self::assertSame('var/symfony-dev/browser-diagnostics.json', $config->browserOutput);
+        self::assertSame('packages/dev/php_xor', $config->profilerStem);
+        self::assertSame('.php-xor/browser.mjs', $config->browserBridge);
+        self::assertSame('var/php-xor/browser-diagnostics.json', $config->browserOutput);
         self::assertFalse($config->autoSetup);
         foreach (Config::ALL_MODULES as $module) {
             self::assertTrue($config->moduleEnabled($module), $module);
         }
         self::assertFalse($config->moduleEnabled('nonexistent'));
-        self::assertSame('.symfony-dev/mcp.json', $config->localMcpPath());
-        self::assertSame('.symfony-dev/README.md', $config->guidePath());
-        self::assertSame('.symfony-dev/setup-ownership.json', $config->receiptPath());
-        self::assertSame('.symfony-dev/.gitignore', $config->gitignorePath());
+        self::assertSame('.php-xor/mcp.json', $config->localMcpPath());
+        self::assertSame('.php-xor/README.md', $config->guidePath());
+        self::assertSame('.php-xor/setup-ownership.json', $config->receiptPath());
+        self::assertSame('.php-xor/.gitignore', $config->gitignorePath());
     }
 
     public function testEveryPathServerNameAndModuleIsConfigurable(): void
     {
         $config = Config::fromComposer([
             'extra' => [
-                'symfony-dev' => [
+                'php-xor' => [
                     'state-dir' => '.tooling/sf',
                     'server-name' => 'app-php-lsp',
                     'mago-config' => 'config/mago.toml',
@@ -84,7 +84,7 @@ final class ConfigTest extends TestCase
     public function testCustomStateDirDerivesDefaultBrowserBridgePath(): void
     {
         $config = Config::fromComposer([
-            'extra' => ['symfony-dev' => ['state-dir' => '.custom/state']],
+            'extra' => ['php-xor' => ['state-dir' => '.custom/state']],
         ]);
         self::assertSame('.custom/state/browser.mjs', $config->browserBridge);
         self::assertSame('.custom/state/mcp.json', $config->localMcpPath());
@@ -93,20 +93,20 @@ final class ConfigTest extends TestCase
 
     public static function invalidExtraConfigurations(): iterable
     {
-        yield 'non-object extra.symfony-dev' => [['extra' => ['symfony-dev' => 'invalid']]];
-        yield 'escaping state-dir' => [['extra' => ['symfony-dev' => ['state-dir' => '../escape']]]];
-        yield 'absolute state-dir' => [['extra' => ['symfony-dev' => ['state-dir' => '/etc/sf']]]];
-        yield 'empty mago-config' => [['extra' => ['symfony-dev' => ['mago-config' => '   ']]]];
-        yield 'escaping browser-bridge' => [['extra' => ['symfony-dev' => ['browser-bridge' => '../bridge.mjs']]]];
-        yield 'escaping browser-output' => [['extra' => ['symfony-dev' => ['browser-output' => '../browser-diagnostics.json']]]];
-        yield 'escaping profiler-config' => [['extra' => ['symfony-dev' => ['profiler-config' => '../profiler']]]];
-        yield 'invalid server-name characters' => [['extra' => ['symfony-dev' => ['server-name' => 'bad server!']]]];
-        yield 'non-string server-name' => [['extra' => ['symfony-dev' => ['server-name' => 42]]]];
-        yield 'non-boolean auto-setup string' => [['extra' => ['symfony-dev' => ['auto-setup' => 'true']]]];
-        yield 'non-boolean auto-setup int' => [['extra' => ['symfony-dev' => ['auto-setup' => 1]]]];
-        yield 'non-object modules' => [['extra' => ['symfony-dev' => ['modules' => 'mago']]]];
-        yield 'unknown module name' => [['extra' => ['symfony-dev' => ['modules' => ['unknown' => true]]]]];
-        yield 'non-boolean module value' => [['extra' => ['symfony-dev' => ['modules' => ['mago' => 'yes']]]]];
+        yield 'non-object extra.php-xor' => [['extra' => ['php-xor' => 'invalid']]];
+        yield 'escaping state-dir' => [['extra' => ['php-xor' => ['state-dir' => '../escape']]]];
+        yield 'absolute state-dir' => [['extra' => ['php-xor' => ['state-dir' => '/etc/sf']]]];
+        yield 'empty mago-config' => [['extra' => ['php-xor' => ['mago-config' => '   ']]]];
+        yield 'escaping browser-bridge' => [['extra' => ['php-xor' => ['browser-bridge' => '../bridge.mjs']]]];
+        yield 'escaping browser-output' => [['extra' => ['php-xor' => ['browser-output' => '../browser-diagnostics.json']]]];
+        yield 'escaping profiler-config' => [['extra' => ['php-xor' => ['profiler-config' => '../profiler']]]];
+        yield 'invalid server-name characters' => [['extra' => ['php-xor' => ['server-name' => 'bad server!']]]];
+        yield 'non-string server-name' => [['extra' => ['php-xor' => ['server-name' => 42]]]];
+        yield 'non-boolean auto-setup string' => [['extra' => ['php-xor' => ['auto-setup' => 'true']]]];
+        yield 'non-boolean auto-setup int' => [['extra' => ['php-xor' => ['auto-setup' => 1]]]];
+        yield 'non-object modules' => [['extra' => ['php-xor' => ['modules' => 'mago']]]];
+        yield 'unknown module name' => [['extra' => ['php-xor' => ['modules' => ['unknown' => true]]]]];
+        yield 'non-boolean module value' => [['extra' => ['php-xor' => ['modules' => ['mago' => 'yes']]]]];
     }
 
     #[DataProvider('invalidExtraConfigurations')]

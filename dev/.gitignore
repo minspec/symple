@@ -11,9 +11,9 @@
 /app/mate/AGENT_INSTRUCTIONS.md
 /app/mate/extensions.php
 /app/mate/src/
-/app/.symfony-dev/
+/app/.php-xor/
 /app/mago.toml
-/app/config/packages/dev/symfony_dev.php
+/app/config/packages/dev/php_xor.php
 **/__pycache__/
 /node_modules/
 /test-results/

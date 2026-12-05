@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the exported Composer archive of xormania/symfony-dev and its independent consumer lifecycle.
+"""Verify the exported Composer archive of xormania/php-xor and its independent consumer lifecycle.
 
 Composer installs `git archive HEAD` from the repository root (committed files only). This script checks that
 archive against an explicit allowlist and denylist independent of `.gitattributes`, and optionally installs the
@@ -31,15 +31,15 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dev"))
 
-PACKAGE_NAME = "xormania/symfony-dev"
+PACKAGE_NAME = "xormania/php-xor"
 BROWSER_DIAGNOSTICS_MODULE = "resources/browser/diagnostics.mjs"
 CONSUMER_SKILL_NAMES = ("build", "setup", "verify")
 FIXTURE = ROOT / "dev/app"
-FIXTURE_PAGES = {"/health": "symfony-dev-ready", "/": "symfony-dev consumer", "/_symfony_dev_probe/production": '"value":"fixed"'}
+FIXTURE_PAGES = {"/health": "php-xor-ready", "/": "php-xor consumer", "/_php_xor_probe/production": '"value":"fixed"'}
 PANEL_PAGE = {"/panel": 'data-panel-owner="consumer"'}
 LEGACY_MATE_PACKAGES = ("symfony/ai-mate", "symfony/ai-mate-composer-plugin", "symfony/ai-symfony-mate-extension")
 RELEASE_NUMBER = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
-UPSTREAM = "https://github.com/xormania/symfony-dev.git"
+UPSTREAM = "https://github.com/xormania/php-xor.git"
 COMMIT_SHA_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 # Development-only content: no exported path may be inside these directories or be one of these files.
@@ -59,26 +59,26 @@ ENTRY_DOCUMENTS = ("README.md", "OPERATIONS.md")
 REQUIRED_FILES = (
     "composer.json", "LICENSE", "INSTRUCTIONS.md",
     *ENTRY_DOCUMENTS, BROWSER_DIAGNOSTICS_MODULE,
-    "bin/symfony-dev", "bin/symfony-dev-mago", "bin/symfony-dev-browser",
+    "bin/php-xor", "bin/php-xor-mago", "bin/php-xor-browser",
     "config/services.php",
 )
 ALLOWED_ROOT_FILES = {"INSTRUCTIONS.md", "LICENSE", "OPERATIONS.md", "README.md", "composer.json"}
 PACKAGE_INSTRUCTIONS_HEADING = "Symfony development tooling"
 MATE_TOOLS = (
-    "symfony_dev_browser_diagnostics",
-    "symfony_dev_detach",
-    "symfony_dev_environment",
-    "symfony_dev_prepare",
-    "symfony_dev_project",
-    "symfony_dev_setup",
-    "symfony_dev_tools",
+    "php_xor_browser_diagnostics",
+    "php_xor_detach",
+    "php_xor_environment",
+    "php_xor_prepare",
+    "php_xor_project",
+    "php_xor_setup",
+    "php_xor_tools",
 )
 
 
 @contextmanager
 def operation(name: str):
     """Load the live journal only when requested so archive verification also works standalone."""
-    if not os.environ.get("SYMFONY_DEV_LIFECYCLE_EVENTS"):
+    if not os.environ.get("PHP_XOR_LIFECYCLE_EVENTS"):
         yield
         return
     from lifecycle_events import operation as record
@@ -291,7 +291,7 @@ def consumer_instruction_parts(content: str, block: str = "AI_MATE_INSTRUCTIONS"
 
 def versioned_archive(source: Path, destination: Path, version: str) -> str:
     """Make two temporary package versions without changing the maintained checkout."""
-    marker = f"symfony-dev archive update acceptance: {version}"
+    marker = f"php-xor archive update acceptance: {version}"
     with tarfile.open(source, mode="r:") as original, tarfile.open(destination, mode="w:") as output:
         for member in original.getmembers():
             exported = original.extractfile(member) if member.isfile() else None
@@ -368,10 +368,10 @@ def write_consumer_skills(application: Path) -> dict[str, bytes]:
 def check_skills(application: Path, php: str, consumer_sources: dict[str, bytes], marker: str | None = None) -> None:
     listed = json.loads(execute("mate.skills-list", [php, "vendor/bin/mate", "skills:list", "--format=json"],
                                 application, capture=True))
-    expected = {("_custom", name) for name in consumer_sources} | {(PACKAGE_NAME, f"symfony-dev-{name}") for name in CONSUMER_SKILL_NAMES}
+    expected = {("_custom", name) for name in consumer_sources} | {(PACKAGE_NAME, f"php-xor-{name}") for name in CONSUMER_SKILL_NAMES}
     skills = [skill for skill in listed["skills"] if skill["package"] in ("_custom", PACKAGE_NAME)]
     if {(skill["package"], skill["original_name"]) for skill in skills} != expected:
-        raise RuntimeError("Mate must list the application skills and the three symfony-dev skills under their respective owners")
+        raise RuntimeError("Mate must list the application skills and the three php-xor skills under their respective owners")
     for skill in skills:
         name = skill["original_name"]
         installed = f"mate-{name}"
@@ -392,7 +392,7 @@ def check_skills(application: Path, php: str, consumer_sources: dict[str, bytes]
 
     skill_names = {skill[key] for skill in skills for key in ("original_name", "installed_name")}
     for installed, targets in {
-        "mate-symfony-dev-build": {"mate-symfony-dev-verify"},
+        "mate-php-xor-build": {"mate-php-xor-verify"},
     }.items():
         guidance = (application / ".agents/skills" / installed / "SKILL.md").read_text()
         references = set(re.findall(r"`([^`\n]+)`", guidance)) & skill_names
@@ -407,18 +407,18 @@ def check_install_handoff(application: Path, php: str, consumer_sources: dict[st
     instructions = (application / "AGENTS.md").read_text()
     _, managed, _ = instruction_sections(instructions)
     if "mate/AGENT_INSTRUCTIONS.md" not in managed or PACKAGE_NAME not in managed:
-        raise RuntimeError("The project's agent instructions do not lead to the installed symfony-dev extension")
+        raise RuntimeError("The project's agent instructions do not lead to the installed php-xor extension")
     guidance = (application / "mate/AGENT_INSTRUCTIONS.md").read_text()
     if PACKAGE_INSTRUCTIONS_HEADING not in guidance or marker not in guidance:
-        raise RuntimeError("Composer did not publish this archive's symfony-dev instructions")
+        raise RuntimeError("Composer did not publish this archive's php-xor instructions")
     check_mate_tools(application, mate)
     check_mate_application(application, mate, "vendor", "vendor/bin")
     check_skills(application, php, consumer_sources, marker)
-    print("Install: the project instructions lead to working symfony-dev tools and three skills immediately after Composer finishes.")
+    print("Install: the project instructions lead to working php-xor tools and three skills immediately after Composer finishes.")
 
 
 def check_mate_tools(application: Path, mate: list[str]) -> None:
-    """Mate discovers every symfony-dev tool with a schema, and the read-only defaults hold through its transport."""
+    """Mate discovers every php-xor tool with a schema, and the read-only defaults hold through its transport."""
     def call(name: str, operation_name: str, *arguments: str) -> dict:
         result = operation_result(execute(f"mate.{name}", [*mate, "tools:call", name, *arguments, "--format=json"],
                                           application, capture=True), operation_name)
@@ -429,32 +429,32 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
     tools = json.loads(execute("mate.tools-list", [*mate, "tools:list", "--format=json"], application, capture=True))["tools"]
     owned = sorted(name for name, tool in tools.items() if tool.get("extension") == PACKAGE_NAME)
     if owned != sorted(MATE_TOOLS):
-        raise RuntimeError(f"Mate discovered symfony-dev tools {owned}; expected {sorted(MATE_TOOLS)}")
+        raise RuntimeError(f"Mate discovered php-xor tools {owned}; expected {sorted(MATE_TOOLS)}")
     for name in MATE_TOOLS:
         schema = json.loads(execute(f"mate.inspect-{name}", [*mate, "tools:inspect", name, "--format=json"],
                                     application, capture=True))
         if schema.get("name") != name or not isinstance(schema.get("input_schema"), dict):
             raise RuntimeError(f"Mate did not describe the input schema of {name}")
-        if name == "symfony_dev_setup":
+        if name == "php_xor_setup":
             properties = schema["input_schema"].get("properties", {})
             if (properties.get("saveProjectTrust", {}).get("type") != "boolean"
                     or "saveProjectTrust" in schema["input_schema"].get("required", [])
                     or {"install", "trustProjectCode"} & set(properties)):
-                raise RuntimeError("symfony_dev_setup must take an optional saveProjectTrust and no execution or install flags")
-    setup = call("symfony_dev_setup", "setup")
+                raise RuntimeError("php_xor_setup must take an optional saveProjectTrust and no execution or install flags")
+    setup = call("php_xor_setup", "setup")
     if (setup["data"]["mode"] != "plan" or setup["data"]["mcp_binding"]["requested_saved_project_trust"]
             or setup["changes"] or setup["data"]["executions"]):
         raise RuntimeError("Mate's default setup must be a plan that saves no trust, changes nothing and executes nothing")
-    detach = call("symfony_dev_detach", "detach")
+    detach = call("php_xor_detach", "detach")
     if detach["data"]["mode"] != "plan" or detach["changes"]:
         raise RuntimeError("Mate's default detach must be a plan without changes")
-    native = call("symfony_dev_tools", "tools")
+    native = call("php_xor_tools", "tools")
     if native["status"] != "incomplete" or native["data"]["project_code_executed"]:
         raise RuntimeError("Mate's native tool discovery must refuse to run project code without trust")
 
 
 def check_mate_application(application: Path, mate: list[str], vendor: str, binaries: str) -> None:
-    result = operation_result(execute("mate.inspect", [*mate, "tools:call", "symfony_dev_project", "--format=json"],
+    result = operation_result(execute("mate.inspect", [*mate, "tools:call", "php_xor_project", "--format=json"],
                                       application, capture=True), "inspect")
     if not result or result["status"] != "completed":
         raise RuntimeError(f"Mate could not inspect the application: {result}")
@@ -494,7 +494,7 @@ def check_update(application: Path, archive: Path, old_marker: str,
         raise RuntimeError("Composer update changed consumer-owned instructions")
     if panel.read_bytes() != panel_content:
         raise RuntimeError("Composer update changed an application-owned template")
-    inspected = operation_result(execute("mate.inspect", [php, "vendor/bin/mate", "tools:call", "symfony_dev_project",
+    inspected = operation_result(execute("mate.inspect", [php, "vendor/bin/mate", "tools:call", "php_xor_project",
                                          "--format=json"], application, capture=True), "inspect")
     if inspected is None or inspected.get("status") != "completed" or inspected.get("reference", {}).get("version") != "0.0.1":
         raise RuntimeError("The updated Mate tool does not report the newly installed package version")
@@ -550,7 +550,7 @@ await recordBrowserDiagnostics({ context, baseURL: 'http://127.0.0.1:8765' }, as
     scenario = json.dumps({"responses": responses, "requestFailures": request_failures, "pageErrors": page_errors})
     execute("browser.record-diagnostics", ["node", "--input-type=module", "-e", capture,
                                           str(recorder), str(artifact), scenario], application)
-    cli = json.loads(execute("symfony-dev.browser-diagnostics", [php, "vendor/bin/symfony-dev", "browser-diagnostics", path, "--format=json"],
+    cli = json.loads(execute("php-xor.browser-diagnostics", [php, "vendor/bin/php-xor", "browser-diagnostics", path, "--format=json"],
                              application, capture=True))
     expected_responses = [response | {"profileUri": f"symfony-profiler://profile/{response['token']}"}
                           for response in responses]
@@ -561,7 +561,7 @@ await recordBrowserDiagnostics({ context, baseURL: 'http://127.0.0.1:8765' }, as
             or data.get("pageErrors") != page_errors
             or data.get("dropped") != {"responses": 0, "requestFailures": 0, "pageErrors": 1}):
         raise RuntimeError("The installed CLI did not correlate the captured requests and report the dropped oversized error")
-    payload = json.loads(execute("mate.browser-diagnostics", [*mate, "tools:call", "symfony_dev_browser_diagnostics", f"--path={path}", "--format=json"],
+    payload = json.loads(execute("mate.browser-diagnostics", [*mate, "tools:call", "php_xor_browser_diagnostics", f"--path={path}", "--format=json"],
                                  application, capture=True))
     if payload.get("untrusted_data") != cli:
         raise RuntimeError("The installed Mate tool did not return the CLI's browser diagnostics as untrusted data")
@@ -592,7 +592,7 @@ def create_consumer_fixture(application: Path, revision: str) -> dict:
     if manifest.get("minimum-stability") != "beta" or manifest.get("prefer-stable") is not True:
         raise RuntimeError("The archive consumer must accept beta releases and prefer stable versions")
     if set(manifest["require-dev"]) != {PACKAGE_NAME}:
-        raise RuntimeError("The fresh archive consumer must get all development tools from its single symfony-dev requirement")
+        raise RuntimeError("The fresh archive consumer must get all development tools from its single php-xor requirement")
     return manifest
 
 
@@ -603,8 +603,8 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     application = temporary / "consumer"
     manifest = create_consumer_fixture(application, revision)
     manifest_path = application / "composer.json"
-    first_archive = temporary / "symfony-dev-0.0.0.tar"
-    second_archive = temporary / "symfony-dev-0.0.1.tar"
+    first_archive = temporary / "php-xor-0.0.0.tar"
+    second_archive = temporary / "php-xor-0.0.1.tar"
     old_marker = versioned_archive(archive, first_archive, "0.0.0")
     new_marker = versioned_archive(archive, second_archive, "0.0.1")
     manifest["repositories"] = [archive_repository(first_archive)]
@@ -615,7 +615,7 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     manifest["extra"]["ai-mate"]["skills"] = ["project-skills"]
     consumer_sources = write_consumer_skills(application)
     manifest_path.write_text(json.dumps(manifest, indent=4) + "\n")
-    custom_instructions = "# Consumer instructions\n\nThe adoption history for xormania/symfony-dev belongs to this application.\n"
+    custom_instructions = "# Consumer instructions\n\nThe adoption history for xormania/php-xor belongs to this application.\n"
     instructions_path = application / "AGENTS.md"
     instructions_path.write_text(custom_instructions)
     (application / "CLAUDE.md").write_text("# Application conventions\n\nKeep the project's panel layout.\n")
@@ -623,13 +623,13 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
              "--prefer-dist", "--no-interaction", "--no-progress"], application)
     after = json.loads(manifest_path.read_text())
     if after["require"] != manifest["require"] or set(after["require-dev"]) != {PACKAGE_NAME}:
-        raise RuntimeError("Requiring xormania/symfony-dev changed application dependency roots beyond the dev package itself")
+        raise RuntimeError("Requiring xormania/php-xor changed application dependency roots beyond the dev package itself")
     installed = application / "vendor" / PACKAGE_NAME
     if installed.is_symlink() or not installed.is_dir():
         raise RuntimeError("Independent consumer must install the archive, not a source symlink")
     # Default auto-setup is false: installing the package must not write setup files,
     # initialize Mate, or mutate AGENTS.md / CLAUDE.md.
-    for untouched in ("mago.toml", ".symfony-dev", "mate/config.php", "mate/extensions.php"):
+    for untouched in ("mago.toml", ".php-xor", "mate/config.php", "mate/extensions.php"):
         if (application / untouched).exists():
             raise RuntimeError(f"Default auto-setup: false must not write {untouched} on Composer install")
     if instructions_path.read_text() != custom_instructions:
@@ -637,7 +637,7 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     if (application / "CLAUDE.md").read_text() != "# Application conventions\n\nKeep the project's panel layout.\n":
         raise RuntimeError("Default auto-setup: false must not edit CLAUDE.md on Composer install")
     check_mate_versions(application)
-    execute("mago.help", ["vendor/bin/symfony-dev-mago", "--help"], application)
+    execute("mago.help", ["vendor/bin/php-xor-mago", "--help"], application)
     php = os.environ.get("PHP_BIN", "php")
     mate = [php, "vendor/bin/mate"]
     # Explicit Mate initialization after default opt-in install.
@@ -660,7 +660,7 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     environment.exercise(application, php)
     if providers:
         execute("provider.check", ["uv", "run", "--script", str(ROOT / "dev/check-mago.py"),
-                 "--application", str(application), "--launcher", str(application / "vendor/bin/symfony-dev-mago")], ROOT)
+                 "--application", str(application), "--launcher", str(application / "vendor/bin/php-xor-mago")], ROOT)
 
     with operation("consumer.production"):
         execute("composer.install-no-dev", [*composer_command(), "install", "--no-dev", "--prefer-dist",
@@ -702,12 +702,12 @@ $kernel->shutdown();
 
 @operation("consumer.remove")
 def check_removal(application: Path, php: str, consumer_sources: dict[str, bytes], marker: str) -> None:
-    """Remove xormania/symfony-dev from an app that elects to keep its own Mate, Maker and native Mago integrations."""
+    """Remove xormania/php-xor from an app that elects to keep its own Mate, Maker and native Mago integrations."""
     mate = [php, "vendor/bin/mate"]
-    inspected = operation_result(execute("mate.inspect", [*mate, "tools:call", "symfony_dev_project", "--format=json"],
+    inspected = operation_result(execute("mate.inspect", [*mate, "tools:call", "php_xor_project", "--format=json"],
                                          application, capture=True), "inspect")
     if not inspected or inspected.get("reference", {}).get("version") != "0.0.1":
-        raise RuntimeError("Removal must start with a working, updated symfony-dev installation")
+        raise RuntimeError("Removal must start with a working, updated php-xor installation")
     check_skills(application, php, consumer_sources, marker)
     execute("composer.retain-app-tools", [*composer_command(), "require", "--dev", "symfony/ai-mate",
             "symfony/ai-symfony-mate-extension", "symfony/maker-bundle", "carthage-software/mago",
@@ -733,59 +733,59 @@ def check_removal(application: Path, php: str, consumer_sources: dict[str, bytes
 
     remaining = json.loads(manifest_path.read_text())
     if remaining["require"] != manifest["require"] or remaining["require-dev"] != expected_dev:
-        raise RuntimeError("Removal changed unrelated application dependencies or retained xormania/symfony-dev")
+        raise RuntimeError("Removal changed unrelated application dependencies or retained xormania/php-xor")
     lock = json.loads((application / "composer.lock").read_text())
     installed = json.loads((application / "vendor/composer/installed.json").read_text())
     for packages in (lock["packages"], lock["packages-dev"], installed["packages"]):
         retained_tools = {PACKAGE_NAME, "symfony/debug-pack", "symfony/ai-monolog-mate-extension",
                           "byte-kitsune/mago-symfony-wiring"} & {p["name"] for p in packages}
         if retained_tools:
-            raise RuntimeError("Composer retained symfony-dev-only dependencies after removal: " + ", ".join(sorted(retained_tools)))
-    for name in (f"vendor/{PACKAGE_NAME}", "vendor/bin/symfony-dev", "vendor/bin/symfony-dev-mago"):
+            raise RuntimeError("Composer retained php-xor-only dependencies after removal: " + ", ".join(sorted(retained_tools)))
+    for name in (f"vendor/{PACKAGE_NAME}", "vendor/bin/php-xor", "vendor/bin/php-xor-mago"):
         if os.path.lexists(application / name):
             raise RuntimeError(f"Removal left a package entry at {name}")
 
     tools = json.loads(execute("mate.tools-list", [*mate, "tools:list", "--format=json"], application, capture=True))["tools"]
-    if "symfony-service-detail" not in tools or any(name.startswith("symfony_dev_") for name in tools):
-        raise RuntimeError("The remaining Mate installation lost Symfony tools or still advertises symfony-dev tools")
+    if "symfony-service-detail" not in tools or any(name.startswith("php_xor_") for name in tools):
+        raise RuntimeError("The remaining Mate installation lost Symfony tools or still advertises php-xor tools")
     skills = json.loads(execute("mate.skills-list", [*mate, "skills:list", "--format=json"], application, capture=True))["skills"]
     if any(skill["package"] == PACKAGE_NAME for skill in skills):
         raise RuntimeError("Mate still advertises skills owned by the removed extension")
     for directory in mirrors:
         for name in CONSUMER_SKILL_NAMES:
-            if os.path.lexists(directory / f"mate-symfony-dev-{name}"):
-                raise RuntimeError(f"Removal left a generated symfony-dev skill in {directory.name}: {name}")
+            if os.path.lexists(directory / f"mate-php-xor-{name}"):
+                raise RuntimeError(f"Removal left a generated php-xor skill in {directory.name}: {name}")
     _, managed, _ = instruction_sections((application / "AGENTS.md").read_text())
     if marker in (application / "mate/AGENT_INSTRUCTIONS.md").read_text() or PACKAGE_NAME in managed:
         raise RuntimeError("Agent instructions still advertise the removed archive")
     for name, block in agent_files.items():
         if consumer_instruction_parts((application / name).read_text(), block) != owned_text[name]:
-            raise RuntimeError(f"Removing xormania/symfony-dev changed application-owned instructions in {name}")
+            raise RuntimeError(f"Removing xormania/php-xor changed application-owned instructions in {name}")
     for path, content in before.items():
         if path.read_bytes() != content:
-            raise RuntimeError(f"Removing xormania/symfony-dev changed application-owned content: {path.relative_to(application)}")
+            raise RuntimeError(f"Removing xormania/php-xor changed application-owned content: {path.relative_to(application)}")
     environment.check_detached_tools(application, php)
     execute("symfony.clear-dev-cache", [php, "bin/console", "cache:clear", "--env=dev", "--no-debug", "--no-interaction"], application)
     render_pages(application, php, "dev", PANEL_PAGE)
     print("Removal: the package, binaries and Mate integration are gone; application skills, instructions and templates are preserved.")
 
 
-@operation("symfony-dev.verify-installed-version")
+@operation("php-xor.verify-installed-version")
 def check_consumer_version(application: Path, repository: dict, php: str) -> None:
     expected = repository["package"]
     locked = json.loads((application / "composer.lock").read_text())["packages-dev"]
     package = next((item for item in locked if item["name"] == PACKAGE_NAME), {})
     if package.get("version") != expected["version"] or package.get("dist") != expected["dist"]:
         raise RuntimeError(f"The lock does not identify the expected {PACKAGE_NAME} {expected['version']} archive")
-    inspected = json.loads(execute("symfony-dev.inspect", [php, "vendor/bin/symfony-dev", "inspect", "--format=json"],
+    inspected = json.loads(execute("php-xor.inspect", [php, "vendor/bin/php-xor", "inspect", "--format=json"],
                                    application, capture=True))
     if inspected.get("status") != "completed" or inspected.get("reference", {}).get("version") != expected["version"]:
-        raise RuntimeError(f"The installed symfony-dev CLI did not identify itself as {expected['version']}")
-    print(f"Confirmed {PACKAGE_NAME} {expected['version']} in composer.lock and the installed symfony-dev CLI.", flush=True)
+        raise RuntimeError(f"The installed php-xor CLI did not identify itself as {expected['version']}")
+    print(f"Confirmed {PACKAGE_NAME} {expected['version']} in composer.lock and the installed php-xor CLI.", flush=True)
 
 
 def check_mate_upgrade(candidate: dict, application: Path) -> None:
-    """Install xormania/symfony-dev into an initialized Mate 0.14 project and preserve owned files and overrides."""
+    """Install xormania/php-xor into an initialized Mate 0.14 project and preserve owned files and overrides."""
     application.mkdir()
     manifest = {
         "name": "example/mate-upgrade",
@@ -858,8 +858,8 @@ def check_mate_upgrade(candidate: dict, application: Path) -> None:
     source = (application / "vendor" / PACKAGE_NAME / "INSTRUCTIONS.md").read_text().strip()
     published = (application / "mate/AGENT_INSTRUCTIONS.md").read_text()
     if re.sub(r"^#{1,6} ", "", source, flags=re.MULTILINE) not in re.sub(r"^#{1,6} ", "", published, flags=re.MULTILINE):
-        raise RuntimeError("The upgraded Mate did not publish the installed symfony-dev guidance")
-    print("Existing Mate: installing xormania/symfony-dev upgraded Mate while preserving project instructions and the skill override.")
+        raise RuntimeError("The upgraded Mate did not publish the installed php-xor guidance")
+    print("Existing Mate: installing xormania/php-xor upgraded Mate while preserving project instructions and the skill override.")
 
 
 def discard_passed_scenario(*paths: Path) -> None:
@@ -896,15 +896,15 @@ def main() -> None:
             print(target)
             return
         print(f"Testing {PACKAGE_NAME} {target} from commit {revision}.", flush=True)
-    temporary = Path(tempfile.mkdtemp(prefix="symfony-dev-package-"))
+    temporary = Path(tempfile.mkdtemp(prefix="php-xor-package-"))
     try:
-        archive = temporary / "symfony-dev.tar"
+        archive = temporary / "php-xor.tar"
         execute("archive.export", ["git", "archive", "--format=tar", f"--output={archive}", revision], ROOT)
         count = check_archive(archive, revision)
         print(f"Repository archive verified for {PACKAGE_NAME}: {count} regular files; development files excluded.")
         if arguments.consumer:
             check_consumer(archive, temporary, revision, providers=arguments.providers)
-            discard_passed_scenario(temporary / "consumer", temporary / "symfony-dev-0.0.0.tar", temporary / "symfony-dev-0.0.1.tar")
+            discard_passed_scenario(temporary / "consumer", temporary / "php-xor-0.0.0.tar", temporary / "php-xor-0.0.1.tar")
             candidate = archive_repository(archive, version=target)
             if not arguments.providers:
                 import mate_paths_acceptance

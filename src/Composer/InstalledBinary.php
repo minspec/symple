@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Composer;
+namespace Xormania\PhpXor\Composer;
 
 use Composer\Installer\BinaryInstaller;
 

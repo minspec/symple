@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
 use ByteKitsune\MagoSymfonyWiring\ContainerReferenceLoader;
 use Symfony\Component\Process\Process;
-use Xormania\SymfonyDev\Preparation\PreparationSnapshot;
+use Xormania\PhpXor\Preparation\PreparationSnapshot;
 
 /**
  * Prepares compiled development-container facts in the application's PHP runtime.
- * Honors extra.symfony-dev.state-dir and extra.symfony-dev.mago-config.
+ * Honors extra.php-xor.state-dir and extra.php-xor.mago-config.
  */
 final class SymfonyPreparation
 {
@@ -52,7 +52,7 @@ final class SymfonyPreparation
     {
         $state = $this->status($directory);
         if (!$state['enabled'] || !$state['fresh']) {
-            throw new \RuntimeException($state['summary'].' Run symfony-dev prepare in the application’s PHP environment.');
+            throw new \RuntimeException($state['summary'].' Run php-xor prepare in the application’s PHP environment.');
         }
 
         return $state;
@@ -70,7 +70,7 @@ final class SymfonyPreparation
         $result = $this->result($root, $stateDir, 'unprepared', false, 'Symfony preparation requires execution of the trusted application’s PHP code.');
         $result['project_code_executed'] = false;
         if (!$trustProjectCode) {
-            $result['next_steps'] = ['In an authorized, trusted application, run symfony-dev prepare --trust-project-code in its PHP environment.'];
+            $result['next_steps'] = ['In an authorized, trusted application, run php-xor prepare --trust-project-code in its PHP environment.'];
 
             return $result;
         }
@@ -191,7 +191,7 @@ final class SymfonyPreparation
                 'changes' => array_values($changes),
                 'next_steps' => [
                     'Run setup to inspect the required dependencies and owned configuration.',
-                    'Diagnose Symfony Console in the application’s PHP environment, then run symfony-dev prepare --trust-project-code again.',
+                    'Diagnose Symfony Console in the application’s PHP environment, then run php-xor prepare --trust-project-code again.',
                     'Existing profiles and logs remain available for diagnosis; preparation does not clear them.',
                 ],
             ]);
@@ -317,7 +317,7 @@ final class SymfonyPreparation
                 'Environment variables, .env files and Symfony’s secrets directory are not inspected. Prepare again after runtime environment changes.',
                 'Compiled facts describe the dev container; profiles and logs remain historical observations.',
             ],
-            'next_steps' => ['Run symfony-dev prepare --trust-project-code in the application’s PHP environment.'],
+            'next_steps' => ['Run php-xor prepare --trust-project-code in the application’s PHP environment.'],
         ];
     }
 

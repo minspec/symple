@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
-use Xormania\SymfonyDev\Preparation\ProjectPath;
+use Xormania\PhpXor\Preparation\ProjectPath;
 
 /** Project-local metadata and writes. It never loads application PHP. */
 final class ApplicationFiles
@@ -152,7 +152,7 @@ final class ApplicationFiles
                         }
                     }
                 } else {
-                    $temporary = tempnam($parent, '.symfony-dev-');
+                    $temporary = tempnam($parent, '.php-xor-');
                     if (false === $temporary) {
                         throw new \RuntimeException('Cannot prepare setup file: '.$file['path']);
                     }

@@ -8,6 +8,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Docker copies these directories into new per-worktree cache volumes on first use.
-ARG SYMFONY_DEV_UID=1000
-ARG SYMFONY_DEV_GID=1000
-RUN install -d -o "$SYMFONY_DEV_UID" -g "$SYMFONY_DEV_GID" /home/dev /data /data/caddy /config /config/caddy
+ARG PHP_XOR_UID=1000
+ARG PHP_XOR_GID=1000
+RUN install -d -o "$PHP_XOR_UID" -g "$PHP_XOR_GID" /home/dev /data /data/caddy /config /config/caddy

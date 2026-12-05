@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Tests;
+namespace Xormania\PhpXor\Tests;
 
 use Composer\Factory;
 use Composer\IO\NullIO;
@@ -14,11 +14,11 @@ use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\SymfonyDev\Composer\Plugin;
-use Xormania\SymfonyDev\Console\Application;
-use Xormania\SymfonyDev\Mate\Capabilities;
-use Xormania\SymfonyDev\Operations;
-use Xormania\SymfonyDev\Preparation\PreparationSnapshot;
+use Xormania\PhpXor\Composer\Plugin;
+use Xormania\PhpXor\Console\Application;
+use Xormania\PhpXor\Mate\Capabilities;
+use Xormania\PhpXor\Operations;
+use Xormania\PhpXor\Preparation\PreparationSnapshot;
 
 final class DeveloperEnvironmentTest extends TestCase
 {
@@ -27,7 +27,7 @@ final class DeveloperEnvironmentTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/symfony-dev-environment-'.bin2hex(random_bytes(8));
+        $this->directory = sys_get_temp_dir().'/php-xor-environment-'.bin2hex(random_bytes(8));
         $this->project = $this->directory.'/application with spaces';
         mkdir($this->project.'/vendor/composer', 0777, true);
         mkdir($this->project.'/src');
@@ -38,7 +38,7 @@ final class DeveloperEnvironmentTest extends TestCase
         file_put_contents($this->project.'/composer.json', json_encode([
             'name' => 'example/consumer',
             'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.1'],
-            'require-dev' => ['xormania/symfony-dev' => '^0.1'],
+            'require-dev' => ['xormania/php-xor' => '^0.1'],
         ], JSON_THROW_ON_ERROR));
         file_put_contents($this->project.'/vendor/composer/installed.json', json_encode([
             'packages' => [['name' => 'symfony/framework-bundle', 'version' => 'v8.1.0']],
@@ -120,7 +120,7 @@ final class DeveloperEnvironmentTest extends TestCase
             self::assertSame(0, $code, json_encode($result));
             self::assertSame('completed', $result['status']);
             self::assertSame([], $result['data']['executions']);
-            self::assertFileExists($this->project.'/.symfony-dev/mcp.json');
+            self::assertFileExists($this->project.'/.php-xor/mcp.json');
             self::assertFileDoesNotExist($this->project.'/application-executed');
             $dependencies = array_column($result['data']['dependencies'], null, 'package');
             self::assertFalse($dependencies['symfony/debug-pack']['compatible']);
@@ -131,11 +131,11 @@ final class DeveloperEnvironmentTest extends TestCase
 
     public function testComposerDefaultAutoSetupFalseLeavesProjectUntouchedOnInstall(): void
     {
-        mkdir($this->project.'/vendor/xormania/symfony-dev', 0777, true);
+        mkdir($this->project.'/vendor/xormania/php-xor', 0777, true);
         mkdir($this->project.'/vendor/symfony/ai-mate/bin', 0777, true);
         file_put_contents($this->project.'/vendor/symfony/ai-mate/bin/mate', "#!/usr/bin/env php\n<?php exit(0);\n");
         $this->writeInstalledPackages([
-            'xormania/symfony-dev' => '0.1.0',
+            'xormania/php-xor' => '0.1.0',
             'symfony/ai-mate' => '1.0.0-BETA1',
         ]);
         mkdir($this->project.'/vendor/bin');
@@ -157,7 +157,7 @@ final class DeveloperEnvironmentTest extends TestCase
             self::assertSame($before, $this->snapshot($this->project));
             self::assertFileDoesNotExist($this->project.'/mate/config.php');
             self::assertFileDoesNotExist($this->project.'/mate/extensions.php');
-            self::assertFileDoesNotExist($this->project.'/.symfony-dev/browser.mjs');
+            self::assertFileDoesNotExist($this->project.'/.php-xor/browser.mjs');
             self::assertFileDoesNotExist($this->project.'/mago.toml');
             self::assertFileDoesNotExist($this->project.'/application-executed');
         } finally {
@@ -167,14 +167,14 @@ final class DeveloperEnvironmentTest extends TestCase
 
     public function testComposerRetriesAnUnfinishedBootstrapAndPreservesAnExplicitDetach(): void
     {
-        // Opt into automatic setup via extra.symfony-dev.auto-setup: true.
+        // Opt into automatic setup via extra.php-xor.auto-setup: true.
         $manifest = json_decode((string) file_get_contents($this->project.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
-        $manifest['extra']['symfony-dev']['auto-setup'] = true;
+        $manifest['extra']['php-xor']['auto-setup'] = true;
         file_put_contents($this->project.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
 
         // A failed install can leave a populated vendor with no project integration.
-        mkdir($this->project.'/vendor/xormania/symfony-dev', 0777, true);
-        $this->writeInstalledPackages(['xormania/symfony-dev' => '0.1.0']);
+        mkdir($this->project.'/vendor/xormania/php-xor', 0777, true);
+        $this->writeInstalledPackages(['xormania/php-xor' => '0.1.0']);
         mkdir($this->project.'/vendor/bin');
         file_put_contents($this->project.'/vendor/bin/mate', "<?php exit(0);\n");
         mkdir($this->project.'/mate');
@@ -192,7 +192,7 @@ final class DeveloperEnvironmentTest extends TestCase
                 $dispatcher->dispatchScript(ScriptEvents::POST_INSTALL_CMD, true);
             };
             $completeInstall();
-            self::assertFileExists($this->project.'/.symfony-dev/browser.mjs');
+            self::assertFileExists($this->project.'/.php-xor/browser.mjs');
             self::assertFileExists($this->project.'/mago.toml');
             [$code, $result] = $this->invoke('detach', ['--apply' => true]);
             self::assertSame(0, $code, json_encode($result));
@@ -570,17 +570,17 @@ final class DeveloperEnvironmentTest extends TestCase
         self::assertContains($code, [0, 2], json_encode($result));
         self::assertNotSame('failed', $result['status']);
         self::assertNotEmpty($result['changes']);
-        foreach (['mago.toml', '.symfony-dev/mago/config.toml', '.symfony-dev/mago/worker.php', '.symfony-dev/mago/.gitignore',
-            'config/packages/dev/symfony_dev.php', '.symfony-dev/browser.mjs', '.symfony-dev/README.md', '.symfony-dev/mcp.json'] as $path) {
+        foreach (['mago.toml', '.php-xor/mago/config.toml', '.php-xor/mago/worker.php', '.php-xor/mago/.gitignore',
+            'config/packages/dev/php_xor.php', '.php-xor/browser.mjs', '.php-xor/README.md', '.php-xor/mcp.json'] as $path) {
             self::assertFileExists($this->project.'/'.$path, $path);
         }
-        self::assertStringContainsString('.symfony-dev/mago/config.toml', (string) file_get_contents($this->project.'/mago.toml'));
-        self::assertStringNotContainsString('[extension-hosts.', (string) file_get_contents($this->project.'/.symfony-dev/mago/config.toml'));
-        $configuration = json_decode((string) file_get_contents($this->project.'/.symfony-dev/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(['--project-root', $this->project, 'serena'], $configuration['mcpServers']['symfony-dev-mago']['args']);
+        self::assertStringContainsString('.php-xor/mago/config.toml', (string) file_get_contents($this->project.'/mago.toml'));
+        self::assertStringNotContainsString('[extension-hosts.', (string) file_get_contents($this->project.'/.php-xor/mago/config.toml'));
+        $configuration = json_decode((string) file_get_contents($this->project.'/.php-xor/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['--project-root', $this->project, 'serena'], $configuration['mcpServers']['php-xor-mago']['args']);
         self::assertFalse($result['data']['mcp_binding']['requested_saved_project_trust']);
         self::assertFalse($result['data']['mcp_binding']['verified']);
-        self::assertFileDoesNotExist($this->project.'/config/packages/symfony_dev.php');
+        self::assertFileDoesNotExist($this->project.'/config/packages/php_xor.php');
         self::assertFileDoesNotExist($this->project.'/.mcp.json');
         self::assertFileDoesNotExist($this->project.'/.codex/config.toml');
         self::assertSame($instructions, file_get_contents($this->project.'/AGENTS.md'));
@@ -620,9 +620,9 @@ final class DeveloperEnvironmentTest extends TestCase
         self::assertSame($server['args'], $neighbor->args);
         self::assertEquals(new \stdClass(), $neighbor->env);
         self::assertSame([], $neighbor->extraArgs);
-        self::assertArrayNotHasKey('symfony-dev-mate', $client['mcpServers']);
-        self::assertArrayHasKey('symfony-dev-mago', $client['mcpServers']);
-        self::assertSame(['--project-root', $this->project, 'serena'], $client['mcpServers']['symfony-dev-mago']['args']);
+        self::assertArrayNotHasKey('php-xor-mate', $client['mcpServers']);
+        self::assertArrayHasKey('php-xor-mago', $client['mcpServers']);
+        self::assertSame(['--project-root', $this->project, 'serena'], $client['mcpServers']['php-xor-mago']['args']);
         $before = $this->snapshot($this->directory);
         $this->invoke('setup', ['--apply' => true, '--client' => 'claude']);
         self::assertSame($before, $this->snapshot($this->directory));
@@ -631,12 +631,12 @@ final class DeveloperEnvironmentTest extends TestCase
     public function testConflictingNamedClientServerIsPreservedAndReported(): void
     {
         $server = ['command' => 'my-custom-mago', 'args' => ['do-not-replace']];
-        file_put_contents($this->project.'/.mcp.json', json_encode(['mcpServers' => ['symfony-dev-mago' => $server]], JSON_THROW_ON_ERROR));
+        file_put_contents($this->project.'/.mcp.json', json_encode(['mcpServers' => ['php-xor-mago' => $server]], JSON_THROW_ON_ERROR));
         [$code, $result] = $this->invoke('setup', ['--apply' => true, '--client' => 'claude']);
         self::assertNotSame(0, $code, json_encode($result));
         self::assertNotSame('completed', $result['status']);
         $client = json_decode((string) file_get_contents($this->project.'/.mcp.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame($server, $client['mcpServers']['symfony-dev-mago']);
+        self::assertSame($server, $client['mcpServers']['php-xor-mago']);
     }
 
     public function testCodexSetupAppendsMissingServersWithoutReplacingConsumerSettings(): void
@@ -648,8 +648,8 @@ final class DeveloperEnvironmentTest extends TestCase
         self::assertContains($code, [0, 2], json_encode($result));
         $configured = (string) file_get_contents($this->project.'/.codex/config.toml');
         self::assertStringStartsWith($custom, $configured);
-        self::assertSame(0, substr_count($configured, '[mcp_servers.symfony-dev-mate]'));
-        self::assertSame(1, substr_count($configured, '[mcp_servers.symfony-dev-mago]'));
+        self::assertSame(0, substr_count($configured, '[mcp_servers.php-xor-mate]'));
+        self::assertSame(1, substr_count($configured, '[mcp_servers.php-xor-mago]'));
         self::assertStringNotContainsString('--trust-project-code', $configured);
         self::assertStringNotContainsString('--write', $configured);
         $this->invoke('setup', ['--apply' => true, '--client' => 'codex']);
@@ -669,8 +669,8 @@ final class DeveloperEnvironmentTest extends TestCase
         foreach (['claude', 'codex'] as $client) {
             $this->invoke('setup', ['--apply' => true, '--client' => $client]);
         }
-        self::assertArrayHasKey('symfony-dev-mago', json_decode((string) file_get_contents($claude), true)['mcpServers']);
-        self::assertStringContainsString('[mcp_servers.symfony-dev-mago]', (string) file_get_contents($codex));
+        self::assertArrayHasKey('php-xor-mago', json_decode((string) file_get_contents($claude), true)['mcpServers']);
+        self::assertStringContainsString('[mcp_servers.php-xor-mago]', (string) file_get_contents($codex));
         file_put_contents($codex, $suffix, FILE_APPEND);
         $before = $this->snapshot($this->directory);
 
@@ -682,7 +682,7 @@ final class DeveloperEnvironmentTest extends TestCase
         self::assertSame(['mcpServers' => ['other' => $other]], json_decode((string) file_get_contents($claude), true));
         self::assertStringContainsString($prefix, (string) file_get_contents($codex));
         self::assertStringContainsString($suffix, (string) file_get_contents($codex));
-        self::assertStringNotContainsString('symfony-dev-mago', (string) file_get_contents($codex));
+        self::assertStringNotContainsString('php-xor-mago', (string) file_get_contents($codex));
         self::assertFileDoesNotExist($this->project.'/application-executed');
 
         $after = $this->snapshot($this->directory);
@@ -698,7 +698,7 @@ final class DeveloperEnvironmentTest extends TestCase
         $client = $this->project.'/.mcp.json';
         file_put_contents($client, json_encode($other, JSON_THROW_ON_ERROR));
         $this->invoke('setup', ['--apply' => true, '--client' => 'claude']);
-        $paths = ['mago.toml', '.symfony-dev/browser.mjs', '.symfony-dev/mcp.json'];
+        $paths = ['mago.toml', '.php-xor/browser.mjs', '.php-xor/mcp.json'];
         $original = [];
         foreach ($paths as $path) {
             $original[$path] = file_get_contents($this->project.'/'.$path);
@@ -714,7 +714,7 @@ final class DeveloperEnvironmentTest extends TestCase
             self::assertSame($original[$path], file_get_contents($this->project.'/'.$path), $path);
         }
         $servers = json_decode((string) file_get_contents($client), true)['mcpServers'];
-        self::assertArrayHasKey('symfony-dev-mago', $servers);
+        self::assertArrayHasKey('php-xor-mago', $servers);
         self::assertSame($other['mcpServers']['own'], $servers['own']);
     }
 
@@ -727,16 +727,16 @@ final class DeveloperEnvironmentTest extends TestCase
 
         [$code, $result] = $this->invoke('setup', ['--apply' => true]);
         self::assertSame(0, $code, json_encode($result));
-        self::assertFileExists($dev.'/symfony_dev.php');
-        self::assertFileDoesNotExist($this->project.'/config/packages/dev/symfony_dev.php');
+        self::assertFileExists($dev.'/php_xor.php');
+        self::assertFileDoesNotExist($this->project.'/config/packages/dev/php_xor.php');
         [$code, $report] = $this->invoke('environment');
         self::assertTrue($report['data']['capabilities']['profiler']['configured']);
 
         $applicationPolicy = "<?php // Native Symfony policy owned by the application.\n";
-        file_put_contents($dev.'/symfony_dev.php', $applicationPolicy);
+        file_put_contents($dev.'/php_xor.php', $applicationPolicy);
         $this->invoke('setup', ['--apply' => true]);
         $this->invoke('detach', ['--apply' => true]);
-        self::assertSame($applicationPolicy, file_get_contents($dev.'/symfony_dev.php'));
+        self::assertSame($applicationPolicy, file_get_contents($dev.'/php_xor.php'));
         self::assertFileDoesNotExist($this->project.'/application-executed');
     }
 
@@ -761,9 +761,9 @@ final class DeveloperEnvironmentTest extends TestCase
     public function testEnvironmentLeavesCustomIntegrationReadinessUnknownWithoutLoadingTheWrapper(): void
     {
         $this->invoke('setup', ['--apply' => true]);
-        $client = ['mcpServers' => ['symfony-dev-mago' => ['command' => './project-specific-serena']]];
-        file_put_contents($this->project.'/.symfony-dev/mcp.json', json_encode($client, JSON_THROW_ON_ERROR));
-        file_put_contents($this->project.'/.symfony-dev/browser.mjs', <<<'JS'
+        $client = ['mcpServers' => ['php-xor-mago' => ['command' => './project-specific-serena']]];
+        file_put_contents($this->project.'/.php-xor/mcp.json', json_encode($client, JSON_THROW_ON_ERROR));
+        file_put_contents($this->project.'/.php-xor/browser.mjs', <<<'JS'
 import { writeFileSync } from 'node:fs';
 writeFileSync(new URL('../browser-loaded', import.meta.url), 'loaded');
 export const { test, expect } = await import('@playwright/test');
@@ -779,17 +779,17 @@ JS);
     public function testDetachIdentifiesAnEditedWrapperAndBindingAndKeepsTheirContents(): void
     {
         $this->invoke('setup', ['--apply' => true, '--client' => 'claude']);
-        $wrapper = $this->project.'/.symfony-dev/browser.mjs';
+        $wrapper = $this->project.'/.php-xor/browser.mjs';
         file_put_contents($wrapper, "\nexport const projectFeature = 'retained';\n", FILE_APPEND);
         $wrapperBytes = file_get_contents($wrapper);
         $client = $this->project.'/.mcp.json';
         $binding = json_decode((string) file_get_contents($client), true);
-        $binding['mcpServers']['symfony-dev-mago']['args'][] = '--custom-app-argument';
+        $binding['mcpServers']['php-xor-mago']['args'][] = '--custom-app-argument';
         file_put_contents($client, json_encode($binding, JSON_THROW_ON_ERROR));
         [$code, $result] = $this->invoke('detach', ['--apply' => true]);
         self::assertSame(2, $code, json_encode($result));
         $guidance = json_encode($result['data'], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        foreach (['.symfony-dev/browser.mjs', '.mcp.json'] as $affected) {
+        foreach (['.php-xor/browser.mjs', '.mcp.json'] as $affected) {
             self::assertStringContainsString($affected, $guidance);
         }
         self::assertSame($wrapperBytes, file_get_contents($wrapper));
@@ -798,17 +798,17 @@ JS);
 
     public function testDetachPreservesUserAuthoredIntegrationsWithoutOwnershipRecords(): void
     {
-        // Files that resemble symfony-dev's integrations but that setup never recorded belong to the application.
-        mkdir($this->project.'/.symfony-dev');
-        $recorder = "import { recordBrowserDiagnostics } from '../vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs';\n";
-        file_put_contents($this->project.'/.symfony-dev/browser.mjs', $recorder);
-        $binding = ['command' => $this->project.'/vendor/bin/symfony-dev-mago', 'args' => ['--project-root', $this->project, 'serena']];
-        file_put_contents($this->project.'/.mcp.json', json_encode(['mcpServers' => ['symfony-dev-mago' => $binding]], JSON_THROW_ON_ERROR));
+        // Files that resemble php-xor's integrations but that setup never recorded belong to the application.
+        mkdir($this->project.'/.php-xor');
+        $recorder = "import { recordBrowserDiagnostics } from '../vendor/xormania/php-xor/resources/browser/diagnostics.mjs';\n";
+        file_put_contents($this->project.'/.php-xor/browser.mjs', $recorder);
+        $binding = ['command' => $this->project.'/vendor/bin/php-xor-mago', 'args' => ['--project-root', $this->project, 'serena']];
+        file_put_contents($this->project.'/.mcp.json', json_encode(['mcpServers' => ['php-xor-mago' => $binding]], JSON_THROW_ON_ERROR));
         $snapshot = $this->snapshot($this->directory);
         [$code, $result] = $this->invoke('detach', ['--apply' => true]);
         self::assertSame(2, $code, json_encode($result));
         $guidance = json_encode($result['data'], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        self::assertStringContainsString('.symfony-dev/browser.mjs', $guidance);
+        self::assertStringContainsString('.php-xor/browser.mjs', $guidance);
         self::assertStringContainsString('.mcp.json', $guidance);
         self::assertSame($snapshot, $this->snapshot($this->directory));
     }
@@ -826,7 +826,7 @@ JS);
     {
         mkdir($this->directory.'/outside');
         file_put_contents($this->directory.'/outside/keep.txt', 'untouched');
-        symlink($this->directory.'/outside', $this->project.'/.symfony-dev');
+        symlink($this->directory.'/outside', $this->project.'/.php-xor');
         $before = $this->snapshot($this->directory);
         [$code, $result] = $this->invoke('setup', ['--apply' => true]);
         self::assertNotSame(0, $code, json_encode($result));
@@ -849,8 +849,8 @@ JS);
     {
         mkdir($this->project.'/.codex');
         foreach ([
-            "[mcp_servers]\nsymfony-dev-mago = { command = \"consumer-owned\" }\n",
-            "mcp_servers.symfony-dev-mago.command = \"consumer-owned\"\n",
+            "[mcp_servers]\nphp-xor-mago = { command = \"consumer-owned\" }\n",
+            "mcp_servers.php-xor-mago.command = \"consumer-owned\"\n",
         ] as $custom) {
             file_put_contents($this->project.'/.codex/config.toml', $custom);
             [$code, $result] = $this->invoke('setup', ['--apply' => true, '--client' => 'codex']);
@@ -867,19 +867,19 @@ JS);
         file_put_contents($this->project.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
         [$code, $result] = $this->invoke('setup', ['--apply' => true, '--client' => 'claude', '--host-project-root' => $host]);
         self::assertContains($code, [0, 2], json_encode($result));
-        foreach (['.symfony-dev/mcp.json', '.mcp.json'] as $path) {
+        foreach (['.php-xor/mcp.json', '.mcp.json'] as $path) {
             $configuration = json_decode((string) file_get_contents($this->project.'/'.$path), true, 512, JSON_THROW_ON_ERROR);
-            $server = $configuration['mcpServers']['symfony-dev-mago'];
-            self::assertSame($host.'/tools/bin/symfony-dev-mago', $server['command']);
+            $server = $configuration['mcpServers']['php-xor-mago'];
+            self::assertSame($host.'/tools/bin/php-xor-mago', $server['command']);
             self::assertSame(['--project-root', $host, 'serena'], $server['args']);
         }
         self::assertFileExists($this->project.'/mago.toml');
-        self::assertFileExists($this->project.'/.symfony-dev/mago/config.toml');
+        self::assertFileExists($this->project.'/.php-xor/mago/config.toml');
         self::assertFileDoesNotExist($this->project.'/application-executed');
         [$code, $result] = $this->invoke('setup', ['--apply' => true, '--client' => 'codex', '--host-project-root' => $host]);
         self::assertContains($code, [0, 2], json_encode($result));
         $codex = (string) file_get_contents($this->project.'/.codex/config.toml');
-        self::assertStringContainsString($host.'/tools/bin/symfony-dev-mago', $codex);
+        self::assertStringContainsString($host.'/tools/bin/php-xor-mago', $codex);
         self::assertMatchesRegularExpression('/cwd\s*=\s*["\']'.preg_quote($host, '/').'["\']/', $codex);
     }
 
@@ -914,9 +914,9 @@ JS);
         }
 
         $savedBindings = [];
-        foreach (['.symfony-dev/mcp.json', '.mcp.json'] as $path) {
+        foreach (['.php-xor/mcp.json', '.mcp.json'] as $path) {
             $configuration = json_decode((string) file_get_contents($this->project.'/'.$path), true, 512, JSON_THROW_ON_ERROR);
-            if (in_array('--trust-project-code', $configuration['mcpServers']['symfony-dev-mago']['args'], true)) {
+            if (in_array('--trust-project-code', $configuration['mcpServers']['php-xor-mago']['args'], true)) {
                 $savedBindings[] = $path;
             }
         }
@@ -960,14 +960,14 @@ JS);
             self::assertFalse($result['data']['mcp_binding']['verified']);
             self::assertSame([], $result['data']['executions']);
         }
-        foreach (['.symfony-dev/mcp.json', '.mcp.json'] as $path) {
+        foreach (['.php-xor/mcp.json', '.mcp.json'] as $path) {
             $configuration = json_decode((string) file_get_contents($this->project.'/'.$path), true, 512, JSON_THROW_ON_ERROR);
-            $server = $configuration['mcpServers']['symfony-dev-mago'];
-            self::assertSame($host.'/tools/bin/symfony-dev-mago', $server['command']);
+            $server = $configuration['mcpServers']['php-xor-mago'];
+            self::assertSame($host.'/tools/bin/php-xor-mago', $server['command']);
             self::assertSame(['--project-root', $host, '--trust-project-code', 'serena'], $server['args']);
         }
         $codex = (string) file_get_contents($this->project.'/.codex/config.toml');
-        self::assertStringContainsString('command = "'.$host.'/tools/bin/symfony-dev-mago"', $codex);
+        self::assertStringContainsString('command = "'.$host.'/tools/bin/php-xor-mago"', $codex);
         self::assertStringContainsString('args = ["--project-root","'.$host.'","--trust-project-code","serena"]', $codex);
         self::assertStringContainsString('cwd = "'.$host.'"', $codex);
         self::assertStringNotContainsString('--write', $codex);
@@ -1038,14 +1038,14 @@ JS);
             ]);
             self::assertNotSame('failed', $result['status'], json_encode($result));
             self::assertSame(true === $savedTrust, $result['data']['mcp_binding']['requested_saved_project_trust']);
-            $configuration = json_decode((string) file_get_contents($this->project.'/.symfony-dev/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
-            $arguments = $configuration['mcpServers']['symfony-dev-mago']['args'];
+            $configuration = json_decode((string) file_get_contents($this->project.'/.php-xor/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
+            $arguments = $configuration['mcpServers']['php-xor-mago']['args'];
             self::assertSame(true === $savedTrust, in_array('--trust-project-code', $arguments, true));
             self::assertNotContains('--write', $arguments);
             self::assertSame([], $result['data']['executions']);
             self::assertFileDoesNotExist($this->project.'/application-executed');
             // Each case must create a new binding, not preserve an earlier choice.
-            unlink($this->project.'/.symfony-dev/mcp.json');
+            unlink($this->project.'/.php-xor/mcp.json');
         }
     }
 
@@ -1068,15 +1068,15 @@ JS);
         }
         $result = ResponseEncoder::decode($mate->setup(apply: true))['untrusted_data'];
         self::assertNotSame('failed', $result['status'], json_encode($result));
-        $configuration = json_decode((string) file_get_contents($this->project.'/.symfony-dev/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertNotContains('--trust-project-code', $configuration['mcpServers']['symfony-dev-mago']['args']);
+        $configuration = json_decode((string) file_get_contents($this->project.'/.php-xor/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotContains('--trust-project-code', $configuration['mcpServers']['php-xor-mago']['args']);
         self::assertSame([], $result['data']['executions']);
-        unlink($this->project.'/.symfony-dev/mcp.json');
+        unlink($this->project.'/.php-xor/mcp.json');
 
         $result = ResponseEncoder::decode($mate->setup(apply: true, saveProjectTrust: true))['untrusted_data'];
         self::assertNotSame('failed', $result['status'], json_encode($result));
-        $configuration = json_decode((string) file_get_contents($this->project.'/.symfony-dev/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame(['--project-root', $this->project, '--trust-project-code', 'serena'], $configuration['mcpServers']['symfony-dev-mago']['args']);
+        $configuration = json_decode((string) file_get_contents($this->project.'/.php-xor/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['--project-root', $this->project, '--trust-project-code', 'serena'], $configuration['mcpServers']['php-xor-mago']['args']);
         self::assertSame([], $result['data']['executions']);
         self::assertFileDoesNotExist($this->project.'/application-executed');
     }

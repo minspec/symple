@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
 /** Installed Composer evidence shared by development setup and environment inspection. */
 final class DevelopmentDependencies
