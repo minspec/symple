@@ -13,6 +13,7 @@
 /bin/symfony-dev-mago @xormania
 /scripts/check_attribution.py @xormania
 /scripts/release-plan.sh @xormania
+/tools/audit-uv-lock.py @xormania
 /tools/check-package.py @xormania
 /tools/validate-composer.py @xormania
 /website/ @xormania
