@@ -3,6 +3,7 @@
 * @xormania
 
 # Protected policy block (kept last because CODEOWNERS uses the last matching rule).
+/.agents/ @xormania
 /.claude/ @xormania
 /.github/ @xormania
 /AGENTS.md @xormania
