@@ -1,0 +1,16 @@
+# Default repository owners. Contributors retain their own commit identities.
+# Add component owners between the default rule and the protected block below.
+* @xormania
+
+# Protected policy block (kept last because CODEOWNERS uses the last matching rule).
+/.claude/ @xormania
+/.github/ @xormania
+/AGENTS.md @xormania
+/SECURITY.md @xormania
+/bin/symfony-dev @xormania
+/bin/symfony-dev-browser @xormania
+/bin/symfony-dev-mago @xormania
+/scripts/check_attribution.py @xormania
+/scripts/release-plan.sh @xormania
+/tools/check-package.py @xormania
+/tools/validate-composer.py @xormania

@@ -1,0 +1,259 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'HELP'
+Usage: symfony-dev-mago [--project-root DIR] [--config FILE] [--trust-project-code] [--write] <command> [arguments]
+
+  pull [cli|serena]     Prewarm both providers, or just the selected one
+  image [cli|serena]    Print the selected image reference (defaults to cli)
+  version [cli|serena]  Print the installed Mago version (defaults to cli)
+  check                Check PHP formatting, lint, then analysis
+  format [args]        Check PHP formatting; --write allows formatting files
+  lint [args]          Run PHP lint; --write allows native --fix
+  analyze [args]       Run PHP analysis; --write allows native --fix
+  guard [args]         Check the application's configured architecture rules
+  cst [args]           Inspect the native PHP concrete syntax tree
+  fix [args]           Apply native PHP fixes and formatting; requires --write
+  twig:fmt [args]       Check Twig formatting; --write allows formatting files
+  twig:lint [args]      Run native Twig lint; --write allows native --fix
+  serena               Start Serena over MCP stdio with the Mago language server
+
+Run from the Composer application root or select it with --project-root.
+Options for symfony-dev-mago go before the command; native Mago arguments go after it.
+--config (or SYMFONY_DEV_MAGO_CONFIG) selects a non-default Mago config filename (default: mago.toml).
+Application commands require --trust-project-code because configured Mago extensions can execute
+application PHP and its Composer autoloader. --write separately grants write access.
+SYMFONY_DEV_MAGO_IMAGE selects a compatible custom image for both CLI and Serena.
+HELP
+}
+
+sha256_stdin() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256
+    else
+        echo 'Starting Serena requires sha256sum or shasum on the Docker host.' >&2
+        return 1
+    fi
+}
+
+root=.
+mago_config=${SYMFONY_DEV_MAGO_CONFIG:-mago.toml}
+write=false
+trust_project_code=false
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --project-root)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then usage >&2; exit 2; fi
+            root=$2
+            shift 2
+            ;;
+        --config)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then usage >&2; exit 2; fi
+            mago_config=$2
+            shift 2
+            ;;
+        --write) write=true; shift ;;
+        --trust-project-code) trust_project_code=true; shift ;;
+        *) break ;;
+    esac
+done
+
+command=${1:-}
+if [ "$write" = true ]; then
+    case "$command" in
+        format|lint|analyze|guard|fix|twig:fmt|twig:lint|serena) ;;
+        *) echo '--write requires a formatting, fixing, analysis or Serena command.' >&2; exit 2 ;;
+    esac
+fi
+
+cli_image=${SYMFONY_DEV_MAGO_IMAGE:-symfony-dev-mago-cli:1.61.0-php8.6.0}
+serena_image=${SYMFONY_DEV_MAGO_IMAGE:-symfony-dev-mago-serena:1.61.0-46f5dca-7}
+
+prepare_provider() {
+    if [ -n "${SYMFONY_DEV_MAGO_IMAGE:-}" ]; then
+        docker pull "$SYMFONY_DEV_MAGO_IMAGE"
+        return
+    fi
+    bin=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
+    if [ "$1" = cli ]; then
+        docker build --tag "$cli_image" - < "$bin/../resources/mago/Dockerfile"
+    else
+        sh "$bin/../resources/mago/serena/build.sh" --load --tag "$serena_image"
+    fi
+}
+
+provider_id() {
+    if provider_image_id=$(docker image inspect --format '{{.Id}}' "$2" </dev/null 2>/dev/null); then
+        printf '%s\n' "$provider_image_id"
+        return
+    fi
+    prepare_provider "$1" </dev/null >&2 || return 1
+    docker image inspect --format '{{.Id}}' "$2" </dev/null
+}
+
+case "$command" in
+    pull)
+        case "$#:${2-}" in 1:|2:cli|2:serena) ;; *) usage >&2; exit 2 ;; esac
+        if [ -n "${SYMFONY_DEV_MAGO_IMAGE:-}" ]; then exec docker pull "$SYMFONY_DEV_MAGO_IMAGE"; fi
+        if [ "${2-all}" != serena ]; then prepare_provider cli; fi
+        if [ "${2-all}" != cli ]; then prepare_provider serena; fi
+        exit 0
+        ;;
+    image|version)
+        if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
+        case "${2-cli}" in
+            cli) image=$cli_image ;;
+            serena) image=$serena_image ;;
+            *) usage >&2; exit 2 ;;
+        esac
+        if [ "$command" = image ]; then printf '%s\n' "$image"; exit 0; fi
+        provider_id "${2-cli}" "$image" >/dev/null
+        exec docker run --rm --pull=never --network none --entrypoint mago "$image" --version
+        ;;
+    -h|--help) usage; exit 0 ;;
+    check|serena) if [ "$#" -ne 1 ]; then usage >&2; exit 2; fi ;;
+    format|lint|analyze|guard|cst|fix|twig:fmt|twig:lint) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if [ "$trust_project_code" != true ]; then
+    echo 'This command can execute application code. Review the selected application and pass --trust-project-code before the command.' >&2
+    exit 2
+fi
+image=$cli_image
+shift
+if ! root=$(CDPATH='' cd -P -- "$root" && pwd -P) || [ ! -f "$root/composer.json" ]; then
+    echo 'Select a Composer application directory containing composer.json.' >&2
+    exit 2
+fi
+
+case "/$mago_config/" in *'/../'*|*'/./'*|*'//'*|*\\*|*:*)
+    echo 'Use a project-relative Mago configuration path.' >&2
+    exit 2
+    ;;
+esac
+
+if [ ! -f "$root/$mago_config" ]; then
+    echo "Configure source paths in $mago_config at the application root. Run vendor/bin/symfony-dev setup or see the package README." >&2
+    exit 2
+fi
+
+preview=false
+format_output=false
+native_fix=false
+baseline_write=false
+staged=false
+for argument do
+    case "$argument" in
+        --) break ;;
+        --dry-run|--diff|-d) preview=true; format_output=true ;;
+        --check|-c|--stdin-input|-i) format_output=true ;;
+        --fix|--fix=*) native_fix=true ;;
+        --generate-baseline|--remove-outdated-baseline-entries|--backup-baseline) baseline_write=true ;;
+        --staged|-s) staged=true ;;
+    esac
+done
+if [ "$write" = false ]; then
+    requires_write=false
+    if [ "$command" = fix ] || [ "$baseline_write" = true ]; then requires_write=true; fi
+    if [ "$native_fix" = true ] && [ "$preview" = false ]; then requires_write=true; fi
+    case "$command:$staged" in format:true|twig:fmt:true) requires_write=true ;; esac
+    if [ "$requires_write" = true ]; then
+        echo 'This operation writes application files. Put --write before the command to enable it.' >&2
+        exit 2
+    fi
+fi
+
+case "$command" in
+    check)
+        if [ "$mago_config" = mago.toml ]; then
+            # shellcheck disable=SC2016 # Check the scopes inside the provider container.
+            set -- sh -ec '
+                for scope in formatter linter analyzer; do
+                    files=$(mago list-files --command "$scope")
+                    if [ -z "$files" ]; then
+                        echo "Mago selected no files for $scope. Check the paths and excludes in mago.toml." >&2
+                        exit 2
+                    fi
+                done
+                mago format --check && mago lint && mago analyze
+            '
+        else
+            # shellcheck disable=SC2016 # Check the scopes inside the provider container.
+            set -- sh -ec '
+                cfg="$1"
+                for scope in formatter linter analyzer; do
+                    files=$(mago --config "$cfg" list-files --command "$scope")
+                    if [ -z "$files" ]; then
+                        echo "Mago selected no files for $scope. Check the paths and excludes in $cfg." >&2
+                        exit 2
+                    fi
+                done
+                mago --config "$cfg" format --check && mago --config "$cfg" lint && mago --config "$cfg" analyze
+            ' _ "$mago_config"
+        fi
+        ;;
+    format|twig:fmt)
+        if [ "$write" = false ] && [ "$format_output" = false ]; then
+            set -- "$command" --check "$@"
+        else
+            set -- "$command" "$@"
+        fi
+        if [ "$mago_config" != mago.toml ]; then
+            set -- --config "$mago_config" "$@"
+        fi
+        set -- mago "$@"
+        ;;
+    lint|analyze|guard|cst|fix|twig:lint)
+        set -- "$command" "$@"
+        if [ "$mago_config" != mago.toml ]; then
+            set -- --config "$mago_config" "$@"
+        fi
+        set -- mago "$@"
+        ;;
+    serena)
+        image=$(provider_id serena "$serena_image") || exit 2
+        digest=${image#sha256:}
+        case "$image:$digest" in
+            sha256:*:*) ;;
+            *) echo 'Docker did not return a prepared Serena image identity.' >&2; exit 2 ;;
+        esac
+        case "$digest" in
+            ''|*[!0-9a-f]*) echo 'Docker did not return a valid Serena image identity.' >&2; exit 2 ;;
+        esac
+        if [ "${#digest}" -ne 64 ]; then
+            echo 'Docker did not return a valid Serena image identity.' >&2
+            exit 2
+        fi
+        set -- python /opt/provider/start.py --trust-project-code
+        if [ "$write" = true ]; then set -- "$@" --write; fi
+        ;;
+esac
+
+if [ "$command" != serena ]; then provider_id cli "$cli_image" >/dev/null; fi
+
+source_field=$(printf '%s' "src=$root" | sed 's/"/""/g')
+mount="type=bind,\"$source_field\",dst=/app"
+if [ "$write" = false ]; then mount="$mount,readonly"; fi
+primary_group=$(id -g)
+set -- -- "$image" "$@"
+if [ "$command" = serena ]; then
+    state=$(printf '%s\0' "$root" "$(id -u):$primary_group" "$image" | sha256_stdin)
+    state="symfony-dev-mago-serena-${state%% *}"
+    set -- --mount "type=volume,source=$state,target=/state" "$@"
+else
+    set -- --tmpfs /state:mode=1777 "$@"
+fi
+for group in $(id -G); do
+    if [ "$group" != "$primary_group" ]; then
+        set -- --group-add "$group" "$@"
+    fi
+done
+exec docker run --rm --init -i --pull=never --network none --read-only \
+    --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$primary_group" \
+    --mount "$mount" --workdir /app --tmpfs /tmp:mode=1777 \
+    --env HOME=/state --env XDG_CACHE_HOME=/state/cache --env SERENA_HOME=/state/serena \
+    --env SERENA_USAGE_REPORTING=false --env PYTHONDONTWRITEBYTECODE=1 --env POC_EVIDENCE= "$@"

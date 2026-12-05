@@ -1,0 +1,32 @@
+name: Serena host launcher
+
+on:
+    pull_request:
+        paths: &provider_paths
+            - bin/symfony-dev-mago
+            - resources/mago/Dockerfile
+            - resources/mago/serena/build.sh
+            - dev/tests/test_mago.py
+            - .github/workflows/serena-host.yml
+    push:
+        branches: [main]
+        paths: *provider_paths
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    macos-launcher:
+        name: Serena launcher (macOS)
+        runs-on: macos-15
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Exercise host paths, permissions and MCP stdio with a recording Docker client
+              run: |
+                  command -v shasum
+                  python3 dev/tests/test_mago.py

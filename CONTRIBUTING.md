@@ -1,0 +1,143 @@
+# Contributing to `xormania/symfony-dev`
+
+Thank you for contributing to `xormania/symfony-dev`. This guide explains the repository layout,
+local setup, verification commands, attribution policy, and release workflow.
+
+## Setup
+
+Requirements:
+
+- PHP `>= 8.4` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
+- Composer `>= 2.8.2`
+- Python `>= 3.12` (for harness, package archive, and attribution checks)
+- `tmux` (for live consumer lifecycle tests)
+- Docker (only needed for container provider and `dev/run.py` consumer image checks)
+
+Install development dependencies:
+
+```sh
+composer install
+```
+
+## Repository layout
+
+| Path | Responsibility | Shipped in Composer archive |
+| --- | --- | --- |
+| `bin/` | Shipped CLI executables (`symfony-dev`, `symfony-dev-mago`, `symfony-dev-browser`) | Yes |
+| `config/` | Mate extension service wiring (`services.php`) | Yes |
+| `resources/` | Mago/Serena container recipes and Playwright browser diagnostics bridge | Yes |
+| `skills/` | Bundled Mate agent skills (`setup`, `build`, `verify`) | Yes |
+| `src/` | PHP implementation (`Xormania\SymfonyDev\`) | Yes |
+| `composer.json`, `LICENSE`, `INSTRUCTIONS.md`, `README.md`, `OPERATIONS.md` | Package metadata and shipped consumer documentation | Yes |
+| `tests/` | PHPUnit suite and Python attribution policy tests | No (`export-ignore`) |
+| `tools/` | `validate-composer.py`, `check-package.py`, command/config guide generator | No (`export-ignore`) |
+| `dev/` | Standalone Symfony consumer fixture, container stack, acceptance checks, and harness tests | No (`export-ignore`) |
+| `docs/` | Maintainer and onboarding guides (`CONFIGURATION.md`, `AGENT-ONBOARDING.md`, `repository-gates.md`) | No (`export-ignore`) |
+| `scripts/` | Attribution checker (`check_attribution.py`) and release planner (`release-plan.sh`) | No (`export-ignore`) |
+
+Keep `xormania/symfony-dev` completely independent of UXor recipes and demo code.
+
+## Exact provider pins
+
+`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.0`)
+to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
+configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
+`composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,
+`composer.lock`, `resources/mago/Dockerfile`, `src/Preparation/SymfonyPreparation.php`, and tests together
+when upgrading either provider.
+
+## Generated documentation
+
+The command reference block in `OPERATIONS.md` and the full reference in `docs/CONFIGURATION.md` are
+generated from PHP configuration and command definitions:
+
+```sh
+composer run docs:generate
+composer run docs:check
+```
+
+Do not link from shipped entry documents (`README.md`, `OPERATIONS.md`) to `export-ignore` paths such as
+`docs/`. `tools/check-package.py` verifies that every relative link in shipped entry documents resolves
+inside the exported Composer archive.
+
+## Checks
+
+Run the local checks before opening or updating a pull request:
+
+```sh
+# 1. Validate composer.json & composer.lock (strict, allowing only the two exact provider pins)
+python3 tools/validate-composer.py
+
+# 2. Verify generated OPERATIONS.md block and docs/CONFIGURATION.md have no drift
+composer run docs:check
+
+# 3. PHP syntax check across package, tools, tests, and consumer app
+git ls-files -z -- '*.php' 'bin/symfony-dev' | xargs -0 -n1 php -l
+
+# 4. Shell syntax and ShellCheck on shipped launchers and build scripts
+bash -n bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+shellcheck bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+
+# 5. PHPUnit suite (also verified in CI with --prefer-lowest --prefer-stable)
+composer test
+
+# 6. Python bytecode compile check and unit test suites
+python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
+SYMFONY_DEV_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+# 7. Exported Composer archive verification (inspects committed HEAD via git archive)
+python3 tools/check-package.py
+
+# 8. Full reachable-history attribution audit
+python3 scripts/check_attribution.py --audit --head HEAD
+```
+
+To exercise the exported archive inside a fresh independent Symfony consumer:
+
+```sh
+python3 tools/check-package.py --consumer
+```
+
+Add `--providers` on a Docker-capable host to also test Mago CLI and Serena MCP/LSP container providers.
+See [dev/README.md](dev/README.md) and [dev/AGENTS.md](dev/AGENTS.md) for the standalone consumer stack.
+
+## Commits and pull requests
+
+- Use feature branches named `type/short-topic` (lower-kebab-case) targeting `main`.
+- Commit messages and PR titles follow `type(scope): verb and outcome` (optional scope, at most 72 characters).
+- Keep scripts and workflows compatible with both 40-character SHA-1 and 64-character SHA-256 Git commit hashes.
+
+### Commit and pull request attribution
+
+Use an accountable person's Git identity or the repository's existing neutral automation identity. Do not
+attribute a commit or pull request to Claude, Codex, Grok, Anthropic, OpenAI, or xAI: omit their
+author/committer identities, attribution trailers, generated-with signatures, and model session links. This
+is a metadata policy, not a ban on using or discussing development tools; ordinary technical references to
+those tools and providers remain allowed. Dependabot and established neutral repository automation
+identities remain allowed.
+
+Validation checks the full history reachable from a proposed head plus the pull request title and body. A
+branch based on superseded history must be rebased; there is no grandfathered range for prohibited
+attribution.
+
+The `Attribution Policy` workflow runs the default branch's trusted checker and publishes an
+`attribution-policy` check on the proposed head. It queries each proposed commit's author, committer,
+message, and parent metadata through GitHub's authenticated Git commits API, stopping at the fully audited
+local default-branch history. No proposed objects enter the local Git database, and the workflow never
+downloads proposed trees or blobs or checks out or executes proposed code. See
+[docs/repository-gates.md](docs/repository-gates.md) for ruleset and Actions execution policy details.
+
+The shared `.claude/settings.json` suppresses default commit and pull-request footers for normal project
+configuration. It is a convenience, not an enforcement boundary: higher-precedence local, command-line, or
+managed settings can override it. The history audit remains the repository policy gate.
+
+## Releases
+
+1. Move entries under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) into a new `## [X.Y.Z] - YYYY-MM-DD`
+   section and update comparison links at the bottom of the changelog.
+2. Open a release pull request against `main` (`release/X.Y.Z`) and wait for all required checks to pass.
+3. Once merged into `main` and `CI` succeeds, `.github/workflows/release.yml` validates the archive install
+   for the newest version heading in `CHANGELOG.md`, creates annotated tag `X.Y.Z` on the commit that added
+   that heading, and publishes the GitHub Release using that section as the release notes.
+4. Maintainers verify Packagist synchronization after the tag is published.

@@ -1,0 +1,239 @@
+name: CI
+
+on:
+    pull_request:
+        types: [opened, synchronize, reopened, edited]
+    push:
+        branches: [main]
+    workflow_dispatch:
+    schedule:
+        - cron: '23 6 * * 2'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    lint:
+        name: Lint, docs, archive and attribution
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        env:
+            ACTIONLINT_VERSION: '1.7.12'
+            ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+            SHELLCHECK_VERSION: '0.11.0'
+            SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: intl, mbstring, pdo_sqlite, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Install package dependencies
+              run: composer install --no-interaction --no-progress
+
+            - name: Check PHP syntax
+              run: git ls-files -z -- '*.php' 'bin/symfony-dev' | xargs -0 -n1 php -l
+
+            - name: Validate composer.json and lockfile
+              run: python3 tools/validate-composer.py
+
+            - name: Verify generated command and configuration guides
+              run: composer run docs:check
+
+            - name: Check Python syntax
+              run: python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
+
+            - name: Install pinned actionlint and ShellCheck
+              working-directory: ${{ runner.temp }}
+              run: |
+                  curl -fsSLo actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+                  curl -fsSLo shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+                  printf '%s  %s\n' "$ACTIONLINT_SHA256" actionlint.tar.gz "$SHELLCHECK_SHA256" shellcheck.tar.xz | sha256sum --check --strict
+                  mkdir -p bin
+                  tar -xzf actionlint.tar.gz -C bin actionlint
+                  tar -xJf shellcheck.tar.xz -C bin --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+
+            - name: Lint workflows and shell scripts
+              run: |
+                  "$RUNNER_TEMP/bin/actionlint" -shellcheck="$RUNNER_TEMP/bin/shellcheck" -pyflakes=
+                  bash -n bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+                  "$RUNNER_TEMP/bin/shellcheck" bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+
+            - name: Verify exported Composer archive
+              run: python3 tools/check-package.py
+
+            - name: Dry-run release plan
+              run: scripts/release-plan.sh --dry-run
+
+            - name: Audit attribution policy
+              env:
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+              run: |
+                  python3 scripts/check_attribution.py \
+                      --audit \
+                      --head "$HEAD_SHA" \
+                      --event-path "$GITHUB_EVENT_PATH"
+
+    test:
+        name: PHPUnit (PHP 8.4, ${{ matrix.dependencies }})
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            matrix:
+                dependencies: [highest, lowest]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: intl, mbstring, pdo_sqlite, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Install highest dependencies
+              if: matrix.dependencies == 'highest'
+              run: composer install --no-interaction --no-progress
+
+            - name: Install lowest stable dependencies
+              if: matrix.dependencies == 'lowest'
+              run: composer update --prefer-lowest --prefer-stable --no-interaction --no-progress
+
+            - name: Run PHPUnit
+              run: composer test
+
+    harness:
+        name: Python harness and policy tests
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: intl, mbstring, pdo_sqlite, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Install package dependencies
+              run: composer install --no-interaction --no-progress
+
+            - name: Ensure tmux is available
+              run: |
+                  if ! command -v tmux >/dev/null 2>&1; then
+                      sudo apt-get update
+                      sudo apt-get install -y tmux
+                  fi
+                  tmux -V
+
+            - name: Run consumer development harness tests
+              env:
+                  SYMFONY_DEV_TEST_TMUX: '1'
+              run: python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
+
+            - name: Run repository policy tests
+              run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+    archive-consumer:
+        name: Exported archive consumer lifecycle
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  extensions: intl, mbstring, pdo_sqlite, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+
+            - name: Ensure tmux is available
+              run: |
+                  if ! command -v tmux >/dev/null 2>&1; then
+                      sudo apt-get update
+                      sudo apt-get install -y tmux
+                  fi
+                  tmux -V
+
+            - name: Run Composer archive lifecycle in a live Symfony consumer
+              id: consumer
+              run: |
+                  harness=dev/lifecycle-tmux.py
+                  using_shm=0
+                  if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+                      avail_kb=$(df -Pk /dev/shm | awk 'NR==2 { print $4 }')
+                      if [[ "${avail_kb:-}" =~ ^[0-9]+$ ]] && [ "$avail_kb" -ge 2097152 ]; then
+                          probe_dir=$(mktemp -d /dev/shm/symfony-dev-probe-XXXXXX)
+                          printf '#!/bin/sh\nexit 0\n' > "$probe_dir/check"
+                          chmod 700 "$probe_dir/check"
+                          if "$probe_dir/check" 2>/dev/null; then
+                              export TMPDIR=/dev/shm
+                              using_shm=1
+                              echo "Lifecycle scratch: $TMPDIR (tmpfs, ${avail_kb} KiB free)"
+                          fi
+                          rm -rf "$probe_dir"
+                      fi
+                  fi
+                  launch_status=0
+                  run_dir=$(python3 "$harness" start) || launch_status=$?
+                  echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
+                  if (( launch_status )); then
+                      exit "$launch_status"
+                  fi
+                  watch_status=0
+                  python3 "$harness" watch "$run_dir" || watch_status=$?
+                  if (( watch_status == 0 && using_shm )) && [[ $run_dir == /dev/shm/symfony-dev-lifecycle-* ]]; then
+                      rm -rf "$run_dir"
+                  fi
+                  exit "$watch_status"
+
+            - name: Retain failed lifecycle artifacts
+              if: ${{ failure() && steps.consumer.outcome == 'failure' && steps.consumer.outputs.run_dir != '' }}
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: composer-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+                  path: ${{ steps.consumer.outputs.run_dir }}
+                  if-no-files-found: ignore
+
+    checks:
+        name: checks
+        if: always()
+        needs: [lint, test, harness, archive-consumer]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        steps:
+            - name: Verify all required CI jobs succeeded
+              env:
+                  LINT: ${{ needs.lint.result }}
+                  TEST: ${{ needs.test.result }}
+                  HARNESS: ${{ needs.harness.result }}
+                  ARCHIVE_CONSUMER: ${{ needs.archive-consumer.result }}
+              run: |
+                  test "$LINT" = success
+                  test "$TEST" = success
+                  test "$HARNESS" = success
+                  test "$ARCHIVE_CONSUMER" = success

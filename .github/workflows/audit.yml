@@ -1,0 +1,91 @@
+name: Audit
+
+on:
+    schedule:
+        - cron: '17 6 * * 1'
+    pull_request:
+        paths:
+            - composer.json
+            - composer.lock
+            - dev/app/composer.json
+            - dev/app/composer.lock
+            - resources/browser/package.json
+            - resources/browser/package-lock.json
+            - dev/package.json
+            - dev/package-lock.json
+            - .github/workflows/audit.yml
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    composer-audit:
+        name: composer audit (${{ matrix.project }})
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - project: package
+                      directory: .
+                    - project: consumer
+                      directory: dev/app
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+
+            - id: changed
+              if: github.event_name == 'pull_request'
+              env:
+                  AUDIT_DIRECTORY: ${{ matrix.directory }}
+              run: git diff --quiet HEAD^1 HEAD -- "$AUDIT_DIRECTORY/composer.json" "$AUDIT_DIRECTORY/composer.lock" .github/workflows/audit.yml || echo 'files=true' >> "$GITHUB_OUTPUT"
+
+            - if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.4'
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Audit Composer lockfile
+              if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
+              working-directory: ${{ matrix.directory }}
+              run: composer audit --locked
+
+    npm-audit:
+        name: npm audit (${{ matrix.project }})
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - project: browser
+                      directory: resources/browser
+                    - project: consumer
+                      directory: dev
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+
+            - id: changed
+              if: github.event_name == 'pull_request'
+              env:
+                  AUDIT_DIRECTORY: ${{ matrix.directory }}
+              run: git diff --quiet HEAD^1 HEAD -- "$AUDIT_DIRECTORY/package.json" "$AUDIT_DIRECTORY/package-lock.json" .github/workflows/audit.yml || echo 'files=true' >> "$GITHUB_OUTPUT"
+
+            - if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 26
+
+            - name: Audit npm lockfile
+              if: github.event_name != 'pull_request' || steps.changed.outputs.files == 'true'
+              working-directory: ${{ matrix.directory }}
+              run: npm audit --package-lock-only

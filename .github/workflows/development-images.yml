@@ -1,0 +1,43 @@
+name: Development images
+
+on:
+    pull_request:
+        paths: &image_paths
+            - dev/images/**
+            - dev/*.py
+            - dev/tests/test_*.py
+            - dev/compose.yaml
+            - dev/Caddyfile
+            - dev/app/composer.json
+            - dev/app/composer.lock
+            - composer.lock
+            - .github/workflows/development-images.yml
+    push:
+        branches: [main]
+        paths: *image_paths
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    consumer:
+        name: Symfony consumer
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Build and serve the consumer
+              run: python3 dev/run.py up
+
+            - name: Check Symfony, Twig and Mate
+              run: |
+                  python3 dev/run.py status
+                  python3 dev/run.py check
+
+            - name: Stop the consumer
+              if: always()
+              run: python3 dev/run.py down
