@@ -681,7 +681,7 @@ class AttributionTests(unittest.TestCase):
         with self.assertRaisesRegex(attribution.AttributionCheckError, "must be an object"):
             attribution.inspect_event(event)
 
-    def test_repository_wiring_uses_trusted_base_code_and_disables_default_footer(self):
+    def test_repository_wiring_runs_attribution_in_ci_and_disables_default_footer(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())
         self.assertEqual(settings["attribution"], {
             "commit": "",
@@ -689,22 +689,8 @@ class AttributionTests(unittest.TestCase):
             "sessionUrl": False,
         })
 
-        trusted = (ROOT / ".github/workflows/attribution.yml").read_text()
-        self.assertIn("pull_request_target:", trusted)
-        self.assertIn("checks: write", trusted)
-        self.assertIn("ref: ${{ github.event.repository.default_branch }}", trusted)
-        self.assertIn("persist-credentials: false", trusted)
-        self.assertIn('-f head_sha="$EXPECTED_HEAD_SHA"', trusted)
-        self.assertIn('--github-head "$EXPECTED_HEAD_SHA"', trusted)
-        self.assertIn('--github-repository "$GITHUB_REPOSITORY"', trusted)
-        self.assertIn("^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$", trusted)
-        self.assertNotIn("github.event.pull_request.head.repo.full_name", trusted)
-        self.assertNotIn("git fetch", trusted)
-        self.assertNotIn("FETCH_HEAD", trusted)
-        self.assertNotIn("refs/pull/", trusted)
-        self.assertNotIn("ref: ${{ github.event.pull_request.head.sha }}", trusted)
-
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("scripts/check_attribution.py", ci)
         self.assertIn("needs: [changes, lint, test, harness, archive-consumer]", ci)
         self.assertIn('test "$LINT" = success', ci)
 

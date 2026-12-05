@@ -121,12 +121,10 @@ Validation checks the full history reachable from a proposed head plus the pull 
 branch based on superseded history must be rebased; there is no grandfathered range for prohibited
 attribution.
 
-The `Attribution Policy` workflow runs the default branch's trusted checker and publishes an
-`attribution-policy` check on the proposed head. It queries each proposed commit's author, committer,
-message, and parent metadata through GitHub's authenticated Git commits API, stopping at the fully audited
-local default-branch history. No proposed objects enter the local Git database, and the workflow never
-downloads proposed trees or blobs or checks out or executes proposed code. See
-[docs/repository-gates.md](docs/repository-gates.md) for ruleset and Actions execution policy details.
+The `CI` workflow runs `scripts/check_attribution.py` unconditionally in `lint` on every pull request
+(`opened`, `synchronize`, `reopened`, `edited`), on pushes to `main`, and on the weekly schedule, feeding
+the required `checks` gate (see [docs/repository-gates.md](docs/repository-gates.md)). `.github/CODEOWNERS`
+protects `scripts/check_attribution.py` and `.github/workflows/ci.yml`.
 
 The shared `.claude/settings.json` suppresses default commit and pull-request footers for normal project
 configuration. It is a convenience, not an enforcement boundary: higher-precedence local, command-line, or
