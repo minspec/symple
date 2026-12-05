@@ -31,7 +31,7 @@ jobs:
                   persist-credentials: false
 
             - name: Enable containerd image store for BuildKit cache export
-              uses: docker/setup-docker-action@2bf61fb9464cc67f0cbdeabed6aa0380accd1c70 # v5
+              uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5
               with:
                   daemon-config: '{"features":{"containerd-snapshotter":true}}'
 
@@ -50,7 +50,7 @@ jobs:
                   restore-keys: |
                       buildx-serena-${{ runner.os }}-${{ runner.arch }}-
 
-            - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
                   version: '0.13.10'
                   enable-cache: false
