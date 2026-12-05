@@ -5,11 +5,18 @@ on:
         paths: &provider_paths
             - resources/mago/**
             - bin/symfony-dev-mago
+            - src/Preparation/**
+            - src/SymfonyPreparation.php
+            - src/EnvironmentSetup.php
+            - src/EnvironmentStatus.php
+            - src/SetupOwnership.php
+            - src/Config.php
+            - src/ApplicationFiles.php
+            - src/Composer/**
             - dev/check-mago.py
             - dev/environment_acceptance.py
             - dev/tests/test_mago.py
             - dev/tests/test_serena_provider.py
-            - src/**
             - tools/check-package.py
             - dev/app/**
             - composer.json
@@ -22,6 +29,10 @@ on:
 
 permissions:
     contents: read
+
+concurrency:
+    group: mago-providers-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
     providers:
@@ -40,6 +51,21 @@ jobs:
                   tools: composer:v2
                   coverage: none
 
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-providers-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-providers-${{ runner.os }}-
+                      composer-lifecycle-${{ runner.os }}-
+                      composer-dev-app-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
+
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: 26
@@ -49,7 +75,75 @@ jobs:
                   version: '0.13.10'
                   enable-cache: false
 
+            - name: Enable containerd image store for BuildKit cache export
+              uses: docker/setup-docker-action@2bf61fb9464cc67f0cbdeabed6aa0380accd1c70 # v5
+              with:
+                  daemon-config: '{"features":{"containerd-snapshotter":true}}'
+
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  driver: docker
+
+            - name: Cache BuildKit layers for Mago providers
+              id: buildx-cache
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      /tmp/buildx-cache-mago
+                      /tmp/buildx-cache-mago-cli
+                  key: buildx-mago-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('resources/mago/**', 'src/Preparation/**') }}
+                  restore-keys: |
+                      buildx-mago-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Pre-warm BuildKit layer store for Mago providers
+              env:
+                  CACHE_HIT: ${{ steps.buildx-cache.outputs.cache-hit }}
+              run: |
+                  set -euo pipefail
+                  cli_cache=/tmp/buildx-cache-mago-cli
+                  cli_next=/tmp/buildx-cache-mago-cli-new
+                  serena_cache=/tmp/buildx-cache-mago
+                  serena_next=/tmp/buildx-cache-mago-new
+                  cli_from=()
+                  if [ -f "$cli_cache/index.json" ]; then
+                      cli_from=(--cache-from "type=local,src=$cli_cache")
+                  fi
+                  serena_from=()
+                  if [ -f "$serena_cache/index.json" ]; then
+                      serena_from=(--cache-from "type=local,src=$serena_cache")
+                  fi
+
+                  if [ "${CACHE_HIT:-}" = "true" ]; then
+                      # Exact cache hit: materialize layers into containerd without re-exporting cache blobs,
+                      # then remove the temporary tags so first-use checks still exercise provider tagging.
+                      docker buildx build \
+                          --load \
+                          --tag symfony-dev-ci-prewarm:cli \
+                          "${cli_from[@]}" \
+                          - < resources/mago/Dockerfile
+                      docker rmi symfony-dev-ci-prewarm:cli >/dev/null
+                      sh resources/mago/serena/build.sh \
+                          --load \
+                          --tag symfony-dev-ci-prewarm:serena \
+                          "${serena_from[@]}"
+                      docker rmi symfony-dev-ci-prewarm:serena >/dev/null
+                  else
+                      rm -rf "$cli_next" "$serena_next"
+                      docker buildx build \
+                          --output=type=cacheonly \
+                          "${cli_from[@]}" \
+                          --cache-to "type=local,dest=$cli_next,mode=max" \
+                          - < resources/mago/Dockerfile
+                      rm -rf "$cli_cache"
+                      mv "$cli_next" "$cli_cache"
+
+                      sh resources/mago/serena/build.sh \
+                          --output=type=cacheonly \
+                          "${serena_from[@]}" \
+                          --cache-to "type=local,dest=$serena_next,mode=max"
+                      rm -rf "$serena_cache"
+                      mv "$serena_next" "$serena_cache"
+                  fi
 
             - name: Run both providers on first use
               run: |

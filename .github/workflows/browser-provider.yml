@@ -21,6 +21,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: browser-provider-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
     chromium:
         name: Packaged Chromium on Docker
@@ -37,6 +41,19 @@ jobs:
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none
+
+            - name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/composer
+                  key: composer-dev-app-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: |
+                      composer-dev-app-${{ runner.os }}-
+
+            - name: Point Composer to the cached download directory
+              run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
 
             - name: Install the package in its locked consumer
               run: python3 dev/run.py --native prepare --no-assets
