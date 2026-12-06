@@ -174,11 +174,17 @@ jobs:
     pages:
         name: Publish documentation
         needs: [check, release]
-        if: needs.release.outputs.published == 'true'
+        if: >-
+            always()
+            && !cancelled()
+            && needs.check.result == 'success'
+            && (needs.release.result == 'success' || needs.release.result == 'skipped')
+            && needs.check.outputs.commit != ''
         permissions:
             contents: read
             pages: write
             id-token: write
         uses: ./.github/workflows/pages.yml
         with:
-            release: ${{ needs.check.outputs.newest }}
+            commit: ${{ needs.check.outputs.commit }}
+            release: ${{ needs.release.outputs.published == 'true' && needs.check.outputs.newest || '' }}

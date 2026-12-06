@@ -15,7 +15,10 @@ Follow [AGENTS.md](../../../AGENTS.md) and [CONTRIBUTING.md](../../../CONTRIBUTI
    `composer test`, website build/tests, `python3 tools/check-package.py`, and
    `scripts/release-plan.sh --dry-run --expect X.Y.Z`.
 4. Show the `release-plan.sh --dry-run` output in the draft pull request (`release/X.Y.Z` against `main`).
+   CI automatically enforces `scripts/release-plan.sh --dry-run --ref HEAD --expect X.Y.Z` on `release/X.Y.Z`
+   pull requests targeting `main`.
 5. Know what merging into `main` starts: `CI` passes -> `.github/workflows/release.yml` verifies archive install,
    creates annotated tag `X.Y.Z`, publishes the GitHub Release (triggering Packagist auto-sync), and invokes
-   `.github/workflows/pages.yml` to deploy the documentation site for `X.Y.Z`.
+   `.github/workflows/pages.yml` to deploy the documentation site for `X.Y.Z`. Non-release pull requests merged
+   into `main` skip tagging and still deploy GitHub Pages from `main`.
 6. Never approve or merge your own pull request.

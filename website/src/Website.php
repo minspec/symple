@@ -156,12 +156,13 @@ final class Website
         $files->dumpFile($output.'/catalog.json', $this->catalogJson($site));
         $files->dumpFile($output.'/404.html', $this->twig->render('404.html.twig', ['canonical' => null, 'json_ld' => null]));
 
-        if (null !== $this->release && null !== $this->commit) {
-            $files->dumpFile($output.'/release.json', json_encode([
+        if (null !== $this->commit) {
+            $files->dumpFile($output.'/release.json', json_encode(array_filter([
                 'version' => $this->release,
+                'ref' => $this->ref,
                 'commit' => $this->commit,
                 'repository' => (string) $this->config['repository'],
-            ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR)."\n");
+            ], static fn (mixed $v): bool => null !== $v), \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR)."\n");
         }
 
         if ($checkLinks) {
@@ -196,6 +197,19 @@ final class Website
             $lines[] = 'Install: `'.$this->config['install']['command'].'`';
             $lines[] = '';
         }
+
+        $allGuides = $this->guides->all();
+        $lines[] = '## Stable entry points';
+        $lines[] = '';
+        $lines[] = "- [Home]({$site}/): Overview, install command, capabilities, and guide directory.";
+        if (isset($allGuides['install'])) {
+            $lines[] = "- [Install]({$site}/install/): Installation and quickstart guide ([Markdown]({$site}/install.md)).";
+        }
+        if (isset($allGuides['docs'])) {
+            $lines[] = "- [Docs]({$site}/docs/): Primary CLI and operations reference ([Markdown]({$site}/docs.md)).";
+        }
+        $lines[] = "- [LLMs index]({$site}/llms.txt): Machine-readable index for coding agents and crawlers.";
+        $lines[] = '';
 
         foreach ($this->guides->sections() as $section) {
             $lines[] = '## '.$section['title'];
@@ -276,6 +290,16 @@ final class Website
             ];
         }
 
+        $allGuides = $this->guides->all();
+        $entryPoints = ['home' => $site.'/'];
+        if (isset($allGuides['install'])) {
+            $entryPoints['install'] = $site.'/install/';
+        }
+        if (isset($allGuides['docs'])) {
+            $entryPoints['docs'] = $site.'/docs/';
+        }
+        $entryPoints['llms'] = $site.'/llms.txt';
+
         $payload = array_filter([
             'name' => $this->config['name'],
             'package' => $this->config['package'] ?? null,
@@ -284,6 +308,7 @@ final class Website
             'ref' => $this->ref,
             'lastmod' => $this->lastmod,
             'siteUrl' => $site.'/',
+            'entryPoints' => $entryPoints,
             'repository' => $this->config['repository'],
             'packagist' => $this->config['packagist'] ?? null,
             'installCommand' => $this->config['install']['command'] ?? null,
