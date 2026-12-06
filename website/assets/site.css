@@ -376,11 +376,18 @@ pre { max-width: 100%; overflow: auto; padding: 1rem; border-radius: var(--radiu
     border-radius: 999px;
     box-shadow: var(--shadow);
     opacity: 0;
+    visibility: hidden;
     transform: translateY(8px);
     pointer-events: none;
-    transition: opacity var(--t-med) var(--ease), transform var(--t-med) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+    transition: opacity var(--t-med) var(--ease), transform var(--t-med) var(--ease), visibility 0s linear var(--t-med), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.back-to-top[data-visible="true"] { opacity: 1; transform: none; pointer-events: auto; }
+.back-to-top[data-visible="true"] {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+    transition: opacity var(--t-med) var(--ease), transform var(--t-med) var(--ease), visibility 0s, border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
 .back-to-top:hover { border-color: var(--link); color: var(--link); transform: translateY(-2px); }
 .back-to-top:active { transform: translateY(0); }
 
@@ -459,5 +466,10 @@ footer { border-top: 1px solid var(--line); padding-block: 2rem; }
         animation-iteration-count: 1 !important;
         transition-duration: .01ms !important;
         scroll-behavior: auto !important;
+    }
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
     }
 }

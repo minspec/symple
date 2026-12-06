@@ -402,9 +402,11 @@ const initScrollChrome = () => {
     topBtn.className = 'back-to-top';
     topBtn.setAttribute('aria-label', 'Back to top');
     topBtn.dataset.visible = 'false';
+    topBtn.inert = true;
     topBtn.append(svgIcon(18, 'M12 19V5m-6 6 6-6 6 6', '2.2'));
     topBtn.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+        document.getElementById('main')?.focus({ preventScroll: true });
     });
     document.body.append(topBtn);
 
@@ -412,8 +414,10 @@ const initScrollChrome = () => {
     const sync = () => {
         ticking = false;
         const y = window.scrollY;
+        const showTop = y > 420;
         root.dataset.scrolled = y > 12 ? 'true' : 'false';
-        topBtn.dataset.visible = y > 420 ? 'true' : 'false';
+        topBtn.dataset.visible = showTop ? 'true' : 'false';
+        topBtn.inert = !showTop;
         if (progress) {
             const max = Math.max(1, root.scrollHeight - window.innerHeight);
             const ratio = Math.min(1, Math.max(0, y / max));
