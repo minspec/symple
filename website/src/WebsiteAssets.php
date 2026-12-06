@@ -213,6 +213,7 @@ final class WebsiteAssets
                 if (false === $end) {
                     break;
                 }
+                $stripped .= ' ';
                 $i = $end + 1;
                 continue;
             }
@@ -220,15 +221,62 @@ final class WebsiteAssets
             $stripped .= $ch;
         }
 
-        $lines = [];
-        foreach (explode("\n", $stripped) as $line) {
-            $trimmed = trim($line);
-            if ('' !== $trimmed) {
-                $lines[] = $trimmed;
+        $out = '';
+        $inString = null;
+        $len = strlen($stripped);
+        for ($i = 0; $i < $len; ++$i) {
+            $ch = $stripped[$i];
+
+            if (null !== $inString) {
+                $out .= $ch;
+                if ('\\' === $ch && $i + 1 < $len) {
+                    $out .= $stripped[++$i];
+                } elseif ($ch === $inString) {
+                    $inString = null;
+                }
+                continue;
             }
+
+            if ('"' === $ch || "'" === $ch || '`' === $ch) {
+                $inString = $ch;
+                $out .= $ch;
+                continue;
+            }
+
+            if (ctype_space($ch)) {
+                $sawNewline = ("\n" === $ch || "\r" === $ch);
+                while ($i + 1 < $len && ctype_space($stripped[$i + 1])) {
+                    ++$i;
+                    if ("\n" === $stripped[$i] || "\r" === $stripped[$i]) {
+                        $sawNewline = true;
+                    }
+                }
+                $prev = '' !== $out ? $out[strlen($out) - 1] : '';
+                $peek = $i + 1 < $len ? $stripped[$i + 1] : '';
+                if ('' === $prev || '' === $peek) {
+                    continue;
+                }
+                $prevWord = self::isJsIdentChar($prev);
+                $peekWord = self::isJsIdentChar($peek);
+                if ($prevWord && $peekWord) {
+                    $out .= ' ';
+                } elseif (('+' === $prev && '+' === $peek) || ('-' === $prev && '-' === $peek)) {
+                    $out .= ' ';
+                } elseif ($sawNewline && !str_contains('{};,(:?=&|!+-[*<>', $prev) && !str_contains('});,:.?=&|!+-]*<>', $peek)) {
+                    $out .= "\n";
+                }
+                continue;
+            }
+
+            $out .= $ch;
         }
 
-        return implode("\n", $lines)."\n";
+        return trim($out)."\n";
+    }
+
+    private static function isJsIdentChar(string $ch): bool
+    {
+        return ctype_alnum($ch) || '_' === $ch || '$' === $ch;
     }
 
     private static function hashedName(string $name, string $content): string
