@@ -126,7 +126,16 @@ jobs:
               run: python3 tools/check-package.py
 
             - name: Dry-run release plan
-              run: scripts/release-plan.sh --dry-run
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  BASE_REF: ${{ github.base_ref }}
+                  HEAD_REF: ${{ github.head_ref }}
+              run: |
+                  if [ "$EVENT_NAME" = pull_request ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]]; then
+                      scripts/release-plan.sh --dry-run --ref HEAD --expect "${HEAD_REF#release/}"
+                  else
+                      scripts/release-plan.sh --dry-run
+                  fi
 
             - name: Audit attribution policy
               env:

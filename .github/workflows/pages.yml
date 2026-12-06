@@ -1,15 +1,21 @@
 name: Pages
 
-# Publish the documentation website for the latest published GitHub Release.
-# release.yml invokes this workflow after tagging and publishing a release; a manual run on main
-# rebuilds the latest published release for repair.
+# Publish the documentation website on every verified push to `main` (called by release.yml after CI
+# passes) and on manual runs from `main`. Release commits publish at tag `X.Y.Z`; non-release merges
+# to `main` publish from `main` so live docs stay current without requiring a version bump.
 on:
   workflow_call:
     inputs:
-      release:
-        description: The published release version (X.Y.Z), which must be the latest GitHub Release
+      commit:
+        description: Verified main commit SHA to publish (defaults to current main HEAD)
         type: string
-        required: true
+        required: false
+        default: ''
+      release:
+        description: Published release version (X.Y.Z) when publishing a release commit
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -21,54 +27,71 @@ concurrency:
 
 jobs:
   resolve:
-    name: Published release selection
+    name: Publication target selection
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.release.outputs.version }}
-      commit: ${{ steps.release.outputs.commit }}
+      version: ${{ steps.target.outputs.version }}
+      ref: ${{ steps.target.outputs.ref }}
+      commit: ${{ steps.target.outputs.commit }}
     steps:
-      - id: release
+      - id: target
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          INPUT_RELEASE: ${{ inputs.release }}
         shell: bash
         run: |
           set -euo pipefail
-          version=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-          if [ -z "$version" ]; then
-            echo "::error::No published release: nothing to publish"
-            exit 1
+          if [ -n "$INPUT_COMMIT" ]; then
+            commit="$INPUT_COMMIT"
+          else
+            commit=$(gh api "repos/$REPO/commits/main" --jq .sha)
           fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::The latest release '$version' is not a version (X.Y.Z)"
-            exit 1
-          fi
-          if [ -z "$(gh api "repos/$REPO/releases/tags/$version" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2>/dev/null || true)" ]; then
-            echo "::error::$version is not a published release (missing, draft, or prerelease)"
-            exit 1
-          fi
-          commit=$(gh api "repos/$REPO/commits/$version" --jq .sha)
           if ! [[ "$commit" =~ ^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$ ]]; then
-            echo "::error::$version: no commit for its tag"
+            echo "::error::Invalid commit hash '$commit'"
             exit 1
           fi
-          echo "Publishing release $version, commit $commit"
-          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
 
-      - id: expected
-        if: inputs.release != ''
-        env:
-          EXPECTED: ${{ inputs.release }}
-          VERSION: ${{ steps.release.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$EXPECTED" != "$VERSION" ]; then
-            echo "::error::$EXPECTED is not the latest release ($VERSION): the site shows the latest release"
-            exit 1
+          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+          version=''
+          ref='main'
+
+          if [ -n "$INPUT_RELEASE" ]; then
+            if ! [[ "$INPUT_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Expected release '$INPUT_RELEASE' is not a version (X.Y.Z)"
+              exit 1
+            fi
+            if [ "$INPUT_RELEASE" != "$latest" ]; then
+              echo "::error::$INPUT_RELEASE is not the latest release (${latest:-none})"
+              exit 1
+            fi
+            if [ -z "$(gh api "repos/$REPO/releases/tags/$latest" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2>/dev/null || true)" ]; then
+              echo "::error::$latest is not a published release (missing, draft, or prerelease)"
+              exit 1
+            fi
+            release_commit=$(gh api "repos/$REPO/commits/$latest" --jq .sha)
+            if [ "$release_commit" != "$commit" ]; then
+              echo "::error::Release $latest points at $release_commit, not $commit"
+              exit 1
+            fi
+            version="$latest"
+            ref="$latest"
+          elif [ -n "$latest" ] && [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            published=$(gh api "repos/$REPO/releases/tags/$latest" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2>/dev/null || true)
+            if [ -n "$published" ]; then
+              release_commit=$(gh api "repos/$REPO/commits/$latest" --jq .sha 2>/dev/null || true)
+              if [ "$release_commit" = "$commit" ]; then
+                version="$latest"
+                ref="$latest"
+              fi
+            fi
           fi
+
+          echo "Publishing ref=$ref version=${version:-none} commit=$commit"
+          printf 'version=%s\nref=%s\ncommit=%s\n' "$version" "$ref" "$commit" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build the site
@@ -82,17 +105,23 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
           fetch-depth: 0
 
-      - name: Verify the published release tag
+      - name: Verify checked-out commit and optional release tag
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
-          tagged=$(git rev-parse --verify --quiet "refs/tags/$VERSION^{commit}" || true)
-          if [ "$(git rev-parse HEAD)" != "$COMMIT" ] || [ "$tagged" != "$COMMIT" ]; then
-            echo "::error::The checkout ($(git rev-parse HEAD)) and tag $VERSION (${tagged:-none}) do not match $COMMIT"
+          if [ "$(git rev-parse HEAD)" != "$COMMIT" ]; then
+            echo "::error::The checkout ($(git rev-parse HEAD)) does not match $COMMIT"
             exit 1
+          fi
+          if [ -n "$VERSION" ]; then
+            tagged=$(git rev-parse --verify --quiet "refs/tags/$VERSION^{commit}" || true)
+            if [ "$tagged" != "$COMMIT" ]; then
+              echo "::error::Tag $VERSION (${tagged:-none}) does not match $COMMIT"
+              exit 1
+            fi
           fi
 
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -118,13 +147,19 @@ jobs:
           set -euo pipefail
           composer install --working-dir=website --no-dev --no-interaction --no-progress
           lastmod=$(git log -1 --format=%cs "$COMMIT")
-          php website/bin/build \
-            --output=_site \
-            --base-path="/${GITHUB_REPOSITORY#*/}" \
-            --release="$VERSION" \
-            --commit="$COMMIT" \
-            --lastmod="$lastmod" \
+          build_args=(
+            --output=_site
+            "--base-path=/${GITHUB_REPOSITORY#*/}"
+            "--commit=$COMMIT"
+            "--lastmod=$lastmod"
             --check-links
+          )
+          if [ -n "$VERSION" ]; then
+            build_args+=("--release=$VERSION")
+          else
+            build_args+=("--branch=main")
+          fi
+          php website/bin/build "${build_args[@]}"
           cat _site/release.json
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -144,7 +179,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Verify the release is still current
+      - name: Verify the target commit is still current on main
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -153,11 +188,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-          commit=$(gh api "repos/$REPO/commits/$VERSION" --jq .sha 2>/dev/null || true)
-          if [ "$latest" != "$VERSION" ] || [ "$commit" != "$COMMIT" ]; then
-            echo "::error::This site is release $VERSION at $COMMIT; latest is ${latest:-unknown}. Run Pages again for the latest release."
+          current_main=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          if [ "$current_main" != "$COMMIT" ]; then
+            echo "::error::Built commit $COMMIT is no longer main HEAD ($current_main). Let the newer run publish."
             exit 1
+          fi
+          if [ -n "$VERSION" ]; then
+            latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+            tagged=$(gh api "repos/$REPO/commits/$VERSION" --jq .sha 2>/dev/null || true)
+            if [ "$latest" != "$VERSION" ] || [ "$tagged" != "$COMMIT" ]; then
+              echo "::error::This site is release $VERSION at $COMMIT; latest is ${latest:-unknown}. Run Pages again."
+              exit 1
+            fi
           fi
 
       - id: deployment
@@ -167,6 +209,7 @@ jobs:
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
           VERSION: ${{ needs.resolve.outputs.version }}
+          REF: ${{ needs.resolve.outputs.ref }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
           ATTEMPTS: '8'
           WAIT: '15'
@@ -178,24 +221,46 @@ jobs:
           live() {
             problem=''
             release=$(get release.json) || { problem='release.json does not answer'; return 1; }
-            [ "$(jq -r .version <<<"$release")" = "$VERSION" ] && [ "$(jq -r .commit <<<"$release")" = "$COMMIT" ] \
-              || { problem="release.json is $(jq -c '{version, commit}' <<<"$release"), not $VERSION at $COMMIT"; return 1; }
-            for page in '' overview/ operations/; do
+            [ "$(jq -r .commit <<<"$release")" = "$COMMIT" ] && [ "$(jq -r .ref <<<"$release")" = "$REF" ] \
+              || { problem="release.json is $(jq -c '{version, ref, commit}' <<<"$release"), not $REF at $COMMIT"; return 1; }
+            if [ -n "$VERSION" ]; then
+              [ "$(jq -r .version <<<"$release")" = "$VERSION" ] \
+                || { problem="release.json version is $(jq -r .version <<<"$release"), not $VERSION"; return 1; }
+            fi
+            for page in '' install/ docs/ changelog/; do
               html=$(get "$page") || { problem="/$page does not answer"; return 1; }
               grep -qF "<link rel=\"canonical\" href=\"$site/$page\">" <<<"$html" \
                 || { problem="/$page does not name $site/$page as its canonical URL"; return 1; }
             done
-            get sitemap.xml | grep -qF "<loc>$site/</loc>" || { problem="sitemap.xml does not list $site/"; return 1; }
-            get robots.txt | grep -qF "Sitemap: $site/sitemap.xml" || { problem="robots.txt does not link $site/sitemap.xml"; return 1; }
-            get llms.txt | grep -qF "($site/overview.md)" || { problem="llms.txt does not link $site/overview.md"; return 1; }
-            get llms-full.txt | grep -qF -- "- Website: $site/" || { problem="llms-full.txt does not name $site/"; return 1; }
-            get catalog.json | jq -e --arg v "$VERSION" '.version == $v' >/dev/null \
-              || { problem="catalog.json does not report version $VERSION"; return 1; }
-            get overview.md | grep -q '^# ' || { problem='overview.md does not answer with Markdown'; return 1; }
+            sitemap=$(get sitemap.xml) || { problem='sitemap.xml does not answer'; return 1; }
+            for page in '' install/ docs/ changelog/; do
+              grep -qF "<loc>$site/$page</loc>" <<<"$sitemap" || { problem="sitemap.xml does not list $site/$page"; return 1; }
+            done
+            robots=$(get robots.txt) || { problem='robots.txt does not answer'; return 1; }
+            grep -qF "Sitemap: $site/sitemap.xml" <<<"$robots" || { problem="robots.txt does not link $site/sitemap.xml"; return 1; }
+            llms=$(get llms.txt) || { problem='llms.txt does not answer'; return 1; }
+            grep -qF "($site/install.md)" <<<"$llms" || { problem="llms.txt does not link $site/install.md"; return 1; }
+            grep -qF "($site/docs.md)" <<<"$llms" || { problem="llms.txt does not link $site/docs.md"; return 1; }
+            grep -qF "($site/changelog.md)" <<<"$llms" || { problem="llms.txt does not link $site/changelog.md"; return 1; }
+            llms_full=$(get llms-full.txt) || { problem='llms-full.txt does not answer'; return 1; }
+            grep -qF -- "- Website: $site/" <<<"$llms_full" || { problem="llms-full.txt does not name $site/"; return 1; }
+            catalog=$(get catalog.json) || { problem='catalog.json does not answer'; return 1; }
+            jq -e --arg r "$REF" --arg s "$site" \
+              '.ref == $r and .entryPoints.home == ($s + "/") and .entryPoints.install == ($s + "/install/") and .entryPoints.docs == ($s + "/docs/") and .entryPoints.changelog == ($s + "/changelog/") and .entryPoints.llms == ($s + "/llms.txt")' \
+              <<<"$catalog" >/dev/null \
+              || { problem="catalog.json does not report ref=$REF and all stable entryPoints"; return 1; }
+            if [ -n "$VERSION" ]; then
+              jq -e --arg v "$VERSION" '.version == $v' <<<"$catalog" >/dev/null \
+                || { problem="catalog.json does not report version $VERSION"; return 1; }
+            fi
+            for doc in install.md docs.md changelog.md; do
+              md=$(get "$doc") || { problem="$doc does not answer"; return 1; }
+              grep -q '^# ' <<<"$md" || { problem="$doc does not answer with Markdown"; return 1; }
+            done
           }
           for attempt in $(seq "$ATTEMPTS"); do
             if live; then
-              echo "The deployed site at $site shows release $VERSION ($COMMIT)"
+              echo "The deployed site at $site shows $REF ($COMMIT)"
               exit 0
             fi
             echo "Attempt $attempt: $problem"

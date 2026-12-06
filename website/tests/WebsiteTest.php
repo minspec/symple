@@ -95,11 +95,62 @@ final class WebsiteTest extends TestCase
 
         $catalog = json_decode((string) file_get_contents($this->outputDir.'/catalog.json'), true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame('1.2.3', $catalog['version']);
+        self::assertSame('1.2.3', $catalog['ref']);
+        self::assertSame([
+            'home' => $siteUrl.'/',
+            'install' => $siteUrl.'/install/',
+            'docs' => $siteUrl.'/docs/',
+            'changelog' => $siteUrl.'/changelog/',
+            'llms' => $siteUrl.'/llms.txt',
+        ], $catalog['entryPoints']);
         self::assertCount(count($config['guides']), $catalog['guides']);
 
         $release = json_decode((string) file_get_contents($this->outputDir.'/release.json'), true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame('1.2.3', $release['version']);
+        self::assertSame('1.2.3', $release['ref']);
         self::assertSame(str_repeat('a', 40), $release['commit']);
+    }
+
+    public function testBuildsMainBranchSiteWithCommitMetadata(): void
+    {
+        $sourceRoot = dirname(__DIR__, 2);
+        $config = json_decode((string) file_get_contents($sourceRoot.'/website/site.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $repoSlug = basename((string) $config['repository']);
+        $basePath = '/'.$repoSlug;
+        $siteUrl = Website::pagesUrl((string) $config['repository'], $basePath);
+        $commit = str_repeat('b', 40);
+
+        $website = new Website(
+            $sourceRoot,
+            $basePath,
+            $siteUrl,
+            release: null,
+            branch: 'main',
+            commit: $commit,
+            lastmod: '2026-12-05',
+        );
+        $website->build($this->outputDir, checkLinks: true);
+
+        self::assertFileExists($this->outputDir.'/install/index.html');
+        self::assertFileExists($this->outputDir.'/docs/index.html');
+        self::assertFileExists($this->outputDir.'/changelog/index.html');
+        self::assertFileExists($this->outputDir.'/release.json');
+
+        $release = json_decode((string) file_get_contents($this->outputDir.'/release.json'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertArrayNotHasKey('version', $release);
+        self::assertSame('main', $release['ref']);
+        self::assertSame($commit, $release['commit']);
+
+        $catalog = json_decode((string) file_get_contents($this->outputDir.'/catalog.json'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertArrayNotHasKey('version', $catalog);
+        self::assertSame('main', $catalog['ref']);
+        self::assertSame([
+            'home' => $siteUrl.'/',
+            'install' => $siteUrl.'/install/',
+            'docs' => $siteUrl.'/docs/',
+            'changelog' => $siteUrl.'/changelog/',
+            'llms' => $siteUrl.'/llms.txt',
+        ], $catalog['entryPoints']);
     }
 
     public function testStripsYamlFrontMatterFromSkillDocuments(): void

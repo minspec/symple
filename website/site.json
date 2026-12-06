@@ -20,14 +20,15 @@
         "MIT License"
     ],
     "product_nav": [
-        { "slug": "overview", "label": "Overview" },
+        { "slug": "install", "label": "Install" },
         { "slug": "onboarding", "label": "Onboarding" },
-        { "slug": "operations", "label": "Operations" },
-        { "slug": "configuration", "label": "Configuration" }
+        { "slug": "docs", "label": "Docs" },
+        { "slug": "configuration", "label": "Configuration" },
+        { "slug": "changelog", "label": "Changelog" }
     ],
     "site_nav": [],
     "hero_actions": [
-        { "label": "Get started", "slug": "overview" },
+        { "label": "Get started", "slug": "install" },
         { "label": "Agent onboarding", "slug": "onboarding", "secondary": true },
         { "label": "Configuration reference", "slug": "configuration", "secondary": true }
     ],
@@ -53,7 +54,7 @@
     "highlights": [
         {
             "title": "Mago static analysis & Symfony wiring",
-            "slug": "operations",
+            "slug": "docs",
             "description": "Run Mago formatting, linting, and static analysis with compiled Symfony container wiring via `vendor/bin/php-xor-mago` natively or in Docker."
         },
         {
@@ -63,7 +64,7 @@
         },
         {
             "title": "Headless browser diagnostics",
-            "slug": "operations",
+            "slug": "docs",
             "description": "Capture console errors, failed network requests, HTTP status codes, and Symfony profiler tokens with `vendor/bin/php-xor-browser` and inspect bounded JSON reports."
         },
         {
@@ -74,7 +75,7 @@
     ],
     "ecosystem": [],
     "guides": {
-        "overview": {
+        "install": {
             "section": "Getting started",
             "file": "README.md",
             "title": "Install & overview",
@@ -86,7 +87,7 @@
             "title": "Agent onboarding",
             "description": "Step-by-step setup for Symfony applications: previewing setup plans, initializing Mate, preparing wiring, and capturing browser diagnostics."
         },
-        "operations": {
+        "docs": {
             "section": "Reference",
             "file": "OPERATIONS.md",
             "title": "CLI & operations reference",
@@ -97,6 +98,12 @@
             "file": "docs/CONFIGURATION.md",
             "title": "Configuration reference",
             "description": "Every extra.php-xor option, default value, managed path, provider image pin, and environment variable."
+        },
+        "changelog": {
+            "section": "Reference",
+            "file": "CHANGELOG.md",
+            "title": "Changelog",
+            "description": "Release history and notable changes for xormania/php-xor."
         },
         "instructions": {
             "section": "Agent skills",

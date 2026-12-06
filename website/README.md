@@ -25,6 +25,21 @@ Xormania documentation repositories (`xormania/uxor-companion`, `xormania/php-xo
   - `website/site.json` — package metadata, navigation, highlights, and guide map
   - `website/assets/og-image.jpg` — 1200x630 Open Graph / social preview card
 
+## Stable entry points (SEO / AEO contract)
+
+Every Xormania documentation site publishes the same canonical URLs so cross-repository links
+and coding agents never depend on internal guide slugs:
+
+- `/` — Home, overview, install command, and structured JSON-LD metadata
+- `/install/` (and `/install.md`) — Installation and quickstart guide
+- `/docs/` (and `/docs.md`) — Primary CLI and operations reference
+- `/changelog/` (and `/changelog.md`) — Release history and notable changes
+- `/llms.txt` (plus `/llms-full.txt`, `/catalog.json`, `/sitemap.xml`, `/robots.txt`, `/release.json`) — Machine-readable index
+
+Merging any pull request into `main` runs `CI` and then publishes GitHub Pages automatically via
+`.github/workflows/release.yml` -> `.github/workflows/pages.yml` (tagged releases publish at `X.Y.Z`;
+other `main` merges publish from `main`).
+
 ## Build locally
 
 ```sh
