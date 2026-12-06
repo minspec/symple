@@ -109,6 +109,7 @@ jobs:
         timeout-minutes: 10
         outputs:
             published: ${{ steps.publish.outputs.published }}
+            published_commit: ${{ steps.publish.outputs.published_commit }}
         concurrency:
             group: release
             cancel-in-progress: false
@@ -169,6 +170,7 @@ jobs:
                       esac
                       gh release create "$version" --verify-tag --latest --title "$version" --notes-file "$RUNNER_TEMP/notes/$version.md"
                       echo "published=true" >> "$GITHUB_OUTPUT"
+                      echo "published_commit=$commit" >> "$GITHUB_OUTPUT"
                   done < "$RUNNER_TEMP/plan"
 
     pages:
@@ -187,4 +189,4 @@ jobs:
         uses: ./.github/workflows/pages.yml
         with:
             commit: ${{ needs.check.outputs.commit }}
-            release: ${{ needs.release.outputs.published == 'true' && needs.check.outputs.newest || '' }}
+            release: ${{ needs.release.outputs.published == 'true' && needs.release.outputs.published_commit == needs.check.outputs.commit && needs.check.outputs.newest || '' }}
