@@ -51,13 +51,23 @@ final class WebsiteTest extends TestCase
         self::assertStringContainsString('<link rel="alternate" type="text/plain" href="'.$basePath.'/llms-full.txt"', $indexHtml);
         self::assertStringContainsString('<link rel="alternate" type="application/json" href="'.$basePath.'/catalog.json"', $indexHtml);
         self::assertStringContainsString('alt="'.$config['name'].' logo"', $indexHtml);
-        self::assertMatchesRegularExpression('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/site\.[0-9a-f]{8}\.css">#', $indexHtml);
+        self::assertMatchesRegularExpression('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.css)">#', $indexHtml);
+        preg_match('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.css)">#', $indexHtml, $cssMatch);
+        $emittedCss = (string) file_get_contents($this->outputDir.'/website-assets/'.$cssMatch[1]);
+        self::assertStringContainsString('@view-transition{navigation:auto}', $emittedCss);
+        self::assertStringNotContainsString('.doc-tabs', $emittedCss);
+
         self::assertMatchesRegularExpression('#<script type="module" src="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.js)"></script>#', $indexHtml, 'Site script loads as a hashed ES module');
         preg_match('#<script type="module" src="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.js)"></script>#', $indexHtml, $jsMatch);
         $emittedJs = (string) file_get_contents($this->outputDir.'/website-assets/'.$jsMatch[1]);
         self::assertStringNotContainsString('data-tabs', $emittedJs);
+        self::assertStringContainsString('copy-btn', $emittedJs);
+        self::assertStringContainsString('speculationrules', $emittedJs);
         self::assertSame(1, substr_count($emittedJs, "\n"), 'Emitted ES module JS is minified onto a single line');
-        self::assertLessThan(1100, strlen($emittedJs), 'Minified ES module stays compact');
+        self::assertLessThan(13000, strlen($emittedJs), 'Minified ES module stays compact');
+        self::assertStringNotContainsString('copy-btn', $indexHtml, 'Progressive controls stay out of static HTML for crawlers and agents');
+        self::assertStringNotContainsString('guide-filter-input', $indexHtml, 'Guide filter is progressively enhanced in JS');
+        self::assertStringContainsString('class="nav-toggle"', $indexHtml);
         self::assertStringContainsString('Documentation for release', $indexHtml);
         self::assertStringContainsString('1.2.3', $indexHtml);
 
