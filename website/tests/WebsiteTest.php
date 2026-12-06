@@ -54,7 +54,7 @@ final class WebsiteTest extends TestCase
         self::assertMatchesRegularExpression('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.css)">#', $indexHtml);
         preg_match('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.css)">#', $indexHtml, $cssMatch);
         $emittedCss = (string) file_get_contents($this->outputDir.'/website-assets/'.$cssMatch[1]);
-        self::assertStringContainsString('@view-transition{navigation:auto}', $emittedCss);
+        self::assertStringContainsString('@view-transition{navigation:auto}', $indexHtml);
         self::assertStringNotContainsString('.doc-tabs', $emittedCss);
 
         self::assertMatchesRegularExpression('#<script type="module" src="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.js)"></script>#', $indexHtml, 'Site script loads as a hashed ES module');

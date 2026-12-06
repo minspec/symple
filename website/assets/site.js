@@ -488,6 +488,12 @@ const initPrefetch = () => {
 };
 
 const init = () => {
+    window.addEventListener('pagereveal', (event) => {
+        event.viewTransition?.ready.catch(() => {});
+    });
+    window.addEventListener('pageswap', (event) => {
+        event.viewTransition?.finished.catch(() => {});
+    });
     initTheme();
     initMobileNav();
     initCopyButtons();

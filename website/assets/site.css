@@ -21,7 +21,6 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
-@view-transition { navigation: auto; }
 ::view-transition-old(page-content) { animation: 120ms var(--ease) both page-out; }
 ::view-transition-new(page-content) { animation: 180ms var(--ease) both page-in; }
 @keyframes page-out { to { opacity: 0; transform: translateY(-4px); } }
