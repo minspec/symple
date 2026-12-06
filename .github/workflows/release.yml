@@ -155,7 +155,7 @@ jobs:
                                   echo "::error::$version: install of $commit was not verified (checked: ${CHECKED:-none})"
                                   exit 1
                               fi
-                              git tag -a "$version" "$commit" -m "xormania/symfony-dev $version"
+                              git tag -a "$version" "$commit" -m "xormania/php-xor $version"
                               GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
                                   GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
                                   git push origin "refs/tags/$version"

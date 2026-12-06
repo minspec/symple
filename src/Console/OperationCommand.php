@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Console;
+namespace Xormania\PhpXor\Console;
 
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Xormania\SymfonyDev\Operations;
+use Xormania\PhpXor\Operations;
 
 final class OperationCommand extends Command
 {
@@ -21,9 +21,9 @@ final class OperationCommand extends Command
     protected function configure(): void
     {
         $this->setDescription(match ($this->operation) {
-            'inspect' => 'Inspect the selected application metadata and extra.symfony-dev configuration.',
+            'inspect' => 'Inspect the selected application metadata and extra.php-xor configuration.',
             'setup' => 'Plan or configure enabled development modules; preserve existing files.',
-            'detach' => 'Plan or detach managed integrations before removing xormania/symfony-dev.',
+            'detach' => 'Plan or detach managed integrations before removing xormania/php-xor.',
             'environment' => 'Inspect development capabilities and optionally probe native entry points.',
             'prepare' => 'Refresh sanitized compiled Symfony wiring for Mago/Serena.',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
@@ -38,7 +38,7 @@ final class OperationCommand extends Command
             $this->addOption('apply', null, InputOption::VALUE_NONE, 'Apply the proposed project configuration')
                 ->addOption('save-project-trust', null, InputOption::VALUE_NONE, 'Save execution permission in new Serena bindings for future connections')
                 ->addOption('client', null, InputOption::VALUE_REQUIRED, 'none, claude, codex, or custom', 'none')
-                ->addOption('server-name', null, InputOption::VALUE_REQUIRED, 'Override the MCP server key (defaults to extra.symfony-dev.server-name)', '')
+                ->addOption('server-name', null, InputOption::VALUE_REQUIRED, 'Override the MCP server key (defaults to extra.php-xor.server-name)', '')
                 ->addOption('mcp-file', null, InputOption::VALUE_REQUIRED, 'Project-relative MCP config path (required for --client=custom)', '')
                 ->addOption('mcp-format', null, InputOption::VALUE_REQUIRED, 'json or toml (inferred from client/extension when omitted)', '')
                 ->addOption('host-project-root', null, InputOption::VALUE_REQUIRED, 'Absolute checkout path on the MCP/Docker host when application PHP runs elsewhere', '');
@@ -56,7 +56,7 @@ final class OperationCommand extends Command
                 ->addOption('trust-project-code', null, InputOption::VALUE_NONE, 'Acknowledge booting this trusted checkout to discover native metadata');
         }
         if ('browser-diagnostics' === $this->operation) {
-            $this->addArgument('path', InputArgument::OPTIONAL, 'Project-relative path to browser-diagnostics.json (defaults to extra.symfony-dev.browser-output)', '');
+            $this->addArgument('path', InputArgument::OPTIONAL, 'Project-relative path to browser-diagnostics.json (defaults to extra.php-xor.browser-output)', '');
         }
     }
 

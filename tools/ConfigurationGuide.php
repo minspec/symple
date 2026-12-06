@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Tools;
+namespace Xormania\PhpXor\Tools;
 
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Process\Process;
-use Xormania\SymfonyDev\Config;
+use Xormania\PhpXor\Config;
 
 /** Consumer configuration for the same checkout whose command definitions and provider launcher we ship. */
 final class ConfigurationGuide
@@ -58,7 +58,7 @@ final class ConfigurationGuide
             'Claude MCP configuration' => '.mcp.json',
             'Codex MCP configuration' => '.codex/config.toml',
             'Playwright browser diagnostics bridge' => $defaultConfig->browserBridge,
-            'Development profiler configuration supplied by symfony-dev' => 'config/'.$defaultConfig->profilerStem.'.php',
+            'Development profiler configuration supplied by php-xor' => 'config/'.$defaultConfig->profilerStem.'.php',
         ] as $label => $path) {
             $paths[] = '| '.$label.' | `'.$path.'` |';
         }
@@ -66,7 +66,7 @@ final class ConfigurationGuide
         $providers = [];
         foreach (['cli' => 'Mago CLI', 'serena' => 'Serena'] as $provider => $label) {
             // "image" only prints the selection. Remove the caller's override so generation always reports shipped defaults.
-            $result = new Process(['sh', $launcher, 'image', $provider], env: ['SYMFONY_DEV_MAGO_IMAGE' => false]);
+            $result = new Process(['sh', $launcher, 'image', $provider], env: ['PHP_XOR_MAGO_IMAGE' => false]);
             $image = trim($result->mustRun()->getOutput());
             if ('' === $image || false !== strpbrk($image, "\r\n|`")) {
                 throw new \RuntimeException('Invalid default image from the '.$provider.' launcher.');
@@ -79,7 +79,7 @@ final class ConfigurationGuide
 
             ## Composer installation
 
-            Installing `xormania/symfony-dev` with `composer require --dev` puts the package in your application's development dependencies.
+            Installing `xormania/php-xor` with `composer require --dev` puts the package in your application's development dependencies.
             Composer checks the platform requirements and resolves the required packages against your application's own constraints.
             Follow [README.md](../README.md) for the installation command.
 
@@ -87,19 +87,19 @@ final class ConfigurationGuide
             | --- | --- |
             %s
 
-            `xormania/symfony-dev` declares the executables %s. Composer exposes them in your application's binary directory, normally `vendor/bin`.
+            `xormania/php-xor` declares the executables %s. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 
             ## Optional development setup
 
-            Run `vendor/bin/symfony-dev setup --format=json` to see the proposed configuration and installed dependency evidence for your application.
+            Run `vendor/bin/php-xor setup --format=json` to see the proposed configuration and installed dependency evidence for your application.
 
             Composer supplies the development tools listed above. Symfony Flex may unpack the debug and profiler packs into their component packages.
-            By default, `extra.symfony-dev.auto-setup` is `false`, so installation leaves application configuration untouched until you review and apply the plan.
-            After reviewing the plan, run `vendor/bin/symfony-dev setup --apply` to apply the proposed configuration.
+            By default, `extra.php-xor.auto-setup` is `false`, so installation leaves application configuration untouched until you review and apply the plan.
+            After reviewing the plan, run `vendor/bin/php-xor setup --apply` to apply the proposed configuration.
 
-            ## Per-application `extra.symfony-dev` options
+            ## Per-application `extra.php-xor` options
 
-            Every directory, filename, MCP server key, module toggle, and automatic bootstrap policy can be customized in `composer.json` under `extra.symfony-dev`:
+            Every directory, filename, MCP server key, module toggle, and automatic bootstrap policy can be customized in `composer.json` under `extra.php-xor`:
 
             | Key | Default | Purpose |
             | --- | --- | --- |
@@ -116,23 +116,23 @@ final class ConfigurationGuide
 
             ## Application files
 
-            Paths are relative to the selected application and reflect default `extra.symfony-dev` settings and the default Symfony config directory. Your setup plan shows the exact paths for your application and client.
+            Paths are relative to the selected application and reflect default `extra.php-xor` settings and the default Symfony config directory. Your setup plan shows the exact paths for your application and client.
 
             | Setting | Application path |
             | --- | --- |
             %s
 
-            An application's existing `framework.profiler` settings take precedence. With `symfony-dev`'s fallback configuration, set `PROFILER_COLLECT=1` on the local Symfony server to collect profiles during a diagnostic run. See [browser diagnostics](../OPERATIONS.md#browser-diagnostics).
+            An application's existing `framework.profiler` settings take precedence. With `php-xor`'s fallback configuration, set `PROFILER_COLLECT=1` on the local Symfony server to collect profiles during a diagnostic run. See [browser diagnostics](../OPERATIONS.md#browser-diagnostics).
 
             ## Provider images
 
-            The launcher uses these local image tags by default. Set `SYMFONY_DEV_MAGO_IMAGE` on the Docker host to select a compatible custom image for both providers.
+            The launcher uses these local image tags by default. Set `PHP_XOR_MAGO_IMAGE` on the Docker host to select a compatible custom image for both providers.
 
             | Provider | Default image |
             | --- | --- |
             %s
 
-            Run `vendor/bin/symfony-dev-mago image cli` or `vendor/bin/symfony-dev-mago image serena` to see the selection on your host.
+            Run `vendor/bin/php-xor-mago image cli` or `vendor/bin/php-xor-mago image serena` to see the selection on your host.
             See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.
 
             MARKDOWN,

@@ -1,5 +1,5 @@
 {
-  "name": "symfony-dev-consumer-checks",
+  "name": "php-xor-consumer-checks",
   "private": true,
   "devDependencies": {
     "@playwright/test": "1.65.1"

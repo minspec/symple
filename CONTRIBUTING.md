@@ -1,6 +1,6 @@
-# Contributing to `xormania/symfony-dev`
+# Contributing to `xormania/php-xor`
 
-Thank you for contributing to `xormania/symfony-dev`. This guide explains the repository layout,
+Thank you for contributing to `xormania/php-xor`. This guide explains the repository layout,
 local setup, verification commands, attribution policy, and release workflow.
 
 ## Setup
@@ -23,11 +23,11 @@ composer install
 
 | Path | Responsibility | Shipped in Composer archive |
 | --- | --- | --- |
-| `bin/` | Shipped CLI executables (`symfony-dev`, `symfony-dev-mago`, `symfony-dev-browser`) | Yes |
+| `bin/` | Shipped CLI executables (`php-xor`, `php-xor-mago`, `php-xor-browser`) | Yes |
 | `config/` | Mate extension service wiring (`services.php`) | Yes |
 | `resources/` | Mago/Serena container recipes and Playwright browser diagnostics bridge | Yes |
 | `skills/` | Bundled Mate agent skills (`setup`, `build`, `verify`) | Yes |
-| `src/` | PHP implementation (`Xormania\SymfonyDev\`) | Yes |
+| `src/` | PHP implementation (`Xormania\PhpXor\`) | Yes |
 | `composer.json`, `LICENSE`, `INSTRUCTIONS.md`, `README.md`, `OPERATIONS.md` | Package metadata and shipped consumer documentation | Yes |
 | `tests/` | PHPUnit suite and Python attribution policy tests | No (`export-ignore`) |
 | `tools/` | `validate-composer.py`, `check-package.py`, command/config guide generator | No (`export-ignore`) |
@@ -36,7 +36,7 @@ composer install
 | `scripts/` | Attribution checker (`check_attribution.py`) and release planner (`release-plan.sh`) | No (`export-ignore`) |
 | `website/` | Static GitHub Pages documentation generator, shared theme, and SEO/AEO exports | No (`export-ignore`) |
 
-Keep `xormania/symfony-dev` completely independent of UXor recipes and demo code.
+Keep `xormania/php-xor` completely independent of UXor recipes and demo code.
 
 ## Exact provider pins
 
@@ -73,18 +73,18 @@ python3 tools/validate-composer.py
 composer run docs:check
 
 # 3. PHP syntax check across package, tools, tests, and consumer app
-git ls-files -z -- '*.php' 'bin/symfony-dev' | xargs -0 -n1 php -l
+git ls-files -z -- '*.php' 'bin/php-xor' | xargs -0 -n1 php -l
 
 # 4. Shell syntax and ShellCheck on shipped launchers and build scripts
-bash -n bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
-shellcheck bin/symfony-dev-mago bin/symfony-dev-browser resources/mago/serena/build.sh scripts/release-plan.sh
+bash -n bin/php-xor-mago bin/php-xor-browser resources/mago/serena/build.sh scripts/release-plan.sh
+shellcheck bin/php-xor-mago bin/php-xor-browser resources/mago/serena/build.sh scripts/release-plan.sh
 
 # 5. PHPUnit suite (also verified in CI with --prefer-lowest --prefer-stable)
 composer test
 
 # 6. Python bytecode compile check and unit test suites
 python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
-SYMFONY_DEV_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
+PHP_XOR_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 # 7. Exported Composer archive verification (inspects committed HEAD via git archive)

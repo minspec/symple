@@ -50,7 +50,7 @@ _journal = lru_cache(maxsize=1)(_Journal)
 @contextmanager
 def operation(name: str):
     """Record a fixed operation name. Command arguments, output and exception text stay out of the journal."""
-    path = os.environ.get("SYMFONY_DEV_LIFECYCLE_EVENTS")
+    path = os.environ.get("PHP_XOR_LIFECYCLE_EVENTS")
     if not path:
         yield
         return

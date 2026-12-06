@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for developing `xormania/symfony-dev`, the standalone Symfony Composer development plugin and tooling
+Guidance for developing `xormania/php-xor`, the standalone Symfony Composer development plugin and tooling
 package. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and commits. Repository policies do not
 govern a consuming Symfony application's own work.
 
@@ -8,7 +8,7 @@ govern a consuming Symfony application's own work.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — repository layout, provider pin rules, local validation, and releases.
 - [OPERATIONS.md](OPERATIONS.md) and [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — CLI commands,
-  execution-trust rules, and `extra.symfony-dev` options.
+  execution-trust rules, and `extra.php-xor` options.
 - [.agents/skills/](.agents/skills/) — short task procedures as plain files (mirrored in `.claude/skills/<name>`
   as relative symlinks).
 - [dev/AGENTS.md](dev/AGENTS.md) — local guidance for the standalone Symfony consumer harness.
@@ -16,10 +16,10 @@ govern a consuming Symfony application's own work.
 
 ## Scope and boundaries
 
-- `xormania/symfony-dev` (`Xormania\SymfonyDev\`) is a generic, UXor-independent Composer development package
+- `xormania/php-xor` (`Xormania\PhpXor\`) is a generic, UXor-independent Composer development package
   for Symfony applications. Keep it free of UXor kit or recipe dependencies.
 - Every managed path, provider option, MCP key, auto-setup mode, and module toggle stays configurable via
-  `extra.symfony-dev`. Default `auto-setup: false` must never write consuming project files until explicitly
+  `extra.php-xor`. Default `auto-setup: false` must never write consuming project files until explicitly
   applied or opted into; execution of application PHP requires `--trust-project-code`, and writes require
   `--write` or `setup --apply`.
 - Never hand-edit generated blocks in `OPERATIONS.md` or `docs/CONFIGURATION.md`; regenerate and verify via

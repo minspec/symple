@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
 /** Locate a member in validated JSON so an edit preserves sibling entries and formatting. */
 final class JsonObjectMembers

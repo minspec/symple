@@ -1,6 +1,6 @@
 ---
 name: contributing-commit
-description: Use before committing a change or opening, stacking, or updating a pull request in xormania/symfony-dev.
+description: Use before committing a change or opening, stacking, or updating a pull request in xormania/php-xor.
 ---
 
 # Commit and open a pull request

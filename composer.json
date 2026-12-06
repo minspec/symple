@@ -1,12 +1,12 @@
 {
-    "name": "xormania/symfony-dev",
+    "name": "xormania/php-xor",
     "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
     "type": "composer-plugin",
     "license": "MIT",
-    "homepage": "https://xormania.github.io/symfony-dev/",
+    "homepage": "https://xormania.github.io/php-xor/",
     "support": {
-        "issues": "https://github.com/xormania/symfony-dev/issues",
-        "source": "https://github.com/xormania/symfony-dev"
+        "issues": "https://github.com/xormania/php-xor/issues",
+        "source": "https://github.com/xormania/php-xor"
     },
     "authors": [
         {
@@ -36,18 +36,18 @@
     },
     "autoload": {
         "psr-4": {
-            "Xormania\\SymfonyDev\\": "src/"
+            "Xormania\\PhpXor\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Xormania\\SymfonyDev\\Tests\\": "tests/"
+            "Xormania\\PhpXor\\Tests\\": "tests/"
         }
     },
     "bin": [
-        "bin/symfony-dev",
-        "bin/symfony-dev-mago",
-        "bin/symfony-dev-browser"
+        "bin/php-xor",
+        "bin/php-xor-mago",
+        "bin/php-xor-browser"
     ],
     "minimum-stability": "beta",
     "prefer-stable": true,
@@ -59,7 +59,7 @@
         }
     },
     "extra": {
-        "class": "Xormania\\SymfonyDev\\Composer\\Plugin",
+        "class": "Xormania\\PhpXor\\Composer\\Plugin",
         "ai-mate": {
             "scan-dirs": [
                 "src/Mate"

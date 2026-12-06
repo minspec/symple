@@ -1,6 +1,6 @@
 ---
 name: contributing-release
-description: Use when preparing a xormania/symfony-dev release or checking what merging a release PR triggers.
+description: Use when preparing a xormania/php-xor release or checking what merging a release PR triggers.
 ---
 
 # Prepare a release

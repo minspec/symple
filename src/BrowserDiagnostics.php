@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
-/** Reads project-local evidence recorded by symfony-dev-browser or the Playwright fixture. */
+/** Reads project-local evidence recorded by php-xor-browser or the Playwright fixture. */
 final class BrowserDiagnostics
 {
     private const FILENAME = 'browser-diagnostics.json';

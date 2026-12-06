@@ -3,14 +3,14 @@
 declare(strict_types=1);
 
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
-use Xormania\SymfonyDev\BrowserDiagnostics;
-use Xormania\SymfonyDev\EnvironmentSetup;
-use Xormania\SymfonyDev\EnvironmentStatus;
-use Xormania\SymfonyDev\Mate\Capabilities;
-use Xormania\SymfonyDev\NativeTools;
-use Xormania\SymfonyDev\Operations;
-use Xormania\SymfonyDev\ProjectInspector;
-use Xormania\SymfonyDev\SymfonyPreparation;
+use Xormania\PhpXor\BrowserDiagnostics;
+use Xormania\PhpXor\EnvironmentSetup;
+use Xormania\PhpXor\EnvironmentStatus;
+use Xormania\PhpXor\Mate\Capabilities;
+use Xormania\PhpXor\NativeTools;
+use Xormania\PhpXor\Operations;
+use Xormania\PhpXor\ProjectInspector;
+use Xormania\PhpXor\SymfonyPreparation;
 
 return static function (ContainerConfigurator $container): void {
     $services = $container->services();

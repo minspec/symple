@@ -1,6 +1,6 @@
 {
-    "name": "xormania/symfony-dev-consumer",
-    "description": "Independent Symfony consumer used to develop and verify xormania/symfony-dev",
+    "name": "xormania/php-xor-consumer",
+    "description": "Independent Symfony consumer used to develop and verify xormania/php-xor",
     "type": "project",
     "license": "MIT",
     "require": {
@@ -15,7 +15,7 @@
         "symfony/yaml": "8.2.*"
     },
     "require-dev": {
-        "xormania/symfony-dev": "dev-main"
+        "xormania/php-xor": "dev-main"
     },
     "repositories": [
         {
@@ -25,7 +25,7 @@
                 "symlink": true,
                 "reference": "none",
                 "versions": {
-                    "xormania/symfony-dev": "dev-main"
+                    "xormania/php-xor": "dev-main"
                 }
             }
         }
@@ -45,7 +45,7 @@
             "carthage-software/mago": true,
             "symfony/ai-mate-composer-plugin": true,
             "symfony/runtime": true,
-            "xormania/symfony-dev": true
+            "xormania/php-xor": true
         },
         "preferred-install": "dist",
         "sort-packages": true,

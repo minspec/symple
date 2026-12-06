@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Tests;
+namespace Xormania\PhpXor\Tests;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\SymfonyDev\Operations;
+use Xormania\PhpXor\Operations;
 
 final class EnvironmentSetupTest extends TestCase
 {
@@ -30,7 +30,7 @@ final class EnvironmentSetupTest extends TestCase
         file_put_contents($this->root.'/composer.json', json_encode([
             'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
             'extra' => [
-                'symfony-dev' => [
+                'php-xor' => [
                     'state-dir' => '.dev-tools',
                     'server-name' => 'custom-php-lsp',
                     'mago-config' => 'tools/mago.toml',
@@ -70,7 +70,7 @@ final class EnvironmentSetupTest extends TestCase
         self::assertFileExists($this->root.'/.dev-tools/mago/config.toml');
         self::assertFileExists($this->root.'/.dev-tools/mcp.json');
         self::assertFileDoesNotExist($this->root.'/.dev-tools/browser.mjs');
-        self::assertFileDoesNotExist($this->root.'/config/packages/dev/symfony_dev.php');
+        self::assertFileDoesNotExist($this->root.'/config/packages/dev/php_xor.php');
         self::assertFileDoesNotExist($this->root.'/mago.toml');
         self::assertFileDoesNotExist($this->root.'/.uxor');
 
@@ -120,7 +120,7 @@ final class EnvironmentSetupTest extends TestCase
         file_put_contents($this->root.'/composer.json', json_encode([
             'require' => ['php' => '^8.4'],
             'extra' => [
-                'symfony-dev' => [
+                'php-xor' => [
                     'browser-bridge' => 'browser.mjs',
                 ],
             ],
@@ -130,11 +130,11 @@ final class EnvironmentSetupTest extends TestCase
         self::assertSame('completed', $applied['status']);
         $rootBridge = (string) file_get_contents($this->root.'/browser.mjs');
         self::assertStringContainsString(
-            "import { recordBrowserDiagnostics } from './vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs';",
+            "import { recordBrowserDiagnostics } from './vendor/xormania/php-xor/resources/browser/diagnostics.mjs';",
             str_replace('"', "'", $rootBridge)
         );
         self::assertStringNotContainsString(
-            'from "vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs"',
+            'from "vendor/xormania/php-xor/resources/browser/diagnostics.mjs"',
             $rootBridge
         );
 
@@ -142,7 +142,7 @@ final class EnvironmentSetupTest extends TestCase
         file_put_contents($this->root.'/composer.json', json_encode([
             'require' => ['php' => '^8.4'],
             'extra' => [
-                'symfony-dev' => [
+                'php-xor' => [
                     'browser-bridge' => 'tests/e2e/browser.mjs',
                 ],
             ],
@@ -152,7 +152,7 @@ final class EnvironmentSetupTest extends TestCase
         self::assertSame('completed', $nested['status']);
         $nestedBridge = (string) file_get_contents($this->root.'/tests/e2e/browser.mjs');
         self::assertStringContainsString(
-            'from "../../vendor/xormania/symfony-dev/resources/browser/diagnostics.mjs"',
+            'from "../../vendor/xormania/php-xor/resources/browser/diagnostics.mjs"',
             $nestedBridge
         );
     }

@@ -1,6 +1,6 @@
 ---
 name: contributing-provider-pins
-description: Use when upgrading pinned Mago, mago-symfony-wiring, Serena, or Playwright provider versions in xormania/symfony-dev.
+description: Use when upgrading pinned Mago, mago-symfony-wiring, Serena, or Playwright provider versions in xormania/php-xor.
 ---
 
 # Upgrade pinned provider versions
@@ -13,7 +13,7 @@ Follow [AGENTS.md](../../../AGENTS.md) and [CONTRIBUTING.md](../../../CONTRIBUTI
    - `composer.json` and `composer.lock` (`carthage-software/mago`, `byte-kitsune/mago-symfony-wiring`)
    - `resources/mago/Dockerfile` and `resources/mago/serena/Dockerfile`
    - `src/Preparation/PreparationSnapshot.php` (`REQUIREMENTS`)
-   - `bin/symfony-dev-mago` and `bin/symfony-dev-browser` (default image tags)
+   - `bin/php-xor-mago` and `bin/php-xor-browser` (default image tags)
    - `dev/app/composer.lock` (if consumer lockfile metadata changes)
 2. Regenerate `OPERATIONS.md` and `docs/CONFIGURATION.md` with `composer run docs:generate`.
 3. Verify `python3 tools/validate-composer.py`, `composer run docs:check`, `composer test`, and

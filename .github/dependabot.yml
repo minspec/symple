@@ -102,7 +102,7 @@ updates:
       commit-message:
           prefix: chore
       ignore:
-          # Keep playwright-core aligned with the Chromium image pinned in bin/symfony-dev-browser.
+          # Keep playwright-core aligned with the Chromium image pinned in bin/php-xor-browser.
           - dependency-name: playwright-core
       groups:
           browser-npm-minor-patch:

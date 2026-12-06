@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev\Preparation;
+namespace Xormania\PhpXor\Preparation;
 
 /** Composer paths used by setup, the application writer and the standalone image reader. */
 final class ProjectPath

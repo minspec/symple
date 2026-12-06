@@ -16,7 +16,7 @@ class LifecycleEventsTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name) / "events.jsonl"
-        environment = patch.dict(os.environ, SYMFONY_DEV_LIFECYCLE_EVENTS=str(self.path))
+        environment = patch.dict(os.environ, PHP_XOR_LIFECYCLE_EVENTS=str(self.path))
         environment.start()
         self.addCleanup(environment.stop)
 

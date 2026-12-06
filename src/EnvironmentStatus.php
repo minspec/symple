@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\SymfonyDev;
+namespace Xormania\PhpXor;
 
 use Symfony\Component\Process\Process;
 
@@ -75,13 +75,13 @@ final class EnvironmentStatus
                     'evidence' => $discovery['evidence'] ?? null, 'count' => $discovery['total'] ?? null];
                 $capabilities[$kind]['observed'] = 'completed' === $discovery['status'] ? 'metadata_available' : 'probe_failed';
             }
-            $launcher = $root.'/'.$project['bin'].'/symfony-dev-mago';
+            $launcher = $root.'/'.$project['bin'].'/php-xor-mago';
             foreach (['cli' => 'mago', 'serena' => 'serena'] as $provider => $capability) {
                 if (!$config->moduleEnabled($capability)) {
                     continue;
                 }
                 $result = is_file($launcher) ? $this->command([$launcher, '--project-root', $root, 'version', $provider], $root)
-                    : ['status' => 'incomplete', 'summary' => 'Installed symfony-dev-mago entry point is missing.'];
+                    : ['status' => 'incomplete', 'summary' => 'Installed php-xor-mago entry point is missing.'];
                 $probes[$capability] = $result;
                 $capabilities[$capability]['installed'] = 'completed' === $result['status'];
                 $capabilities[$capability]['observed'] = 'completed' === $result['status'] ? 'provider_version_available' : 'probe_failed';
@@ -101,16 +101,16 @@ final class EnvironmentStatus
             $next[] = 'Run Composer in the application PHP environment with development dependencies enabled.';
         }
         if (!$capabilities['mate']['configured']) {
-            $next[] = 'Run vendor/bin/mate init and vendor/bin/mate discover --composer (or enable extra.symfony-dev.auto-setup: true) to initialize Symfony AI Mate.';
+            $next[] = 'Run vendor/bin/mate init and vendor/bin/mate discover --composer (or enable extra.php-xor.auto-setup: true) to initialize Symfony AI Mate.';
         }
         if ($config->moduleEnabled('mago') && !$capabilities['mago']['configured']) {
-            $next[] = 'Review the application configuration with symfony-dev setup and apply it with setup --apply.';
+            $next[] = 'Review the application configuration with php-xor setup and apply it with setup --apply.';
         }
         if ($config->moduleEnabled('mago') && !($capabilities['symfony_wiring']['fresh'] ?? false)) {
-            $next[] = 'Run symfony-dev prepare --trust-project-code after source, dependencies, or service changes.';
+            $next[] = 'Run php-xor prepare --trust-project-code after source, dependencies, or service changes.';
         }
         if (!$probe) {
-            $next[] = 'Run symfony-dev environment --probe --trust-project-code to inspect native entry points.';
+            $next[] = 'Run php-xor environment --probe --trust-project-code to inspect native entry points.';
         }
         $failed = array_filter($probes, static fn (array $result): bool => 'completed' !== $result['status']);
 

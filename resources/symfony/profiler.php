@@ -12,7 +12,7 @@ return static function (ContainerBuilder $container): void {
     $container->registerExtension(new class extends Extension implements PrependExtensionInterface {
         public function getAlias(): string
         {
-            return 'symfony_dev_profiler_defaults';
+            return 'php_xor_profiler_defaults';
         }
 
         public function prepend(ContainerBuilder $container): void
