@@ -227,31 +227,33 @@ jobs:
               [ "$(jq -r .version <<<"$release")" = "$VERSION" ] \
                 || { problem="release.json version is $(jq -r .version <<<"$release"), not $VERSION"; return 1; }
             fi
-            for page in '' install/ docs/; do
+            for page in '' install/ docs/ changelog/; do
               html=$(get "$page") || { problem="/$page does not answer"; return 1; }
               grep -qF "<link rel=\"canonical\" href=\"$site/$page\">" <<<"$html" \
                 || { problem="/$page does not name $site/$page as its canonical URL"; return 1; }
             done
             sitemap=$(get sitemap.xml) || { problem='sitemap.xml does not answer'; return 1; }
-            for page in '' install/ docs/; do
+            for page in '' install/ docs/ changelog/; do
               grep -qF "<loc>$site/$page</loc>" <<<"$sitemap" || { problem="sitemap.xml does not list $site/$page"; return 1; }
             done
             get robots.txt | grep -qF "Sitemap: $site/sitemap.xml" || { problem="robots.txt does not link $site/sitemap.xml"; return 1; }
             llms=$(get llms.txt) || { problem='llms.txt does not answer'; return 1; }
             grep -qF "($site/install.md)" <<<"$llms" || { problem="llms.txt does not link $site/install.md"; return 1; }
             grep -qF "($site/docs.md)" <<<"$llms" || { problem="llms.txt does not link $site/docs.md"; return 1; }
+            grep -qF "($site/changelog.md)" <<<"$llms" || { problem="llms.txt does not link $site/changelog.md"; return 1; }
             get llms-full.txt | grep -qF -- "- Website: $site/" || { problem="llms-full.txt does not name $site/"; return 1; }
             catalog=$(get catalog.json) || { problem='catalog.json does not answer'; return 1; }
             jq -e --arg r "$REF" --arg s "$site" \
-              '.ref == $r and .entryPoints.home == ($s + "/") and .entryPoints.install == ($s + "/install/") and .entryPoints.docs == ($s + "/docs/") and .entryPoints.llms == ($s + "/llms.txt")' \
+              '.ref == $r and .entryPoints.home == ($s + "/") and .entryPoints.install == ($s + "/install/") and .entryPoints.docs == ($s + "/docs/") and .entryPoints.changelog == ($s + "/changelog/") and .entryPoints.llms == ($s + "/llms.txt")' \
               <<<"$catalog" >/dev/null \
-              || { problem="catalog.json does not report ref=$REF and all 4 stable entryPoints"; return 1; }
+              || { problem="catalog.json does not report ref=$REF and all stable entryPoints"; return 1; }
             if [ -n "$VERSION" ]; then
               jq -e --arg v "$VERSION" '.version == $v' <<<"$catalog" >/dev/null \
                 || { problem="catalog.json does not report version $VERSION"; return 1; }
             fi
             get install.md | grep -q '^# ' || { problem='install.md does not answer with Markdown'; return 1; }
             get docs.md | grep -q '^# ' || { problem='docs.md does not answer with Markdown'; return 1; }
+            get changelog.md | grep -q '^# ' || { problem='changelog.md does not answer with Markdown'; return 1; }
           }
           for attempt in $(seq "$ATTEMPTS"); do
             if live; then

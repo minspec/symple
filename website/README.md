@@ -27,12 +27,13 @@ Xormania documentation repositories (`xormania/uxor-companion`, `xormania/php-xo
 
 ## Stable entry points (SEO / AEO contract)
 
-Every Xormania documentation site publishes the same four canonical URLs so cross-repository links
+Every Xormania documentation site publishes the same canonical URLs so cross-repository links
 and coding agents never depend on internal guide slugs:
 
 - `/` — Home, overview, install command, and structured JSON-LD metadata
 - `/install/` (and `/install.md`) — Installation and quickstart guide
 - `/docs/` (and `/docs.md`) — Primary CLI and operations reference
+- `/changelog/` (and `/changelog.md`) — Release history and notable changes
 - `/llms.txt` (plus `/llms-full.txt`, `/catalog.json`, `/sitemap.xml`, `/robots.txt`, `/release.json`) — Machine-readable index
 
 Merging any pull request into `main` runs `CI` and then publishes GitHub Pages automatically via

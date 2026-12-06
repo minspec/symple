@@ -100,6 +100,7 @@ final class WebsiteTest extends TestCase
             'home' => $siteUrl.'/',
             'install' => $siteUrl.'/install/',
             'docs' => $siteUrl.'/docs/',
+            'changelog' => $siteUrl.'/changelog/',
             'llms' => $siteUrl.'/llms.txt',
         ], $catalog['entryPoints']);
         self::assertCount(count($config['guides']), $catalog['guides']);
@@ -132,6 +133,7 @@ final class WebsiteTest extends TestCase
 
         self::assertFileExists($this->outputDir.'/install/index.html');
         self::assertFileExists($this->outputDir.'/docs/index.html');
+        self::assertFileExists($this->outputDir.'/changelog/index.html');
         self::assertFileExists($this->outputDir.'/release.json');
 
         $release = json_decode((string) file_get_contents($this->outputDir.'/release.json'), true, flags: \JSON_THROW_ON_ERROR);
@@ -146,6 +148,7 @@ final class WebsiteTest extends TestCase
             'home' => $siteUrl.'/',
             'install' => $siteUrl.'/install/',
             'docs' => $siteUrl.'/docs/',
+            'changelog' => $siteUrl.'/changelog/',
             'llms' => $siteUrl.'/llms.txt',
         ], $catalog['entryPoints']);
     }

@@ -208,6 +208,9 @@ final class Website
         if (isset($allGuides['docs'])) {
             $lines[] = "- [Docs]({$site}/docs/): Primary CLI and operations reference ([Markdown]({$site}/docs.md)).";
         }
+        if (isset($allGuides['changelog'])) {
+            $lines[] = "- [Changelog]({$site}/changelog/): Release history and notable changes ([Markdown]({$site}/changelog.md)).";
+        }
         $lines[] = "- [LLMs index]({$site}/llms.txt): Machine-readable index for coding agents and crawlers.";
         $lines[] = '';
 
@@ -297,6 +300,9 @@ final class Website
         }
         if (isset($allGuides['docs'])) {
             $entryPoints['docs'] = $site.'/docs/';
+        }
+        if (isset($allGuides['changelog'])) {
+            $entryPoints['changelog'] = $site.'/changelog/';
         }
         $entryPoints['llms'] = $site.'/llms.txt';
 

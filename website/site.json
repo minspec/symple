@@ -23,7 +23,8 @@
         { "slug": "install", "label": "Install" },
         { "slug": "onboarding", "label": "Onboarding" },
         { "slug": "docs", "label": "Docs" },
-        { "slug": "configuration", "label": "Configuration" }
+        { "slug": "configuration", "label": "Configuration" },
+        { "slug": "changelog", "label": "Changelog" }
     ],
     "site_nav": [],
     "hero_actions": [
@@ -97,6 +98,12 @@
             "file": "docs/CONFIGURATION.md",
             "title": "Configuration reference",
             "description": "Every extra.php-xor option, default value, managed path, provider image pin, and environment variable."
+        },
+        "changelog": {
+            "section": "Reference",
+            "file": "CHANGELOG.md",
+            "title": "Changelog",
+            "description": "Release history and notable changes for xormania/php-xor."
         },
         "instructions": {
             "section": "Agent skills",
