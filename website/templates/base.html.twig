@@ -39,9 +39,8 @@
     <link rel="alternate" type="application/json" href="{{ base_path }}/catalog.json" title="Machine-readable documentation catalog">
     {% block head_extra %}{% endblock %}
     <link rel="icon" href="{{ asset('logo.jpg') }}" type="image/jpeg">
-    <script>(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
-    <link rel="stylesheet" href="{{ asset('site.css') }}">
-    <script src="{{ asset('site.js') }}" defer></script>
+    <style>{{ inline_css|raw }}</style>
+    <script>{{ inline_js|raw }}</script>
     {% if json_ld %}
         <script type="application/ld+json">{{ json_ld|raw }}</script>
     {% endif %}
@@ -50,7 +49,7 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead">
     <nav class="wrap main-nav" aria-label="Main">
-        <a class="brand" href="{{ page_url('/') }}"><img src="{{ asset('logo.jpg') }}" width="28" height="28" alt="" decoding="async"><span>{{ site.name }}</span></a>
+        <a class="brand" href="{{ page_url('/') }}"><img src="{{ asset('logo.jpg') }}" width="28" height="28" alt="{{ site.name }} logo" decoding="async"><span>{{ site.name }}</span></a>
         <div class="product-nav">
             {% for item in site.product_nav|default([]) %}
                 <a href="{{ page_url('/' ~ item.slug ~ '/') }}"{% if name|default('') == item.slug %} aria-current="page"{% endif %}>{{ item.label }}</a>
