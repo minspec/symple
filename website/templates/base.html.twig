@@ -39,8 +39,9 @@
     <link rel="alternate" type="application/json" href="{{ base_path }}/catalog.json" title="Machine-readable documentation catalog">
     {% block head_extra %}{% endblock %}
     <link rel="icon" href="{{ asset('logo.jpg') }}" type="image/jpeg">
-    <style>{{ inline_css|raw }}</style>
-    <script>{{ inline_js|raw }}</script>
+    <script>(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
+    <link rel="stylesheet" href="{{ asset('site.css') }}">
+    <script type="module" src="{{ asset('site.js') }}"></script>
     {% if json_ld %}
         <script type="application/ld+json">{{ json_ld|raw }}</script>
     {% endif %}

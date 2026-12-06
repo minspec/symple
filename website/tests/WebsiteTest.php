@@ -51,13 +51,13 @@ final class WebsiteTest extends TestCase
         self::assertStringContainsString('<link rel="alternate" type="text/plain" href="'.$basePath.'/llms-full.txt"', $indexHtml);
         self::assertStringContainsString('<link rel="alternate" type="application/json" href="'.$basePath.'/catalog.json"', $indexHtml);
         self::assertStringContainsString('alt="'.$config['name'].' logo"', $indexHtml);
-        self::assertStringNotContainsString('<link rel="stylesheet"', $indexHtml);
-        self::assertStringNotContainsString('<script src=', $indexHtml);
-        self::assertStringContainsString('url("'.$basePath.'/website-assets/hero.', $indexHtml);
-        self::assertStringNotContainsString('data-tabs', $indexHtml);
-        self::assertMatchesRegularExpression('#<script>(?!\s*\n)([^<]+)</script>#', $indexHtml, 'Theme script is minified to a single inline line');
-        preg_match('#<script>([^<]+)</script>#', $indexHtml, $scriptMatch);
-        self::assertLessThan(1100, strlen($scriptMatch[1]), 'Minified theme script stays compact');
+        self::assertMatchesRegularExpression('#<link rel="stylesheet" href="'.preg_quote($basePath, '#').'/website-assets/site\.[0-9a-f]{8}\.css">#', $indexHtml);
+        self::assertMatchesRegularExpression('#<script type="module" src="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.js)"></script>#', $indexHtml, 'Site script loads as a hashed ES module');
+        preg_match('#<script type="module" src="'.preg_quote($basePath, '#').'/website-assets/(site\.[0-9a-f]{8}\.js)"></script>#', $indexHtml, $jsMatch);
+        $emittedJs = (string) file_get_contents($this->outputDir.'/website-assets/'.$jsMatch[1]);
+        self::assertStringNotContainsString('data-tabs', $emittedJs);
+        self::assertSame(1, substr_count($emittedJs, "\n"), 'Emitted ES module JS is minified onto a single line');
+        self::assertLessThan(1100, strlen($emittedJs), 'Minified ES module stays compact');
         self::assertStringContainsString('Documentation for release', $indexHtml);
         self::assertStringContainsString('1.2.3', $indexHtml);
 

@@ -99,13 +99,9 @@ final class Website
         $site = rtrim($this->siteUrl, '/');
         $siteName = (string) $this->config['name'];
 
-        $assetsDir = __DIR__.'/../assets';
-        $this->assetMap = WebsiteAssets::publish($assetsDir, $output.'/website-assets', ['site.css', 'site.js']);
-        $assetPrefix = $this->basePath.'/website-assets/';
+        $this->assetMap = WebsiteAssets::publish(__DIR__.'/../assets', $output.'/website-assets');
         $ogImage = $site.'/website-assets/'.($this->assetMap['og-image.jpg'] ?? 'og-image.jpg');
         $this->twig->addGlobal('og_image', $ogImage);
-        $this->twig->addGlobal('inline_css', WebsiteAssets::inlineCss($assetsDir.'/site.css', $this->assetMap, $assetPrefix));
-        $this->twig->addGlobal('inline_js', WebsiteAssets::inlineJs($assetsDir.'/site.js'));
 
         $pages = [];
         $savePage = function (string $path, string $template, array $data) use ($output, $files, &$pages, $site): void {

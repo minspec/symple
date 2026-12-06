@@ -20,11 +20,9 @@ final class WebsiteAssets
     /**
      * Publishes optimized assets from $sourceDir into $targetDir and returns logical filename -> emitted filename.
      *
-     * @param list<string> $skipFiles Logical filenames inlined directly into HTML instead of emitted separately.
-     *
      * @return array<string, string>
      */
-    public static function publish(string $sourceDir, string $targetDir, array $skipFiles = []): array
+    public static function publish(string $sourceDir, string $targetDir): array
     {
         if (is_link($sourceDir)) {
             throw new \RuntimeException('Refusing symlink website assets directory: '.$sourceDir);
@@ -42,7 +40,7 @@ final class WebsiteAssets
         $regularFiles = [];
         $cssFiles = [];
         foreach ($entries as $name) {
-            if ('.' === $name || '..' === $name || str_starts_with($name, '.') || in_array($name, $skipFiles, true)) {
+            if ('.' === $name || '..' === $name || str_starts_with($name, '.')) {
                 continue;
             }
             $path = $sourceRoot.\DIRECTORY_SEPARATOR.$name;
@@ -90,38 +88,6 @@ final class WebsiteAssets
         }
 
         return $map;
-    }
-
-    /**
-     * Returns minified CSS ready to inline into `<style>`, rewriting relative `./asset` URLs to `$assetUrlPrefix`.
-     *
-     * @param array<string, string> $assetMap
-     */
-    public static function inlineCss(string $cssPath, array $assetMap, string $assetUrlPrefix): string
-    {
-        $content = (new Filesystem())->readFile($cssPath);
-        foreach ($assetMap as $logical => $emitted) {
-            $content = str_replace('url("./'.$logical.'")', 'url("'.$assetUrlPrefix.$emitted.'")', $content);
-        }
-        $minified = trim(self::minifyCss($content));
-        if (false !== stripos($minified, '</style')) {
-            throw new \RuntimeException('Inlined CSS must not contain a closing </style tag.');
-        }
-
-        return $minified;
-    }
-
-    /**
-     * Returns minified JavaScript ready to inline into `<script>`.
-     */
-    public static function inlineJs(string $jsPath): string
-    {
-        $minified = trim(self::minifyJs((new Filesystem())->readFile($jsPath)));
-        if (false !== stripos($minified, '</script')) {
-            throw new \RuntimeException('Inlined JS must not contain a closing </script tag.');
-        }
-
-        return $minified;
     }
 
     public static function minifyCss(string $css): string
