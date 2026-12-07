@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
 ### Added
 
 - Standalone, UXor-independent Composer development package `xormania/php-xor` (`Xormania\PhpXor\`)
@@ -18,7 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pinned Mago (`1.61.0`) and compiled Symfony wiring (`1.3.0`) preparation, container launchers
   (`vendor/bin/php-xor-mago`, `vendor/bin/php-xor-browser`), Serena MCP/LSP provider, headless
   Playwright diagnostics with Symfony profiler correlation, Mate tools, and bundled Mate skills.
+- Static GitHub Pages documentation site (`website/`) with responsive navigation, SEO/AEO exports,
+  and automated release and Pages deployment workflows.
 - Full PHPUnit test suite, standalone consumer harness (`dev/`), exported Composer archive verifier
   (`tools/check-package.py`), and repository quality, security, and attribution gates.
 
-[Unreleased]: https://github.com/xormania/php-xor/commits/main
+### Security
+
+- Pinned Serena `filelock` (`4.3.3`) with `uv.lock` auditing (`tools/audit-uv-lock.py`) and strict
+  execution-trust (`--trust-project-code`) and write (`--write` / `setup --apply`) boundaries.
+
+[Unreleased]: https://github.com/xormania/php-xor/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/xormania/php-xor/releases/tag/0.1.0
