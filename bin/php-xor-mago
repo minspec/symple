@@ -70,7 +70,7 @@ if [ "$write" = true ]; then
 fi
 
 cli_image=${PHP_XOR_MAGO_IMAGE:-php-xor-mago-cli:1.61.0-php8.6.0}
-serena_image=${PHP_XOR_MAGO_IMAGE:-php-xor-mago-serena:1.61.0-46f5dca-7}
+serena_image=${PHP_XOR_MAGO_IMAGE:-php-xor-mago-serena:1.61.0-46f5dca-8}
 
 prepare_provider() {
     if [ -n "${PHP_XOR_MAGO_IMAGE:-}" ]; then

@@ -40,7 +40,7 @@ Keep `xormania/php-xor` completely independent of UXor recipes and demo code.
 
 ## Exact provider pins
 
-`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.0`)
+`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.1`)
 to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
 configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
 `composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,
