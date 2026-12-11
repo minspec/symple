@@ -3,7 +3,7 @@ name: Serena arm64
 on:
     pull_request:
         paths: &provider_paths
-            - bin/php-xor-mago
+            - bin/symple-mago
             - resources/mago/**
             - src/Preparation/**
             - dev/check-mago.py
@@ -76,15 +76,15 @@ jobs:
                   if [ "${CACHE_HIT:-}" = "true" ]; then
                       docker buildx build \
                           --load \
-                          --tag php-xor-ci-prewarm:cli \
+                          --tag symple-ci-prewarm:cli \
                           "${cli_from[@]}" \
                           - < resources/mago/Dockerfile
-                      docker rmi php-xor-ci-prewarm:cli >/dev/null
+                      docker rmi symple-ci-prewarm:cli >/dev/null
                       sh resources/mago/serena/build.sh \
                           --load \
-                          --tag php-xor-ci-prewarm:serena \
+                          --tag symple-ci-prewarm:serena \
                           "${serena_from[@]}"
-                      docker rmi php-xor-ci-prewarm:serena >/dev/null
+                      docker rmi symple-ci-prewarm:serena >/dev/null
                   else
                       rm -rf "$cli_next" "$serena_next"
                       docker buildx build \
@@ -105,7 +105,7 @@ jobs:
 
             - name: Build native providers and query Serena over MCP
               run: |
-                  bin/php-xor-mago pull
-                  image=$(bin/php-xor-mago image serena)
+                  bin/symple-mago pull
+                  image=$(bin/symple-mago image serena)
                   test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
                   uv run --script dev/check-mago.py

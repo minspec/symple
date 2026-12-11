@@ -8,9 +8,9 @@
 /.github/ @xormania
 /AGENTS.md @xormania
 /SECURITY.md @xormania
-/bin/php-xor @xormania
-/bin/php-xor-browser @xormania
-/bin/php-xor-mago @xormania
+/bin/symple @xormania
+/bin/symple-browser @xormania
+/bin/symple-mago @xormania
 /scripts/check_attribution.py @xormania
 /scripts/release-plan.sh @xormania
 /tools/audit-uv-lock.py @xormania

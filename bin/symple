@@ -10,9 +10,9 @@ foreach ([__DIR__.'/../vendor/autoload.php', __DIR__.'/../../../autoload.php'] a
     }
 }
 if (null === $autoload || !is_file($autoload)) {
-    fwrite(STDERR, "Install Composer dependencies before running php-xor.\n");
+    fwrite(STDERR, "Install Composer dependencies before running symple.\n");
     exit(1);
 }
 require $autoload;
 
-exit((new Xormania\PhpXor\Console\Application())->run());
+exit((new Minspec\Symple\Console\Application())->run());

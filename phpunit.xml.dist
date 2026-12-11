@@ -4,7 +4,7 @@
          bootstrap="vendor/autoload.php" colors="true" cacheDirectory=".phpunit.cache"
          failOnWarning="true" failOnRisky="true">
     <testsuites>
-        <testsuite name="php-xor">
+        <testsuite name="symple">
             <directory>tests</directory>
         </testsuite>
     </testsuites>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Develop xormania/php-xor in its own Symfony consumer (native PHP or the checkout's FrankenPHP image)."""
+"""Develop minspec/symple in its own Symfony consumer (native PHP or the checkout's FrankenPHP image)."""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,7 @@ import sys
 import urllib.error
 import urllib.request
 
-# Three roots: the repository (xormania/php-xor, mounted at /workspace in Docker), this
+# Three roots: the repository (minspec/symple, mounted at /workspace in Docker), this
 # development directory (image recipes and local state) and the consumer application installed from the package.
 ROOT = Path(__file__).resolve().parents[1]
 DEV = Path(__file__).resolve().parent
@@ -23,25 +23,25 @@ APP = DEV / "app"
 
 def workspace_identity(root: Path) -> tuple[str, int]:
     identity = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
-    return "php-xor-" + identity[:12], 20000 + int(identity[:8], 16) % 10000
+    return "symple-" + identity[:12], 20000 + int(identity[:8], 16) % 10000
 
 
 def environment(native: bool = False) -> dict[str, str]:
     env = dict(os.environ)
     _, port = workspace_identity(ROOT)
-    selected_port = env.get("PHP_XOR_HTTP_PORT", str(port))
+    selected_port = env.get("SYMPLE_HTTP_PORT", str(port))
     if not selected_port.isdigit() or not 1024 <= int(selected_port) <= 65535:
-        raise ValueError("PHP_XOR_HTTP_PORT must be a port between 1024 and 65535")
+        raise ValueError("SYMPLE_HTTP_PORT must be a port between 1024 and 65535")
     env.update({
-        "PHP_XOR_NATIVE": "1" if native else "0",
-        "PHP_XOR_HTTP_PORT": selected_port,
-        "PHP_XOR_UID": str(os.getuid()),
-        "PHP_XOR_GID": str(os.getgid()),
+        "SYMPLE_NATIVE": "1" if native else "0",
+        "SYMPLE_HTTP_PORT": selected_port,
+        "SYMPLE_UID": str(os.getuid()),
+        "SYMPLE_GID": str(os.getgid()),
     })
     if not native:
         recipe = (DEV / "images/php/Dockerfile").read_bytes()
         image_hash = hashlib.sha256(recipe).hexdigest()[:16]
-        env["PHP_XOR_PHP_IMAGE"] = f"php-xor-php:{image_hash}-{os.getuid()}-{os.getgid()}"
+        env["SYMPLE_PHP_IMAGE"] = f"symple-php:{image_hash}-{os.getuid()}-{os.getgid()}"
     return env
 
 
@@ -75,7 +75,7 @@ def check_running_image(env: dict[str, str]) -> None:
     ids = compose(["ps", "--status", "running", "--quiet", "php"], env, capture=True).stdout.split()
     if not ids:
         raise ValueError("The development application is not running; run dev/run.py up")
-    image = env["PHP_XOR_PHP_IMAGE"]
+    image = env["SYMPLE_PHP_IMAGE"]
     try:
         expected = run(["docker", "image", "inspect", "--format", "{{.Id}}", image], env=env, capture=True).stdout.strip()
     except subprocess.CalledProcessError as error:
@@ -131,11 +131,11 @@ def prepare(env: dict[str, str], native: bool, *, assets: bool = True) -> None:
 
 
 def readiness(env: dict[str, str]) -> None:
-    url = "http://127.0.0.1:" + env["PHP_XOR_HTTP_PORT"] + "/health"
+    url = "http://127.0.0.1:" + env["SYMPLE_HTTP_PORT"] + "/health"
     # A public proxy must not decide whether a loopback application is ready.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(url, timeout=5) as response:
-        if response.status != 200 or response.read(256) != b"php-xor-ready":
+        if response.status != 200 or response.read(256) != b"symple-ready":
             raise ValueError("The development application's health response is not valid")
     print(json.dumps({"status": "ready", "application": str(APP), "url": url.removesuffix("/health")}))
 
@@ -171,7 +171,7 @@ def main(arguments=None) -> int:
     elif args.command == "serve":
         if not args.native:
             raise ValueError("serve is the native foreground command; use up for FrankenPHP")
-        run(native_command(["php", "-S", "127.0.0.1:" + env["PHP_XOR_HTTP_PORT"],
+        run(native_command(["php", "-S", "127.0.0.1:" + env["SYMPLE_HTTP_PORT"],
                             "-t", "public", "public/index.php"]), cwd=APP, env=env)
     elif args.command == "status":
         if not args.native:
@@ -204,5 +204,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (ValueError, OSError, subprocess.CalledProcessError, urllib.error.URLError) as error:
-        print("php-xor development: " + str(error), file=sys.stderr)
+        print("symple development: " + str(error), file=sys.stderr)
         raise SystemExit(error.returncode if isinstance(error, subprocess.CalledProcessError) else 1)

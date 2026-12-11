@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strictly validate php-xor's manifest and lock, allowing its two native provider version pins."""
+"""Strictly validate symple's manifest and lock, allowing its two native provider version pins."""
 
 import json
 from pathlib import Path

@@ -1,16 +1,25 @@
 {
-    "name": "xormania/php-xor",
+    "name": "minspec/symple",
     "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
     "type": "composer-plugin",
+    "keywords": [
+        "symfony",
+        "php",
+        "mago",
+        "serena",
+        "ai-mate",
+        "playwright",
+        "profiler"
+    ],
     "license": "MIT",
-    "homepage": "https://xormania.github.io/php-xor/",
+    "homepage": "https://minspec.github.io/symple/",
     "support": {
-        "issues": "https://github.com/xormania/php-xor/issues",
-        "source": "https://github.com/xormania/php-xor"
+        "issues": "https://github.com/minspec/symple/issues",
+        "source": "https://github.com/minspec/symple"
     },
     "authors": [
         {
-            "name": "xormania"
+            "name": "xor"
         }
     ],
     "require": {
@@ -36,18 +45,18 @@
     },
     "autoload": {
         "psr-4": {
-            "Xormania\\PhpXor\\": "src/"
+            "Minspec\\Symple\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Xormania\\PhpXor\\Tests\\": "tests/"
+            "Minspec\\Symple\\Tests\\": "tests/"
         }
     },
     "bin": [
-        "bin/php-xor",
-        "bin/php-xor-mago",
-        "bin/php-xor-browser"
+        "bin/symple",
+        "bin/symple-mago",
+        "bin/symple-browser"
     ],
     "minimum-stability": "beta",
     "prefer-stable": true,
@@ -59,7 +68,7 @@
         }
     },
     "extra": {
-        "class": "Xormania\\PhpXor\\Composer\\Plugin",
+        "class": "Minspec\\Symple\\Composer\\Plugin",
         "ai-mate": {
             "scan-dirs": [
                 "src/Mate"

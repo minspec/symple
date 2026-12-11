@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Console;
+namespace Minspec\Symple\Console;
 
 use Composer\Autoload\ClassLoader;
 use Composer\InstalledVersions;
@@ -26,7 +26,7 @@ final class MateCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         if (!$input instanceof ArgvInput) {
-            throw new \InvalidArgumentException('Run php-xor mate from the application CLI.');
+            throw new \InvalidArgumentException('Run symple mate from the application CLI.');
         }
         $root = realpath(InstalledVersions::getRootPackage()['install_path']);
         $vendor = false === $root ? false : realpath($root.'/vendor');

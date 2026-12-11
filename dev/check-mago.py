@@ -18,7 +18,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-LAUNCHER = REPOSITORY / "bin/php-xor-mago"
+LAUNCHER = REPOSITORY / "bin/symple-mago"
 
 
 def analyze(launcher: Path, cwd: Path, *sources: str) -> tuple[int, dict[str, set[tuple[str, int]]]]:
@@ -38,7 +38,7 @@ def analyze(launcher: Path, cwd: Path, *sources: str) -> tuple[int, dict[str, se
 async def check_language_server(launcher: Path, cwd: Path, symbols: list[tuple[str, str, str]], source: str,
                                 expected: set[tuple[str, int]]) -> None:
     params = StdioServerParameters(command=str(launcher), args=["--trust-project-code", "serena"], cwd=cwd,
-                                  env={k: os.environ[k] for k in ("PHP_XOR_MAGO_IMAGE", "DOCKER_HOST", "DOCKER_CONTEXT") if k in os.environ})
+                                  env={k: os.environ[k] for k in ("SYMPLE_MAGO_IMAGE", "DOCKER_HOST", "DOCKER_CONTEXT") if k in os.environ})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
 
@@ -118,7 +118,7 @@ async def check_consumer(launcher: Path = LAUNCHER):
 async def provider_session(launcher: Path, root: Path, *, write: bool = False):
     params = StdioServerParameters(command=str(launcher), args=["--trust-project-code", *(["--write"] if write else []), "serena"],
                                   cwd=root, env={name: os.environ[name] for name in
-                                  ("PHP_XOR_MAGO_IMAGE", "DOCKER_HOST", "DOCKER_CONTEXT") if name in os.environ})
+                                  ("SYMPLE_MAGO_IMAGE", "DOCKER_HOST", "DOCKER_CONTEXT") if name in os.environ})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
 
@@ -158,30 +158,30 @@ def references(graph: dict, owner: str, member: str) -> dict[str, set[str]]:
 async def check_installed(launcher: Path, root: Path) -> None:
     """Qualify the installed archive, real Symfony wiring and writable Serena together."""
     php = os.environ.get("PHP_BIN", "php")
-    for arguments in (["analyze", "src/Controller/PhpXorAcceptanceController.php"],
-                      ["--write", "analyze", "src/Controller/PhpXorAcceptanceController.php"],
+    for arguments in (["analyze", "src/Controller/SympleAcceptanceController.php"],
+                      ["--write", "analyze", "src/Controller/SympleAcceptanceController.php"],
                       ["--write", "serena"]):
         refused = subprocess.run([launcher, *arguments], cwd=root, capture_output=True, text=True, timeout=30)
         assert refused.returncode == 2 and "--trust-project-code" in refused.stderr, (refused.returncode, refused.stderr)
-    directory = root / "src/PhpXorProviderAcceptance"
+    directory = root / "src/SympleProviderAcceptance"
     if directory.exists():
         raise RuntimeError("The provider acceptance directory already belongs to the application")
     directory.mkdir()
-    configuration = root / "config/packages/php_xor_provider_acceptance.yaml"
+    configuration = root / "config/packages/symple_provider_acceptance.yaml"
     if configuration.exists():
         raise RuntimeError("The provider acceptance configuration already belongs to the application")
-    owner = r"App\PhpXorProviderAcceptance\Consumer"
-    interface = r"App\PhpXorProviderAcceptance\Contract"
-    concrete = r"App\PhpXorProviderAcceptance\LocalGateway"
-    replacement = r"App\PhpXorProviderAcceptance\AlternateGateway"
-    source = "src/PhpXorProviderAcceptance/RepairProbe.php"
-    graph_path = "src/PhpXorProviderAcceptance/Consumer.php"
+    owner = r"App\SympleProviderAcceptance\Consumer"
+    interface = r"App\SympleProviderAcceptance\Contract"
+    concrete = r"App\SympleProviderAcceptance\LocalGateway"
+    replacement = r"App\SympleProviderAcceptance\AlternateGateway"
+    source = "src/SympleProviderAcceptance/RepairProbe.php"
+    graph_path = "src/SympleProviderAcceptance/Consumer.php"
     files = {
-        "Contract.php": "<?php\nnamespace App\\PhpXorProviderAcceptance;\ninterface Contract { public function fee(): int; }\n",
-        "LocalGateway.php": "<?php\nnamespace App\\PhpXorProviderAcceptance;\nfinal class LocalGateway implements Contract { public function fee(): int { return 3; } }\n",
-        "AlternateGateway.php": "<?php\nnamespace App\\PhpXorProviderAcceptance;\nfinal class AlternateGateway implements Contract { public function fee(): int { return 5; } }\n",
-        "Consumer.php": "<?php\nnamespace App\\PhpXorProviderAcceptance;\nfinal class Consumer { public function __construct(private Contract $gateway) {} public function total(): int { return $this->gateway->fee(); } }\n",
-        "RepairProbe.php": "<?php\nnamespace App\\PhpXorProviderAcceptance;\nfinal class RepairProbe { public const CUSTOMIZATION = 'keep-project-value'; public function total(): int { return 'wrong'; } }\n",
+        "Contract.php": "<?php\nnamespace App\\SympleProviderAcceptance;\ninterface Contract { public function fee(): int; }\n",
+        "LocalGateway.php": "<?php\nnamespace App\\SympleProviderAcceptance;\nfinal class LocalGateway implements Contract { public function fee(): int { return 3; } }\n",
+        "AlternateGateway.php": "<?php\nnamespace App\\SympleProviderAcceptance;\nfinal class AlternateGateway implements Contract { public function fee(): int { return 5; } }\n",
+        "Consumer.php": "<?php\nnamespace App\\SympleProviderAcceptance;\nfinal class Consumer { public function __construct(private Contract $gateway) {} public function total(): int { return $this->gateway->fee(); } }\n",
+        "RepairProbe.php": "<?php\nnamespace App\\SympleProviderAcceptance;\nfinal class RepairProbe { public const CUSTOMIZATION = 'keep-project-value'; public function total(): int { return 'wrong'; } }\n",
     }
     for name, content in files.items():
         (directory / name).write_text(content)
@@ -190,10 +190,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
     settings.parent.mkdir(exist_ok=True)
     previous_settings = settings.read_bytes() if settings.exists() else None
     settings.write_text("project_name: application-owned\nlanguage_servers: [php]\n")
-    saved_config = (root / ".php-xor/mago/config.toml").read_bytes()
+    saved_config = (root / ".symple/mago/config.toml").read_bytes()
 
     def prepare():
-        result = subprocess.run([php, "vendor/bin/php-xor", "prepare", "--trust-project-code", "--format=json"],
+        result = subprocess.run([php, "vendor/bin/symple", "prepare", "--trust-project-code", "--format=json"],
                                 cwd=root, text=True, capture_output=True, timeout=120)
         payload = json.loads(result.stdout)
         if result.returncode != 0 or payload.get("data", {}).get("state") != "ready":
@@ -206,9 +206,9 @@ async def check_installed(launcher: Path, root: Path) -> None:
     try:
         # Native control uses the public, inert configuration supplied by setup.
         native = subprocess.check_output([php, "-r",
-            r"require 'vendor/autoload.php'; echo \Xormania\PhpXor\SymfonyPreparation::configurationFiles()['.php-xor/mago/config.toml'];"],
+            r"require 'vendor/autoload.php'; echo \Minspec\Symple\SymfonyPreparation::configurationFiles()['.symple/mago/config.toml'];"],
             cwd=root, timeout=30)
-        (root / ".php-xor/mago/config.toml").write_bytes(native)
+        (root / ".symple/mago/config.toml").write_bytes(native)
         async with asyncio.timeout(240), provider_session(launcher, root) as repl:
             native_graph = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert interface.lower() in native_graph.get("signature", set()), native_graph
@@ -235,7 +235,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
                             for groups in diagnostic_result.get(source, {}).values() for group in groups.values()
                             for issue in group if issue["source"] == "mago"}
             assert expected <= before_codes, (expected, before_codes)
-            await repl("php_xor_acceptance_state = 41")
+            await repl("symple_acceptance_state = 41")
             await repl(f"s.edit.replace_content({source!r}, \"return 'wrong';\", 'return 4;', 'literal')")
             assert "return 4;" in (root / source).read_text(), "Writable Serena did not perform the requested repair"
             assert "keep-project-value" in (root / source).read_text(), "The repair replaced unrelated customization"
@@ -253,11 +253,11 @@ async def check_installed(launcher: Path, root: Path) -> None:
         status, fixed = analyze(launcher, root, source)
         assert status == 0 and not fixed.get(source), (status, fixed)
         runtime = subprocess.check_output([php, "-r",
-            r"require 'vendor/autoload.php'; echo json_encode([(new \App\PhpXorProviderAcceptance\RepairProbe())->total(), \App\PhpXorProviderAcceptance\RepairProbe::CUSTOMIZATION]);"],
+            r"require 'vendor/autoload.php'; echo json_encode([(new \App\SympleProviderAcceptance\RepairProbe())->total(), \App\SympleProviderAcceptance\RepairProbe::CUSTOMIZATION]);"],
             cwd=root, text=True, timeout=30)
         assert json.loads(runtime) == [4, "keep-project-value"], runtime
         async with asyncio.timeout(240), provider_session(launcher, root) as repl:
-            assert (await repl("'php_xor_acceptance_state' in globals()")).strip() == "False"
+            assert (await repl("'symple_acceptance_state' in globals()")).strip() == "False"
             result = json.loads(await repl(f"s.lsp.find_symbol('total', relative_path={source!r}, include_body=True)"))
             assert any("return 4;" in symbol.get("body", "") for symbol in result), result
         assert settings.read_text() == "project_name: application-owned\nlanguage_servers: [php]\n"
@@ -265,7 +265,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
     finally:
         shutil.rmtree(directory)
         configuration.unlink(missing_ok=True)
-        (root / ".php-xor/mago/config.toml").write_bytes(saved_config)
+        (root / ".symple/mago/config.toml").write_bytes(saved_config)
         if previous_settings is None:
             settings.unlink(missing_ok=True)
         else:
@@ -286,7 +286,7 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     if arguments.launcher and not arguments.application:
         parser.error("--launcher requires --application")
-    launcher = (arguments.launcher or arguments.application / "vendor/bin/php-xor-mago") if arguments.application else LAUNCHER
+    launcher = (arguments.launcher or arguments.application / "vendor/bin/symple-mago") if arguments.application else LAUNCHER
     launcher = launcher.resolve()
     for provider in ("cli", "serena"):
         version = subprocess.check_output([launcher, "version", provider], text=True, timeout=30).strip()

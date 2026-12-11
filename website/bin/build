@@ -3,8 +3,8 @@
 
 declare(strict_types=1);
 
+use Minspec\Website\Website;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\Website\Website;
 
 $autoload = __DIR__.'/../vendor/autoload.php';
 if (!is_file($autoload)) {

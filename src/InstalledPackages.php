@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 use Composer\Package\AliasPackage;
 use Composer\Package\CompleteAliasPackage;

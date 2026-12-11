@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
+use Minspec\Symple\Console\Application;
+use Minspec\Symple\Tools\ConfigurationGuide;
 use Symfony\Component\Console\Application as SymfonyApplication;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\PhpXor\Console\Application;
-use Xormania\PhpXor\Tools\ConfigurationGuide;
 
 $arguments = array_slice($argv, 1);
 $usage = <<<'HELP'
@@ -32,8 +32,8 @@ require __DIR__.'/ConfigurationGuide.php';
 $file = $root.'/OPERATIONS.md';
 $filesystem = new Filesystem();
 $guide = $filesystem->readFile($file);
-$begin = '<!-- BEGIN PHP-XOR COMMAND REFERENCE -->';
-$end = '<!-- END PHP-XOR COMMAND REFERENCE -->';
+$begin = '<!-- BEGIN SYMPLE COMMAND REFERENCE -->';
+$end = '<!-- END SYMPLE COMMAND REFERENCE -->';
 $start = strpos($guide, $begin);
 $stop = strpos($guide, $end);
 if (1 !== substr_count($guide, $begin) || 1 !== substr_count($guide, $end) || $start >= $stop) {
@@ -66,7 +66,7 @@ $updated = substr_replace($guide, "\n\n".implode("\n", $lines)."\n", $offset, $s
 $configurationFile = $root.'/docs/CONFIGURATION.md';
 $configuration = ConfigurationGuide::render(
     $application->find('setup')->getNativeDefinition(),
-    $root.'/bin/php-xor-mago',
+    $root.'/bin/symple-mago',
     json_decode($filesystem->readFile($root.'/composer.json'), true, flags: JSON_THROW_ON_ERROR),
 );
 $targets = [

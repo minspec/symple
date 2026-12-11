@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 /** Locate a member in validated JSON so an edit preserves sibling entries and formatting. */
 final class JsonObjectMembers

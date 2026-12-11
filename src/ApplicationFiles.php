@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
-use Xormania\PhpXor\Preparation\ProjectPath;
+use Minspec\Symple\Preparation\ProjectPath;
 
 /** Project-local metadata and writes. It never loads application PHP. */
 final class ApplicationFiles
@@ -152,7 +152,7 @@ final class ApplicationFiles
                         }
                     }
                 } else {
-                    $temporary = tempnam($parent, '.php-xor-');
+                    $temporary = tempnam($parent, '.symple-');
                     if (false === $temporary) {
                         throw new \RuntimeException('Cannot prepare setup file: '.$file['path']);
                     }

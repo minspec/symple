@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Xormania\Website\Tests;
+namespace Minspec\Website\Tests;
 
+use Minspec\Website\DocMarkup;
+use Minspec\Website\Website;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\Website\DocMarkup;
-use Xormania\Website\Website;
 
 final class WebsiteTest extends TestCase
 {
@@ -15,7 +15,7 @@ final class WebsiteTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->outputDir = sys_get_temp_dir().'/xormania-website-test-'.bin2hex(random_bytes(6));
+        $this->outputDir = sys_get_temp_dir().'/minspec-website-test-'.bin2hex(random_bytes(6));
     }
 
     protected function tearDown(): void

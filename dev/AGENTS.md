@@ -1,6 +1,6 @@
 # Consumer development fixture (`dev/`)
 
-`dev/app/` is an independent Symfony application that consumes `xormania/php-xor` from the repository root
+`dev/app/` is an independent Symfony application that consumes `minspec/symple` from the repository root
 (and is exported clean by `tools/check-package.py --consumer` to verify archive install, setup, prepare, Mate,
 browser diagnostics, production `--no-dev`, detach, and removal).
 

@@ -35,9 +35,9 @@ def preparation_generation(project=PROJECT, *, trust_project_code=False):
             capture_output=True, text=True, timeout=60,
         )
     except (OSError, subprocess.TimeoutExpired):
-        raise RuntimeError("Cannot verify Symfony graph preparation. Run vendor/bin/php-xor environment in the application's PHP runtime.") from None
+        raise RuntimeError("Cannot verify Symfony graph preparation. Run vendor/bin/symple environment in the application's PHP runtime.") from None
     if result.returncode != 0:
-        raise RuntimeError("Symfony graph preparation is stale or unavailable. Run vendor/bin/php-xor prepare --trust-project-code in the application's PHP runtime.")
+        raise RuntimeError("Symfony graph preparation is stale or unavailable. Run vendor/bin/symple prepare --trust-project-code in the application's PHP runtime.")
     try:
         if len(result.stdout) > 4096:
             raise ValueError("Oversized preparation response")
@@ -53,7 +53,7 @@ def preparation_generation(project=PROJECT, *, trust_project_code=False):
             raise ValueError("Missing verified preparation identity")
         return generation
     except (ValueError, TypeError):
-        raise RuntimeError("The provider preparation verifier returned an invalid state. Run vendor/bin/php-xor environment in the application's PHP runtime.") from None
+        raise RuntimeError("The provider preparation verifier returned an invalid state. Run vendor/bin/symple environment in the application's PHP runtime.") from None
 
 
 def install_graph_guard(*, trust_project_code=False):
@@ -68,18 +68,18 @@ def install_graph_guard(*, trust_project_code=False):
     def restart_language_server(self, *args, **kwargs):
         # Verification belongs to the language-server lifetime that served the query.
         # Explicit restarts, including failed ones, must invalidate that association.
-        if hasattr(self, "_php_xor_preparation_generation"):
-            del self._php_xor_preparation_generation
+        if hasattr(self, "_symple_preparation_generation"):
+            del self._symple_preparation_generation
         return original_restart(self, *args, **kwargs)
 
     @wraps(original)
     def get_symbol_references(self, relative_path: str, symbol: str, member: str = "") -> dict[str, Any]:
         generation = preparation_generation(trust_project_code=trust_project_code)
-        if not hasattr(self, "_php_xor_preparation_generation") or self._php_xor_preparation_generation != generation:
+        if not hasattr(self, "_symple_preparation_generation") or self._symple_preparation_generation != generation:
             # Establish a verified generation on the first query, including native mode.
             # Workers may have loaded compiled state before that first inspection.
             self.restart_language_server()
-            self._php_xor_preparation_generation = generation
+            self._symple_preparation_generation = generation
         result = original(self, relative_path, symbol, member)
         if preparation_generation(trust_project_code=trust_project_code) != generation:
             raise RuntimeError("Symfony preparation changed during graph inspection. Repeat the query after preparation completes.")
@@ -99,15 +99,15 @@ def configured_state_dir(project=PROJECT):
     composer = project / "composer.json"
     try:
         if composer.is_symlink() or not composer.is_file() or composer.stat().st_size > 1_048_576:
-            return ".php-xor"
-        raw = json.loads(composer.read_text(encoding="utf-8"))["extra"]["php-xor"]["state-dir"]
+            return ".symple"
+        raw = json.loads(composer.read_text(encoding="utf-8"))["extra"]["symple"]["state-dir"]
     except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
-        return ".php-xor"
+        return ".symple"
     if not isinstance(raw, str):
-        return ".php-xor"
+        return ".symple"
     normalized = re.sub(r"^(?:\./)+", "", raw.replace("\\", "/")).rstrip("/")
     if not normalized or normalized.startswith("/") or re.search(r"[\x00-\x1f\x7f:]", normalized) or {"", ".", ".."} & set(normalized.split("/")):
-        return ".php-xor"
+        return ".symple"
     return normalized
 
 

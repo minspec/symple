@@ -99,8 +99,8 @@ class ObserverContractTest(unittest.TestCase):
             verify(receipt | {"telemetry_error": "damaged"}, observed)
 
 
-@unittest.skipUnless(os.environ.get("PHP_XOR_TEST_LIVE_CONSUMER") == "1",
-                     "Set PHP_XOR_TEST_LIVE_CONSUMER=1 to observe a real Composer lifecycle through tmux")
+@unittest.skipUnless(os.environ.get("SYMPLE_TEST_LIVE_CONSUMER") == "1",
+                     "Set SYMPLE_TEST_LIVE_CONSUMER=1 to observe a real Composer lifecycle through tmux")
 class LiveConsumerTest(unittest.TestCase):
     def test_observe_real_consumer_lifecycle(self):
         run_timeout = 600

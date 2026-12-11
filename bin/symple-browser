@@ -3,12 +3,12 @@ set -eu
 
 usage() {
     cat <<'HELP'
-Usage: php-xor-browser [--docker] [--output PATH] [--wait-for SELECTOR] [--timeout-ms N] URL
+Usage: symple-browser [--docker] [--output PATH] [--wait-for SELECTOR] [--timeout-ms N] URL
 
 Visit a running HTTP(S) app with headless Chromium. Wait for page load and optionally
 a visible selector. Each wait defaults to 10000 ms. PATH defaults to
-PHP_XOR_BROWSER_OUTPUT, then extra.php-xor.browser-output in composer.json,
-then var/php-xor/browser-diagnostics.json in the current project.
+SYMPLE_BROWSER_OUTPUT, then extra.symple.browser-output in composer.json,
+then var/symple/browser-diagnostics.json in the current project.
 
 Print the artifact path on stdout. Exit 0 for a clean visit, 1 for a recorded
 failure and 2 for a command or runtime error. The native runtime uses Node.js
@@ -17,12 +17,12 @@ HELP
 }
 
 fail() {
-    echo "php-xor-browser: $*" >&2
+    echo "symple-browser: $*" >&2
     exit 2
 }
 
 docker=false
-output=${PHP_XOR_BROWSER_OUTPUT:-}
+output=${SYMPLE_BROWSER_OUTPUT:-}
 output_override=false
 if [ -n "$output" ]; then output_override=true; fi
 selector=''
@@ -54,9 +54,9 @@ while [ -L "$script_path" ]; do
         *) script_path=$(dirname "$script_path")/$link_target ;;
     esac
 done
-package_root=$(CDPATH='' cd -P "$(dirname "$script_path")/.." && pwd) || fail 'Could not locate xormania/php-xor.'
+package_root=$(CDPATH='' cd -P "$(dirname "$script_path")/.." && pwd) || fail 'Could not locate minspec/symple.'
 
-default_output='var/php-xor/browser-diagnostics.json'
+default_output='var/symple/browser-diagnostics.json'
 if ! "$output_override"; then
     if [ -L ./composer.json ] || { [ -e ./composer.json ] && [ ! -f ./composer.json ]; }; then
         fail 'composer.json must be a regular file.'
@@ -77,12 +77,12 @@ if ! "$output_override"; then
                     if (!is_array($decoded)) {
                         throw new InvalidArgumentException("composer.json must decode to an object.");
                     }
-                    echo Xormania\PhpXor\Config::fromComposer($decoded)->browserOutput;
+                    echo Minspec\Symple\Config::fromComposer($decoded)->browserOutput;
                 } catch (Throwable $e) {
                     fwrite(STDERR, $e->getMessage()."\n");
                     exit(1);
                 }
-            ' "$package_root" ./composer.json) || fail 'Could not read extra.php-xor.browser-output from composer.json.'
+            ' "$package_root" ./composer.json) || fail 'Could not read extra.symple.browser-output from composer.json.'
         elif command -v node >/dev/null 2>&1; then
             output=$(node -e '
                 const fs = require("node:fs");
@@ -90,19 +90,19 @@ if ! "$output_override"; then
                 if (!data || typeof data !== "object" || Array.isArray(data)) {
                     throw new Error("composer.json must decode to an object.");
                 }
-                const extra = data.extra && typeof data.extra === "object" ? data.extra["php-xor"] : undefined;
+                const extra = data.extra && typeof data.extra === "object" ? data.extra["symple"] : undefined;
                 if (extra !== undefined && (!extra || typeof extra !== "object" || Array.isArray(extra))) {
-                    throw new Error("composer.json extra.php-xor must be an object.");
+                    throw new Error("composer.json extra.symple must be an object.");
                 }
                 const configured = extra ? extra["browser-output"] : undefined;
                 if (configured === undefined) {
                     process.stdout.write(process.argv[2]);
                 } else if (typeof configured !== "string" || configured.trim() === "") {
-                    throw new Error("extra.php-xor.browser-output must be a non-empty relative path string.");
+                    throw new Error("extra.symple.browser-output must be a non-empty relative path string.");
                 } else {
                     process.stdout.write(configured.replace(/^\.\//, ""));
                 }
-            ' ./composer.json "$default_output") || fail 'Could not read extra.php-xor.browser-output from composer.json.'
+            ' ./composer.json "$default_output") || fail 'Could not read extra.symple.browser-output from composer.json.'
         else
             output=$default_output
         fi
@@ -128,7 +128,7 @@ while [ ! -d "$ancestor" ]; do ancestor=$(dirname "$ancestor"); done
 case "$(CDPATH='' cd -P "$ancestor" && pwd)/" in "$project/"*) ;; *) fail 'The artifact must be inside the project.' ;; esac
 mkdir -p "$directory" || fail 'Could not create the artifact directory.'
 if [ -L "./$output" ] || { [ -e "./$output" ] && [ ! -f "./$output" ]; }; then fail 'Select a regular artifact path.'; fi
-artifact=$(mktemp "$directory/.php-xor-browser.XXXXXXXX") || fail 'Could not create a temporary artifact.'
+artifact=$(mktemp "$directory/.symple-browser.XXXXXXXX") || fail 'Could not create a temporary artifact.'
 trap 'rm -f "$artifact"' EXIT
 trap 'exit 2' HUP INT TERM
 
@@ -144,7 +144,7 @@ if "$docker"; then
         if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi
     }
     digest=$(cd "$assets" && cat Dockerfile package.json package-lock.json run.mjs capture.mjs | hash_input) || fail 'Could not identify the packaged browser.'
-    image="php-xor-browser:${digest%% *}"
+    image="symple-browser:${digest%% *}"
     if ! docker image inspect "$image" >/dev/null 2>&1; then
         docker build --tag "$image" "$assets" >&2 || fail 'Could not prepare the packaged browser.'
     fi

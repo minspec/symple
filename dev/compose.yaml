@@ -1,13 +1,13 @@
 services:
   php:
-    image: ${PHP_XOR_PHP_IMAGE:?use dev/run.py to select the local image}
+    image: ${SYMPLE_PHP_IMAGE:?use dev/run.py to select the local image}
     build:
       context: ./images/php
       args:
-        PHP_XOR_UID: ${PHP_XOR_UID:-1000}
-        PHP_XOR_GID: ${PHP_XOR_GID:-1000}
+        SYMPLE_UID: ${SYMPLE_UID:-1000}
+        SYMPLE_GID: ${SYMPLE_GID:-1000}
     pull_policy: never
-    user: "${PHP_XOR_UID:-1000}:${PHP_XOR_GID:-1000}"
+    user: "${SYMPLE_UID:-1000}:${SYMPLE_GID:-1000}"
     working_dir: /workspace/dev/app
     environment:
       HOME: /home/dev
@@ -24,10 +24,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     ports:
-      - "127.0.0.1:${PHP_XOR_HTTP_PORT:-21080}:8080"
+      - "127.0.0.1:${SYMPLE_HTTP_PORT:-21080}:8080"
     command: ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/health') === 'php-xor-ready' ? 0 : 1);"]
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/health') === 'symple-ready' ? 0 : 1);"]
       interval: 5s
       timeout: 5s
       retries: 12

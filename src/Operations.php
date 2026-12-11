@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 /** Shared operation/result contract consumed unchanged by the CLI and Mate adapters. */
 final class Operations
@@ -44,9 +44,9 @@ final class Operations
             'data' => null,
         ];
         try {
-            $version = class_exists(\Composer\InstalledVersions::class) && \Composer\InstalledVersions::isInstalled('xormania/php-xor')
-                ? \Composer\InstalledVersions::getPrettyVersion('xormania/php-xor') : null;
-            $result['reference'] = ['package' => 'xormania/php-xor', 'version' => $version];
+            $version = class_exists(\Composer\InstalledVersions::class) && \Composer\InstalledVersions::isInstalled('minspec/symple')
+                ? \Composer\InstalledVersions::getPrettyVersion('minspec/symple') : null;
+            $result['reference'] = ['package' => 'minspec/symple', 'version' => $version];
             $root = (string) ($arguments['project_root'] ?? '');
             $result['data'] = match ($operation) {
                 'inspect' => $this->inspector->inspect($root),

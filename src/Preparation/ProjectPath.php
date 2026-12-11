@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Preparation;
+namespace Minspec\Symple\Preparation;
 
 /** Composer paths used by setup, the application writer and the standalone image reader. */
 final class ProjectPath

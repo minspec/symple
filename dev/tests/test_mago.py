@@ -11,8 +11,8 @@ import sys
 import tempfile
 import unittest
 
-WRAPPER = Path(__file__).resolve().parents[2] / "bin" / "php-xor-mago"
-IMAGE = "local/php-xor-mago:trial"
+WRAPPER = Path(__file__).resolve().parents[2] / "bin" / "symple-mago"
+IMAGE = "local/symple-mago:trial"
 DIGEST = "sha256:" + "a" * 64
 SCOPES = ["formatter", "linter", "analyzer"]
 CHECKS = [["format", "--check"], ["lint"], ["analyze"]]
@@ -57,7 +57,7 @@ if inspect:
     print(os.environ.get("DOCKER_IMAGE_ID", "sha256:" + "a" * 64))
     sys.exit(int(os.environ.get("DOCKER_INSPECT_STATUS", "0")))
 if "NATIVE_CALLS" in os.environ:
-    command = sys.argv[sys.argv.index(os.environ["PHP_XOR_MAGO_IMAGE"]) + 1:]
+    command = sys.argv[sys.argv.index(os.environ["SYMPLE_MAGO_IMAGE"]) + 1:]
     os.execvp(command[0], command)
 sys.exit(int(os.environ.get("DOCKER_STATUS", "0")))
 """)
@@ -153,7 +153,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
     def test_explicit_trust_does_not_grant_source_write_access(self):
         for arguments in (("analyze", "src/Example.php"), ("serena",)):
             with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", *arguments, PHP_XOR_MAGO_IMAGE=IMAGE)
+                result = self.invoke("--trust-project-code", *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
                 call = self.docker_call()["args"]
                 selected = DIGEST if arguments[0] == "serena" else IMAGE
@@ -230,7 +230,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
 
     def test_failed_custom_provider_pull_stops_before_project_execution_and_retries(self):
         cache = self.directory / "custom-images"
-        env = {"DOCKER_IMAGE_STATE": str(cache), "DOCKER_IMAGE_ID": DIGEST, "PHP_XOR_MAGO_IMAGE": IMAGE}
+        env = {"DOCKER_IMAGE_STATE": str(cache), "DOCKER_IMAGE_ID": DIGEST, "SYMPLE_MAGO_IMAGE": IMAGE}
         result = self.invoke("--trust-project-code", "analyze", FAIL_PREPARATION="yes", **env)
         self.assertNotEqual(0, result.returncode)
         calls = [json.loads(line)["args"] for line in self.log.read_text().splitlines()]
@@ -250,7 +250,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
                 if command in ("lint", "analyze"):
                     native = ["--reporting-format", "json", *native]
                 result = self.invoke("--trust-project-code", "--project-root", self.project.name, command, *native,
-                                     cwd=self.directory, PHP_XOR_MAGO_IMAGE=IMAGE)
+                                     cwd=self.directory, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
                 args = self.docker_call()["args"]
                 self.assert_container(args[:args.index(IMAGE)])
@@ -267,25 +267,25 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
 
         for bad in ("../escape.toml", "/etc/mago.toml", "a\\b.toml", "./mago.toml"):
             with self.subTest(bad=bad):
-                result = self.invoke("--config", bad, "--trust-project-code", "analyze", PHP_XOR_MAGO_IMAGE=IMAGE)
+                result = self.invoke("--config", bad, "--trust-project-code", "analyze", SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(2, result.returncode, result.stderr)
                 self.assertFalse(self.log.exists())
 
         result = self.invoke("--config", "tools/mago.toml", "--trust-project-code", "analyze", "src/Example.php",
-                             PHP_XOR_MAGO_IMAGE=IMAGE)
+                             SYMPLE_MAGO_IMAGE=IMAGE)
         self.assertEqual(0, result.returncode, result.stderr)
         call = self.docker_call()["args"]
         self.assertEqual(["mago", "--config", "tools/mago.toml", "analyze", "src/Example.php"], call[call.index(IMAGE) + 1:])
 
         result = self.invoke("--trust-project-code", "lint", "src/Example.php",
-                             PHP_XOR_MAGO_IMAGE=IMAGE, PHP_XOR_MAGO_CONFIG="tools/mago.toml")
+                             SYMPLE_MAGO_IMAGE=IMAGE, SYMPLE_MAGO_CONFIG="tools/mago.toml")
         self.assertEqual(0, result.returncode, result.stderr)
         call = self.docker_call()["args"]
         self.assertEqual(["mago", "--config", "tools/mago.toml", "lint", "src/Example.php"], call[call.index(IMAGE) + 1:])
 
     def aggregate(self, **env):
         self.native_calls.unlink(missing_ok=True)
-        result = self.invoke("--trust-project-code", "check", PHP_XOR_MAGO_IMAGE=IMAGE, NATIVE_CALLS=str(self.native_calls), **env)
+        result = self.invoke("--trust-project-code", "check", SYMPLE_MAGO_IMAGE=IMAGE, NATIVE_CALLS=str(self.native_calls), **env)
         calls = [json.loads(line) for line in self.native_calls.read_text().splitlines()]
         scopes = [args[2] for args in calls if args[0] == "list-files"]
         checks = [args for args in calls if args[0] != "list-files"]
@@ -379,7 +379,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
             ("twig:lint", "--fix", "templates/example.html.twig"),
         ]:
             with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", "--write", "--project-root", str(self.project), *arguments, PHP_XOR_MAGO_IMAGE=IMAGE)
+                result = self.invoke("--trust-project-code", "--write", "--project-root", str(self.project), *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
                 call = self.docker_call()["args"]
                 self.assert_container(call[:call.index(IMAGE)], writable=True)
@@ -392,7 +392,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
             ("lint", "--fix", "--dry-run", "src/Example.php"),
         ]:
             with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", *arguments, PHP_XOR_MAGO_IMAGE=IMAGE)
+                result = self.invoke("--trust-project-code", *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
                 call = self.docker_call()["args"]
                 self.assert_container(call[:call.index(IMAGE)])
@@ -410,7 +410,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         state = [fields for fields in mounts if "type=volume" in fields and "target=/state" in fields]
         self.assertEqual(1, len(state), mounts)
         name = next(field.split("=", 1)[1] for field in state[0] if field.startswith("source="))
-        self.assertRegex(name, r"^php-xor-mago-serena-[0-9a-f]{64}$")
+        self.assertRegex(name, r"^symple-mago-serena-[0-9a-f]{64}$")
         return name
 
     @unittest.skipUnless(shutil.which("shasum"), "Requires the host shasum utility")
@@ -422,26 +422,26 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertEqual(0, result.returncode, result.stderr)
         identity = b"\0".join((os.fsencode(self.project), f"{os.getuid()}:{os.getgid()}".encode(),
                                DIGEST.encode(), b""))
-        expected = "php-xor-mago-serena-" + hashlib.sha256(identity).hexdigest()
+        expected = "symple-mago-serena-" + hashlib.sha256(identity).hexdigest()
         self.assertEqual(expected, self.state_volume(self.docker_call()["args"]))
 
     def test_serena_reuses_state_for_canonical_root_and_separates_images_and_projects(self):
-        self.invoke("--trust-project-code", "serena", PHP_XOR_MAGO_IMAGE=IMAGE)
+        self.invoke("--trust-project-code", "serena", SYMPLE_MAGO_IMAGE=IMAGE)
         first = self.docker_call()["args"]
         self.assertIn(DIGEST, first)
         original = self.state_volume(first)
         alias = self.directory / "same-project"
         alias.symlink_to(self.project, target_is_directory=True)
-        self.invoke("--trust-project-code", "--project-root", str(alias), "serena", PHP_XOR_MAGO_IMAGE=IMAGE)
+        self.invoke("--trust-project-code", "--project-root", str(alias), "serena", SYMPLE_MAGO_IMAGE=IMAGE)
         self.assertEqual(original, self.state_volume(self.docker_call()["args"]))
-        self.invoke("--trust-project-code", "--project-root", str(self.project), "--write", "serena", PHP_XOR_MAGO_IMAGE=IMAGE)
+        self.invoke("--trust-project-code", "--project-root", str(self.project), "--write", "serena", SYMPLE_MAGO_IMAGE=IMAGE)
         writable = self.docker_call()["args"]
         self.assertEqual(original, self.state_volume(writable))
         self.assert_container(writable[:writable.index(DIGEST)], writable=True)
         self.assertEqual(["python", "/opt/provider/start.py", "--trust-project-code", "--write"], writable[writable.index(DIGEST) + 1:])
 
         changed_image = "sha256:" + "b" * 64
-        self.invoke("--trust-project-code", "serena", PHP_XOR_MAGO_IMAGE=IMAGE, DOCKER_IMAGE_ID=changed_image)
+        self.invoke("--trust-project-code", "serena", SYMPLE_MAGO_IMAGE=IMAGE, DOCKER_IMAGE_ID=changed_image)
         changed = self.docker_call()["args"]
         self.assertIn(changed_image, changed)
         self.assertNotEqual(original, self.state_volume(changed))
@@ -449,7 +449,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         other.mkdir()
         (other / "composer.json").write_text("{}\n")
         (other / "mago.toml").write_text((self.project / "mago.toml").read_text())
-        self.invoke("--trust-project-code", "--project-root", str(other), "serena", PHP_XOR_MAGO_IMAGE=IMAGE)
+        self.invoke("--trust-project-code", "--project-root", str(other), "serena", SYMPLE_MAGO_IMAGE=IMAGE)
         self.assertNotEqual(original, self.state_volume(self.docker_call()["args"]))
 
     def test_serena_requires_a_real_prepared_image_identity_before_mounting_the_project(self):

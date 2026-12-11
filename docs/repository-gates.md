@@ -1,7 +1,7 @@
 # Repository release gates
 
 The active `main` ruleset
-[28813323](https://github.com/xormania/php-xor/rules/28813323) protects the default branch.
+[28813323](https://github.com/minspec/symple/rules/28813323) protects the default branch.
 
 The stable status contexts required on `main` are:
 
@@ -23,7 +23,7 @@ An administrator can configure ruleset `28813323` in the GitHub UI or inspect it
 REST API:
 
 ```sh
-gh api repos/xormania/php-xor/rulesets/28813323
+gh api repos/minspec/symple/rulesets/28813323
 ```
 
 Official references:

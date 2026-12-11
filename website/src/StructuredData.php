@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\Website;
+namespace Minspec\Website;
 
 /**
  * Generates Schema.org JSON-LD graphs for SEO and Answer Engine Optimization (AEO).

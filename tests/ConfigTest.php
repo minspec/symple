@@ -2,39 +2,39 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Tests;
+namespace Minspec\Symple\Tests;
 
+use Minspec\Symple\Config;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Xormania\PhpXor\Config;
 
 final class ConfigTest extends TestCase
 {
     public function testDefaultsAreCollisionFreeAndAutoSetupIsOff(): void
     {
         $config = Config::fromComposer([]);
-        self::assertSame('.php-xor', $config->stateDir);
-        self::assertSame('php-xor-mago', $config->serverName);
+        self::assertSame('.symple', $config->stateDir);
+        self::assertSame('symple-mago', $config->serverName);
         self::assertSame('mago.toml', $config->magoConfig);
-        self::assertSame('packages/dev/php_xor', $config->profilerStem);
-        self::assertSame('.php-xor/browser.mjs', $config->browserBridge);
-        self::assertSame('var/php-xor/browser-diagnostics.json', $config->browserOutput);
+        self::assertSame('packages/dev/symple', $config->profilerStem);
+        self::assertSame('.symple/browser.mjs', $config->browserBridge);
+        self::assertSame('var/symple/browser-diagnostics.json', $config->browserOutput);
         self::assertFalse($config->autoSetup);
         foreach (Config::ALL_MODULES as $module) {
             self::assertTrue($config->moduleEnabled($module), $module);
         }
         self::assertFalse($config->moduleEnabled('nonexistent'));
-        self::assertSame('.php-xor/mcp.json', $config->localMcpPath());
-        self::assertSame('.php-xor/README.md', $config->guidePath());
-        self::assertSame('.php-xor/setup-ownership.json', $config->receiptPath());
-        self::assertSame('.php-xor/.gitignore', $config->gitignorePath());
+        self::assertSame('.symple/mcp.json', $config->localMcpPath());
+        self::assertSame('.symple/README.md', $config->guidePath());
+        self::assertSame('.symple/setup-ownership.json', $config->receiptPath());
+        self::assertSame('.symple/.gitignore', $config->gitignorePath());
     }
 
     public function testEveryPathServerNameAndModuleIsConfigurable(): void
     {
         $config = Config::fromComposer([
             'extra' => [
-                'php-xor' => [
+                'symple' => [
                     'state-dir' => '.tooling/sf',
                     'server-name' => 'app-php-lsp',
                     'mago-config' => 'config/mago.toml',
@@ -84,7 +84,7 @@ final class ConfigTest extends TestCase
     public function testCustomStateDirDerivesDefaultBrowserBridgePath(): void
     {
         $config = Config::fromComposer([
-            'extra' => ['php-xor' => ['state-dir' => '.custom/state']],
+            'extra' => ['symple' => ['state-dir' => '.custom/state']],
         ]);
         self::assertSame('.custom/state/browser.mjs', $config->browserBridge);
         self::assertSame('.custom/state/mcp.json', $config->localMcpPath());
@@ -93,20 +93,20 @@ final class ConfigTest extends TestCase
 
     public static function invalidExtraConfigurations(): iterable
     {
-        yield 'non-object extra.php-xor' => [['extra' => ['php-xor' => 'invalid']]];
-        yield 'escaping state-dir' => [['extra' => ['php-xor' => ['state-dir' => '../escape']]]];
-        yield 'absolute state-dir' => [['extra' => ['php-xor' => ['state-dir' => '/etc/sf']]]];
-        yield 'empty mago-config' => [['extra' => ['php-xor' => ['mago-config' => '   ']]]];
-        yield 'escaping browser-bridge' => [['extra' => ['php-xor' => ['browser-bridge' => '../bridge.mjs']]]];
-        yield 'escaping browser-output' => [['extra' => ['php-xor' => ['browser-output' => '../browser-diagnostics.json']]]];
-        yield 'escaping profiler-config' => [['extra' => ['php-xor' => ['profiler-config' => '../profiler']]]];
-        yield 'invalid server-name characters' => [['extra' => ['php-xor' => ['server-name' => 'bad server!']]]];
-        yield 'non-string server-name' => [['extra' => ['php-xor' => ['server-name' => 42]]]];
-        yield 'non-boolean auto-setup string' => [['extra' => ['php-xor' => ['auto-setup' => 'true']]]];
-        yield 'non-boolean auto-setup int' => [['extra' => ['php-xor' => ['auto-setup' => 1]]]];
-        yield 'non-object modules' => [['extra' => ['php-xor' => ['modules' => 'mago']]]];
-        yield 'unknown module name' => [['extra' => ['php-xor' => ['modules' => ['unknown' => true]]]]];
-        yield 'non-boolean module value' => [['extra' => ['php-xor' => ['modules' => ['mago' => 'yes']]]]];
+        yield 'non-object extra.symple' => [['extra' => ['symple' => 'invalid']]];
+        yield 'escaping state-dir' => [['extra' => ['symple' => ['state-dir' => '../escape']]]];
+        yield 'absolute state-dir' => [['extra' => ['symple' => ['state-dir' => '/etc/sf']]]];
+        yield 'empty mago-config' => [['extra' => ['symple' => ['mago-config' => '   ']]]];
+        yield 'escaping browser-bridge' => [['extra' => ['symple' => ['browser-bridge' => '../bridge.mjs']]]];
+        yield 'escaping browser-output' => [['extra' => ['symple' => ['browser-output' => '../browser-diagnostics.json']]]];
+        yield 'escaping profiler-config' => [['extra' => ['symple' => ['profiler-config' => '../profiler']]]];
+        yield 'invalid server-name characters' => [['extra' => ['symple' => ['server-name' => 'bad server!']]]];
+        yield 'non-string server-name' => [['extra' => ['symple' => ['server-name' => 42]]]];
+        yield 'non-boolean auto-setup string' => [['extra' => ['symple' => ['auto-setup' => 'true']]]];
+        yield 'non-boolean auto-setup int' => [['extra' => ['symple' => ['auto-setup' => 1]]]];
+        yield 'non-object modules' => [['extra' => ['symple' => ['modules' => 'mago']]]];
+        yield 'unknown module name' => [['extra' => ['symple' => ['modules' => ['unknown' => true]]]]];
+        yield 'non-boolean module value' => [['extra' => ['symple' => ['modules' => ['mago' => 'yes']]]]];
     }
 
     #[DataProvider('invalidExtraConfigurations')]

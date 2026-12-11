@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\Website;
+namespace Minspec\Website;
 
 use Symfony\Component\Filesystem\Filesystem;
 

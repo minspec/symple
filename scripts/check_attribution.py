@@ -246,7 +246,7 @@ def _fetch_github_commit(repository, sha, api_url, token):
         headers={
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "php-xor-attribution-policy",
+            "User-Agent": "symple-attribution-policy",
         },
     )
     request.add_unredirected_header("Authorization", f"Bearer {token}")

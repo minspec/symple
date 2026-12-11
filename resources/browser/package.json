@@ -1,5 +1,5 @@
 {
-  "name": "php-xor-headless-browser",
+  "name": "symple-headless-browser",
   "private": true,
   "dependencies": {
     "playwright-core": "1.66.0"

@@ -1,6 +1,6 @@
 ---
 name: contributing-release-pr
-description: Use when drafting, updating, or finalizing a release/X.Y.Z pull request into main for xormania/php-xor.
+description: Use when drafting, updating, or finalizing a release/X.Y.Z pull request into main for minspec/symple.
 ---
 
 # Draft a release pull request
@@ -30,7 +30,7 @@ untouched; the release PR writes the `## [X.Y.Z]` section once right before merg
    - `python3 tools/validate-composer.py`
    - `composer test`
    - `website/vendor/bin/phpunit -c website/phpunit.xml.dist` and
-     `php website/bin/build --output=/tmp/site --base-path=/php-xor --release=X.Y.Z --commit="$(git rev-parse HEAD)" --check-links`
+     `php website/bin/build --output=/tmp/site --base-path=/symple --release=X.Y.Z --commit="$(git rev-parse HEAD)" --check-links`
    - `python3 -m unittest discover -s tests`
    - `python3 tools/audit-uv-lock.py resources/mago/serena/uv.lock`
    - `python3 tools/check-package.py --consumer --target-version X.Y.Z`
@@ -41,5 +41,5 @@ untouched; the release PR writes the `## [X.Y.Z]` section once right before merg
    - Exact output of `scripts/release-plan.sh --dry-run --ref HEAD --expect X.Y.Z`,
    - Verification results (noting any checks delegated to CI),
    - Post-merge reminder: merging to `main` runs `CI` -> `Release` (archive check, tag `X.Y.Z`, GitHub Release,
-     Packagist auto-sync) -> `Pages` (`https://xormania.github.io/php-xor/`).
+     Packagist auto-sync) -> `Pages` (`https://minspec.github.io/symple/`).
 6. **Keep the PR in Draft** until the maintainer asks to mark it ready. Never approve or merge your own PR.

@@ -3,7 +3,7 @@ set -eu
 
 usage() {
     cat <<'HELP'
-Usage: php-xor-mago [--project-root DIR] [--config FILE] [--trust-project-code] [--write] <command> [arguments]
+Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] [--write] <command> [arguments]
 
   pull [cli|serena]     Prewarm both providers, or just the selected one
   image [cli|serena]    Print the selected image reference (defaults to cli)
@@ -20,11 +20,11 @@ Usage: php-xor-mago [--project-root DIR] [--config FILE] [--trust-project-code] 
   serena               Start Serena over MCP stdio with the Mago language server
 
 Run from the Composer application root or select it with --project-root.
-Options for php-xor-mago go before the command; native Mago arguments go after it.
---config (or PHP_XOR_MAGO_CONFIG) selects a non-default Mago config filename (default: mago.toml).
+Options for symple-mago go before the command; native Mago arguments go after it.
+--config (or SYMPLE_MAGO_CONFIG) selects a non-default Mago config filename (default: mago.toml).
 Application commands require --trust-project-code because configured Mago extensions can execute
 application PHP and its Composer autoloader. --write separately grants write access.
-PHP_XOR_MAGO_IMAGE selects a compatible custom image for both CLI and Serena.
+SYMPLE_MAGO_IMAGE selects a compatible custom image for both CLI and Serena.
 HELP
 }
 
@@ -40,7 +40,7 @@ sha256_stdin() {
 }
 
 root=.
-mago_config=${PHP_XOR_MAGO_CONFIG:-mago.toml}
+mago_config=${SYMPLE_MAGO_CONFIG:-mago.toml}
 write=false
 trust_project_code=false
 while [ "$#" -gt 0 ]; do
@@ -69,12 +69,12 @@ if [ "$write" = true ]; then
     esac
 fi
 
-cli_image=${PHP_XOR_MAGO_IMAGE:-php-xor-mago-cli:1.61.0-php8.6.0}
-serena_image=${PHP_XOR_MAGO_IMAGE:-php-xor-mago-serena:1.61.0-46f5dca-8}
+cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.61.0-php8.6.0}
+serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-8}
 
 prepare_provider() {
-    if [ -n "${PHP_XOR_MAGO_IMAGE:-}" ]; then
-        docker pull "$PHP_XOR_MAGO_IMAGE"
+    if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then
+        docker pull "$SYMPLE_MAGO_IMAGE"
         return
     fi
     bin=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
@@ -97,7 +97,7 @@ provider_id() {
 case "$command" in
     pull)
         case "$#:${2-}" in 1:|2:cli|2:serena) ;; *) usage >&2; exit 2 ;; esac
-        if [ -n "${PHP_XOR_MAGO_IMAGE:-}" ]; then exec docker pull "$PHP_XOR_MAGO_IMAGE"; fi
+        if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then exec docker pull "$SYMPLE_MAGO_IMAGE"; fi
         if [ "${2-all}" != serena ]; then prepare_provider cli; fi
         if [ "${2-all}" != cli ]; then prepare_provider serena; fi
         exit 0
@@ -137,7 +137,7 @@ case "/$mago_config/" in *'/../'*|*'/./'*|*'//'*|*\\*|*:*)
 esac
 
 if [ ! -f "$root/$mago_config" ]; then
-    echo "Configure source paths in $mago_config at the application root. Run vendor/bin/php-xor setup or see the package README." >&2
+    echo "Configure source paths in $mago_config at the application root. Run vendor/bin/symple setup or see the package README." >&2
     exit 2
 fi
 
@@ -242,7 +242,7 @@ primary_group=$(id -g)
 set -- -- "$image" "$@"
 if [ "$command" = serena ]; then
     state=$(printf '%s\0' "$root" "$(id -u):$primary_group" "$image" | sha256_stdin)
-    state="php-xor-mago-serena-${state%% *}"
+    state="symple-mago-serena-${state%% *}"
     set -- --mount "type=volume,source=$state,target=/state" "$@"
 else
     set -- --tmpfs /state:mode=1777 "$@"

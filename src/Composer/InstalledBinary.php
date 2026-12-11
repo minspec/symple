@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Composer;
+namespace Minspec\Symple\Composer;
 
 use Composer\Installer\BinaryInstaller;
 

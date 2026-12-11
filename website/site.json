@@ -1,18 +1,18 @@
 {
-    "name": "php-xor",
-    "package": "xormania/php-xor",
-    "kicker": "Xormania PHP Tooling",
-    "hero_title": "xormania/php-xor",
+    "name": "symple",
+    "package": "minspec/symple",
+    "kicker": "Minspec PHP Tooling",
+    "hero_title": "minspec/symple",
     "title": "Mago, Serena, Headless Browser & Mate Tooling for Symfony",
     "description": "Configurable Symfony Composer dev plugin providing Mago static analysis, Serena PHP navigation, headless browser diagnostics, and Symfony AI Mate tooling.",
-    "hero_lead": "Equip any Symfony 7.4+ or 8.x application with Mago static analysis, Serena PHP code intelligence, headless Chromium request diagnostics, and Symfony AI Mate workflows — with explicit opt-in setup and zero production footprint.",
-    "og_image_alt": "xormania/php-xor — Mago, Serena, and Browser Diagnostics for Symfony",
-    "repository": "https://github.com/xormania/php-xor",
-    "packagist": "https://packagist.org/packages/xormania/php-xor",
+    "hero_lead": "Equip any Symfony 7.4+ or 8.x application with Mago static analysis, Serena PHP code intelligence, headless Chromium request diagnostics, and Symfony AI Mate workflows — with explicit opt-in setup and dev-only package installation.",
+    "og_image_alt": "minspec/symple — Mago, Serena, and Browser Diagnostics for Symfony",
+    "repository": "https://github.com/minspec/symple",
+    "packagist": "https://packagist.org/packages/minspec/symple",
     "license_url": "https://opensource.org/licenses/MIT",
     "runtime_platform": "Symfony / Composer",
     "programming_languages": ["PHP", "Shell", "Python", "JavaScript"],
-    "keywords": "xormania/php-xor, Symfony, Mago static analysis, Serena MCP, Symfony AI Mate, headless browser diagnostics, Playwright, Composer plugin",
+    "keywords": "minspec/symple, Symfony, Mago static analysis, Serena MCP, Symfony AI Mate, headless browser diagnostics, Playwright, Composer plugin",
     "badges": [
         "PHP 8.4+",
         "Symfony 7.4 / 8.x",
@@ -34,28 +34,28 @@
     ],
     "install": {
         "heading": "Install in any Symfony app",
-        "intro": "Add `xormania/php-xor` as a development dependency. By default (`extra.php-xor.auto-setup: false`), installation modifies no project files until you inspect and apply a setup plan.",
-        "command": "composer require --dev xormania/php-xor",
-        "followup": "Preview changes with `vendor/bin/php-xor setup --format=json`, apply with `vendor/bin/php-xor setup --apply`, or initialize Mate via `vendor/bin/mate init && vendor/bin/mate discover --composer`."
+        "intro": "Add `minspec/symple` as a development dependency. By default (`extra.symple.auto-setup: false`), installation modifies no project files until you inspect and apply a setup plan.",
+        "command": "composer require --dev minspec/symple",
+        "followup": "Preview changes with `vendor/bin/symple setup --format=json`, apply with `vendor/bin/symple setup --apply`, or initialize Mate via `vendor/bin/mate init && vendor/bin/mate discover --composer`."
     },
     "at_a_glance": {
         "heading": "At a glance",
-        "intro": "Every managed path, provider, MCP binding, and module toggle is configurable through `extra.php-xor` in your application's `composer.json`.",
+        "intro": "Every managed path, provider, MCP binding, and module toggle is configurable through `extra.symple` in your application's `composer.json`.",
         "items": [
-            { "term": "Package", "value": "`xormania/php-xor` (`type: composer-plugin`)" },
+            { "term": "Package", "value": "`minspec/symple` (`type: composer-plugin`)" },
             { "term": "PHP & Symfony", "value": "PHP 8.4+, Symfony 7.4 LTS or 8.x" },
-            { "term": "Executables", "value": "`vendor/bin/php-xor`, `vendor/bin/php-xor-mago`, `vendor/bin/php-xor-browser`" },
-            { "term": "Mate tools", "value": "`php_xor_project`, `php_xor_environment`, `php_xor_browser_diagnostics`" },
-            { "term": "Mate skills", "value": "`mate-php-xor-setup`, `mate-php-xor-build`, `mate-php-xor-verify`" }
+            { "term": "Executables", "value": "`vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`" },
+            { "term": "Mate tools", "value": "`symple_project`, `symple_environment`, `symple_browser_diagnostics`" },
+            { "term": "Mate skills", "value": "`mate-symple-setup`, `mate-symple-build`, `mate-symple-verify`" }
         ]
     },
     "highlights_heading": "What it provides",
-    "highlights_intro": "Everything lives under `require-dev`, separates read-only inspection from trusted execution (`--trust-project-code`) and file writes (`--write`), and disappears cleanly with `--no-dev`.",
+    "highlights_intro": "Everything lives under `require-dev`, separates read-only inspection from trusted execution (`--trust-project-code`) and file writes (`--write`), and omits dev packages and binaries under `--no-dev` (while `config.allow-plugins` and stability settings remain in `composer.json`).",
     "highlights": [
         {
             "title": "Mago static analysis & Symfony wiring",
             "slug": "docs",
-            "description": "Run Mago formatting, linting, and static analysis with compiled Symfony container wiring via `vendor/bin/php-xor-mago` natively or in Docker."
+            "description": "Run Mago formatting, linting, and static analysis with compiled Symfony container wiring via `vendor/bin/symple-mago` natively or in Docker."
         },
         {
             "title": "Serena PHP MCP / LSP navigation",
@@ -65,12 +65,12 @@
         {
             "title": "Headless browser diagnostics",
             "slug": "docs",
-            "description": "Capture console errors, failed network requests, HTTP status codes, and Symfony profiler tokens with `vendor/bin/php-xor-browser` and inspect bounded JSON reports."
+            "description": "Capture console errors, failed network requests, HTTP status codes, and Symfony profiler tokens with `vendor/bin/symple-browser` and inspect bounded JSON reports."
         },
         {
             "title": "Symfony AI Mate tools & skills",
             "slug": "instructions",
-            "description": "Ships focused `mate-php-xor-setup`, `mate-php-xor-build`, and `mate-php-xor-verify` skills alongside Monolog, Symfony, and Maker Mate integration."
+            "description": "Ships focused `mate-symple-setup`, `mate-symple-build`, and `mate-symple-verify` skills alongside Monolog, Symfony, and Maker Mate integration."
         }
     ],
     "ecosystem": [],
@@ -79,7 +79,7 @@
             "section": "Getting started",
             "file": "README.md",
             "title": "Install & overview",
-            "description": "Install xormania/php-xor, understand opt-in auto-setup, and explore the bundled binaries, Mate tools, and skills."
+            "description": "Install minspec/symple, understand opt-in auto-setup, and explore the bundled binaries, Mate tools, and skills."
         },
         "onboarding": {
             "section": "Getting started",
@@ -97,13 +97,13 @@
             "section": "Reference",
             "file": "docs/CONFIGURATION.md",
             "title": "Configuration reference",
-            "description": "Every extra.php-xor option, default value, managed path, provider image pin, and environment variable."
+            "description": "Every extra.symple option, default value, managed path, provider image pin, and environment variable."
         },
         "changelog": {
             "section": "Reference",
             "file": "CHANGELOG.md",
             "title": "Changelog",
-            "description": "Release history and notable changes for xormania/php-xor."
+            "description": "Release history and notable changes for minspec/symple."
         },
         "instructions": {
             "section": "Agent skills",
@@ -113,20 +113,20 @@
         },
         "skill-setup": {
             "section": "Agent skills",
-            "file": "skills/php-xor-setup/SKILL.md",
-            "title": "Setup skill (mate-php-xor-setup)",
+            "file": "skills/symple-setup/SKILL.md",
+            "title": "Setup skill (mate-symple-setup)",
             "description": "Configure Mago, Serena MCP bindings, browser diagnostics, and Symfony profiler defaults safely."
         },
         "skill-build": {
             "section": "Agent skills",
-            "file": "skills/php-xor-build/SKILL.md",
-            "title": "Build skill (mate-php-xor-build)",
+            "file": "skills/symple-build/SKILL.md",
+            "title": "Build skill (mate-symple-build)",
             "description": "Navigate PHP code with Serena, check compiled Symfony container wiring, and run Mago checks during development."
         },
         "skill-verify": {
             "section": "Agent skills",
-            "file": "skills/php-xor-verify/SKILL.md",
-            "title": "Verify skill (mate-php-xor-verify)",
+            "file": "skills/symple-verify/SKILL.md",
+            "title": "Verify skill (mate-symple-verify)",
             "description": "Diagnose failed requests using headless Chromium captures, Symfony Web Profiler tokens, and Monolog logs."
         }
     }

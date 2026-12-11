@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 final class ProjectInspector
 {
@@ -16,7 +16,7 @@ final class ProjectInspector
         'symfony/ai-monolog-mate-extension',
         'carthage-software/mago',
         'byte-kitsune/mago-symfony-wiring',
-        'xormania/php-xor',
+        'minspec/symple',
     ];
 
     public function inspect(string $directory): array
