@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
 ### Security
 
 - Raised the `composer/composer` requirement to `^2.11.4` (and updated locked manifests) to resolve
@@ -17,8 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated pinned `byte-kitsune/mago-symfony-wiring` from `1.3.0` to `1.3.1` and bumped the default
   Serena image tag to `php-xor-mago-serena:1.61.0-46f5dca-8`.
 - Updated the packaged headless browser runtime (`resources/browser/`) and consumer harness (`dev/`)
-  to Playwright `1.66.0` (digest-pinned `mcr.microsoft.com/playwright:v1.66.0-noble`), plus locked
-  Symfony (`8.2.1`), PHPUnit (`13.5.2`), and website dependencies.
+  to Playwright `1.66.0` (digest-pinned `mcr.microsoft.com/playwright:v1.66.0-noble`), FrankenPHP dev
+  image (`dev/images/php/Dockerfile`) to `1.14.1-php8.5.13-trixie`, plus locked Symfony (`8.2.1`),
+  PHPUnit (`13.5.2`), and website dependencies.
+
+### Fixed
+
+- Removed hover translation movement on buttons, cards, and links in the static documentation site
+  (`website/`).
 
 ## [0.1.0] - 2026-12-07
 
@@ -43,5 +51,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pinned Serena `filelock` (`4.3.3`) with `uv.lock` auditing (`tools/audit-uv-lock.py`) and strict
   execution-trust (`--trust-project-code`) and write (`--write` / `setup --apply`) boundaries.
 
-[Unreleased]: https://github.com/xormania/php-xor/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/xormania/php-xor/compare/0.1.1...HEAD
+[0.1.1]: https://github.com/xormania/php-xor/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/xormania/php-xor/releases/tag/0.1.0
