@@ -189,4 +189,32 @@ final class WebsiteTest extends TestCase
         $raw = "---\nname: sample-skill\ndescription: Demo\n---\n\n# Sample Skill\n\nBody text.\n";
         self::assertSame("# Sample Skill\n\nBody text.\n", DocMarkup::stripFrontMatter($raw));
     }
+
+    public function testHoverRulesDoNotShiftBoxesOrText(): void
+    {
+        $css = (string) file_get_contents(dirname(__DIR__).'/assets/site.css');
+        preg_match_all('/([^{}@]+)\{([^{}]*)\}/', $css, $matches, \PREG_SET_ORDER);
+
+        $offending = [];
+        foreach ($matches as $rule) {
+            $selector = trim(preg_replace('/\s+/', ' ', $rule[1]) ?? $rule[1]);
+            $declarations = $rule[2];
+            if (!str_contains($selector, ':hover')) {
+                continue;
+            }
+            // Underline pseudo-elements grow in place without moving boxes or text.
+            $nonUnderlineHover = array_filter(
+                array_map('trim', explode(',', $selector)),
+                static fn (string $part): bool => str_contains($part, ':hover') && !str_ends_with($part, '::after'),
+            );
+            if ([] === $nonUnderlineHover) {
+                continue;
+            }
+            if (1 === preg_match('/\b(?:transform|translate|scale)\s*:/i', $declarations)) {
+                $offending[] = $selector;
+            }
+        }
+
+        self::assertSame([], $offending, 'Hover rules must not move boxes, logos, or text via transform/translate/scale.');
+    }
 }
