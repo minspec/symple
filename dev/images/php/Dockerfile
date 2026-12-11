@@ -1,5 +1,5 @@
 FROM composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS composer
-FROM dunglas/frankenphp:1.14.0-php8.5.13-trixie@sha256:b8e0919047838ea32771ef573d74df9a9128de1e908a999366e26c11bc6e7ba4
+FROM dunglas/frankenphp:1.14.1-php8.5.13-trixie@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 RUN apt-get update \
