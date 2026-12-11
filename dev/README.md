@@ -2,7 +2,7 @@
 
 This directory contains the independent Symfony consumer (`dev/app/`), its pinned FrankenPHP Docker recipe
 (`dev/images/php/Dockerfile`, `dev/compose.yaml`, `dev/Caddyfile`), acceptance helpers, and Python test suites
-for verifying `xormania/php-xor`.
+for verifying `minspec/symple`.
 
 ```sh
 python3 dev/run.py up

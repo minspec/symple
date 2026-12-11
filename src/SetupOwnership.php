@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
-use Xormania\PhpXor\Composer\MateVendorLink;
-use Xormania\PhpXor\Preparation\PreparationSnapshot;
+use Minspec\Symple\Composer\MateVendorLink;
+use Minspec\Symple\Preparation\PreparationSnapshot;
 
 /**
  * Records setup-owned writes so detachment cleanly removes managed integrations
@@ -131,27 +131,27 @@ final class SetupOwnership
                 if ($digest === $recorded && str_contains($content, $inherit."\n")) {
                     $next = str_replace($inherit."\n", '', $content);
                 } else {
-                    $review[$path] = 'Remove php-xor from Mago’s extends chain while keeping application configuration.';
+                    $review[$path] = 'Remove symple from Mago’s extends chain while keeping application configuration.';
                 }
-            } elseif ('browser' === $kind && str_contains($content, 'xormania/php-xor')) {
+            } elseif ('browser' === $kind && str_contains($content, 'minspec/symple')) {
                 if ($digest === $recorded) {
                     $next = self::NATIVE_BROWSER;
                 } else {
-                    $review[$path] = 'Replace the php-xor recorder import with the application’s Playwright fixtures.';
+                    $review[$path] = 'Replace the symple recorder import with the application’s Playwright fixtures.';
                 }
             } elseif ('mago_config' === $kind) {
                 $native = PreparationSnapshot::NATIVE_CONFIG;
                 if (null !== $recorded && ($digest === $recorded || $native === $content)) {
                     $next = $native;
                     $detached[$path] = hash('sha256', $next);
-                } elseif (str_contains($content, 'php-xor-wiring') || str_contains($content, 'worker.php')) {
-                    $review[$path] = 'Remove the php-xor extension-host table and references to its worker.';
+                } elseif (str_contains($content, 'symple-wiring') || str_contains($content, 'worker.php')) {
+                    $review[$path] = 'Remove the symple extension-host table and references to its worker.';
                 }
             } elseif ('worker' === $kind) {
                 if ($digest === $recorded) {
                     $next = null;
-                } elseif (str_contains($content, 'Xormania\\PhpXor') || str_contains($content, 'xormania/php-xor')) {
-                    $review[$path] = 'Retire this php-xor worker after disconnecting its Mago extension host.';
+                } elseif (str_contains($content, 'Minspec\\Symple') || str_contains($content, 'minspec/symple')) {
+                    $review[$path] = 'Retire this symple worker after disconnecting its Mago extension host.';
                 }
             } elseif ('guide' === $kind && $digest === $recorded) {
                 $next = null;
@@ -184,7 +184,7 @@ final class SetupOwnership
             ];
         }
 
-        $steps = ['Stop running php-xor providers. Replace direct package imports or custom MCP bindings with native equivalents.'];
+        $steps = ['Stop running symple providers. Replace direct package imports or custom MCP bindings with native equivalents.'];
         foreach ($review as $path => $message) {
             $steps[] = $path.': '.$message;
         }
@@ -212,8 +212,8 @@ final class SetupOwnership
             $summary = $result['error'] ?? 'Managed integrations detached.';
         }
         $steps[] = 'completed' === $status && $apply
-            ? 'Run composer remove --dev xormania/php-xor and verify the application’s development tools.'
-            : 'Review the plan, reconcile any listed application-owned integration, then run php-xor detach --apply before Composer removal.';
+            ? 'Run composer remove --dev minspec/symple and verify the application’s development tools.'
+            : 'Review the plan, reconcile any listed application-owned integration, then run symple detach --apply before Composer removal.';
 
         return [
             'status' => $status,
@@ -345,7 +345,7 @@ final class SetupOwnership
                 }
             }
             if ($server instanceof \stdClass && $this->usesLauncher($server)) {
-                $review[$path] = 'Server '.$name.' still launches php-xor-mago. Replace or remove that server before removing the package.';
+                $review[$path] = 'Server '.$name.' still launches symple-mago. Replace or remove that server before removing the package.';
             }
         }
 
@@ -355,11 +355,11 @@ final class SetupOwnership
     private function usesLauncher(\stdClass $server): bool
     {
         $command = $server->command ?? '';
-        if (is_string($command) && 'php-xor-mago' === basename(str_replace('\\', '/', $command))) {
+        if (is_string($command) && 'symple-mago' === basename(str_replace('\\', '/', $command))) {
             return true;
         }
         foreach ((array) ($server->args ?? []) as $argument) {
-            if (is_string($argument) && preg_match('~(?:^|[/\\\\\s])php-xor-mago(?:$|\s)~', $argument)) {
+            if (is_string($argument) && preg_match('~(?:^|[/\\\\\s])symple-mago(?:$|\s)~', $argument)) {
                 return true;
             }
         }

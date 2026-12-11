@@ -19,7 +19,7 @@ async function nativeRuntime() {
     const lock = await readFile(join(source, 'package-lock.json'));
     const key = createHash('sha256').update(lock).digest('hex');
     const cache = process.env.XDG_CACHE_HOME;
-    const parent = join(cache && isAbsolute(cache) ? cache : join(homedir(), '.cache'), 'php-xor', 'browser');
+    const parent = join(cache && isAbsolute(cache) ? cache : join(homedir(), '.cache'), 'symple', 'browser');
     const destination = join(parent, key);
     if (await stat(destination).catch(error => {
         if (error.code === 'ENOENT') return false;
@@ -30,7 +30,7 @@ async function nativeRuntime() {
     const staging = await mkdtemp(join(parent, '.install-'));
     try {
         for (const name of ['package.json', 'package-lock.json']) await copyFile(join(source, name), join(staging, name));
-        console.error('Installing the php-xor browser runtime in the user cache.');
+        console.error('Installing the symple browser runtime in the user cache.');
         run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], staging, 120_000);
         try {
             await rename(staging, destination);
@@ -55,7 +55,7 @@ async function launchBrowser(bundled) {
         return await launch();
     } catch (error) {
         if (bundled || executablePath || !error.message.includes("Executable doesn't exist")) throw error;
-        console.error('Installing the Chromium headless shell for php-xor.');
+        console.error('Installing the Chromium headless shell for symple.');
         run(process.execPath, [join(module, 'cli.js'), 'install', '--only-shell', 'chromium'], pkg, 300_000);
         return await launch();
     }
@@ -107,6 +107,6 @@ async function main() {
 }
 
 main().catch(error => {
-    console.error(`php-xor-browser: ${error.message}`);
+    console.error(`symple-browser: ${error.message}`);
     process.exitCode = 2;
 });

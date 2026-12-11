@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0bd04196d08a0ba018e33bc2ed2d0902",
+    "content-hash": "cba0f4b42027d31dd022f4c0802b9649",
     "packages": [
         {
             "name": "psr/cache",
@@ -3983,6 +3983,104 @@
             "time": "2025-09-14T11:18:39+00:00"
         },
         {
+            "name": "minspec/symple",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../.."
+            },
+            "require": {
+                "byte-kitsune/mago-symfony-wiring": "1.3.1",
+                "carthage-software/mago": "1.61.0",
+                "composer": "^2.8.2",
+                "composer-plugin-api": "^2.1",
+                "composer/composer": "^2.11.4",
+                "php": ">=8.4",
+                "symfony/ai-mate": "^1.0.0-BETA1",
+                "symfony/ai-mate-composer-plugin": "^1.0.0-BETA1",
+                "symfony/ai-monolog-mate-extension": "^1.0.0-BETA1",
+                "symfony/ai-symfony-mate-extension": "^1.0.0-BETA1",
+                "symfony/console": "^7.4 || ^8.0",
+                "symfony/debug-pack": "^1.1",
+                "symfony/maker-bundle": "^1.68",
+                "symfony/process": "^7.4 || ^8.0",
+                "symfony/yaml": "^7.4 || ^8.0"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.4",
+                "symfony/filesystem": "^7.4 || ^8.0"
+            },
+            "bin": [
+                "bin/symple",
+                "bin/symple-mago",
+                "bin/symple-browser"
+            ],
+            "type": "composer-plugin",
+            "extra": {
+                "class": "Minspec\\Symple\\Composer\\Plugin",
+                "ai-mate": {
+                    "scan-dirs": [
+                        "src/Mate"
+                    ],
+                    "includes": [
+                        "config/services.php"
+                    ],
+                    "instructions": "INSTRUCTIONS.md",
+                    "skills": [
+                        "skills"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Minspec\\Symple\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Minspec\\Symple\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "docs:generate": [
+                    "@php tools/generate-command-guide.php"
+                ],
+                "docs:check": [
+                    "@php tools/generate-command-guide.php --check"
+                ],
+                "test": [
+                    "@php vendor/bin/phpunit -c phpunit.xml.dist"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "xor"
+                }
+            ],
+            "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
+            "homepage": "https://minspec.github.io/symple/",
+            "keywords": [
+                "ai-mate",
+                "mago",
+                "php",
+                "playwright",
+                "profiler",
+                "serena",
+                "symfony"
+            ],
+            "support": {
+                "issues": "https://github.com/minspec/symple/issues",
+                "source": "https://github.com/minspec/symple"
+            },
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
             "name": "monolog/monolog",
             "version": "3.13.0",
             "source": {
@@ -5858,101 +5956,12 @@
                 }
             ],
             "time": "2026-12-07T18:36:22+00:00"
-        },
-        {
-            "name": "xormania/php-xor",
-            "version": "dev-main",
-            "dist": {
-                "type": "path",
-                "url": "../.."
-            },
-            "require": {
-                "byte-kitsune/mago-symfony-wiring": "1.3.1",
-                "carthage-software/mago": "1.61.0",
-                "composer": "^2.8.2",
-                "composer-plugin-api": "^2.1",
-                "composer/composer": "^2.11.4",
-                "php": ">=8.4",
-                "symfony/ai-mate": "^1.0.0-BETA1",
-                "symfony/ai-mate-composer-plugin": "^1.0.0-BETA1",
-                "symfony/ai-monolog-mate-extension": "^1.0.0-BETA1",
-                "symfony/ai-symfony-mate-extension": "^1.0.0-BETA1",
-                "symfony/console": "^7.4 || ^8.0",
-                "symfony/debug-pack": "^1.1",
-                "symfony/maker-bundle": "^1.68",
-                "symfony/process": "^7.4 || ^8.0",
-                "symfony/yaml": "^7.4 || ^8.0"
-            },
-            "require-dev": {
-                "phpunit/phpunit": "^13.4",
-                "symfony/filesystem": "^7.4 || ^8.0"
-            },
-            "bin": [
-                "bin/php-xor",
-                "bin/php-xor-mago",
-                "bin/php-xor-browser"
-            ],
-            "type": "composer-plugin",
-            "extra": {
-                "class": "Xormania\\PhpXor\\Composer\\Plugin",
-                "ai-mate": {
-                    "scan-dirs": [
-                        "src/Mate"
-                    ],
-                    "includes": [
-                        "config/services.php"
-                    ],
-                    "instructions": "INSTRUCTIONS.md",
-                    "skills": [
-                        "skills"
-                    ]
-                }
-            },
-            "autoload": {
-                "psr-4": {
-                    "Xormania\\PhpXor\\": "src/"
-                }
-            },
-            "autoload-dev": {
-                "psr-4": {
-                    "Xormania\\PhpXor\\Tests\\": "tests/"
-                }
-            },
-            "scripts": {
-                "docs:generate": [
-                    "@php tools/generate-command-guide.php"
-                ],
-                "docs:check": [
-                    "@php tools/generate-command-guide.php --check"
-                ],
-                "test": [
-                    "@php vendor/bin/phpunit -c phpunit.xml.dist"
-                ]
-            },
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "xormania"
-                }
-            ],
-            "description": "Configurable Symfony AI and development tooling: Mago static analysis, Serena MCP/LSP, headless browser diagnostics, and profiler/Maker/Mate workflows.",
-            "homepage": "https://xormania.github.io/php-xor/",
-            "support": {
-                "issues": "https://github.com/xormania/php-xor/issues",
-                "source": "https://github.com/xormania/php-xor"
-            },
-            "transport-options": {
-                "symlink": true,
-                "relative": true
-            }
         }
     ],
     "aliases": [],
     "minimum-stability": "beta",
     "stability-flags": {
-        "xormania/php-xor": 20
+        "minspec/symple": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

@@ -1,5 +1,5 @@
 {
-    "name": "xormania/pages-website",
+    "name": "minspec/pages-website",
     "type": "project",
     "description": "Static documentation website generator with SEO and AEO exports.",
     "license": "MIT",
@@ -15,7 +15,7 @@
     },
     "autoload": {
         "psr-4": {
-            "Xormania\\Website\\": "src/"
+            "Minspec\\Website\\": "src/"
         }
     },
     "config": {

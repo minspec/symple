@@ -66,20 +66,20 @@ jobs:
                   if [ "${CACHE_HIT:-}" = "true" ]; then
                       docker buildx build \
                           --load \
-                          --tag php-xor-ci-prewarm:dev-php \
+                          --tag symple-ci-prewarm:dev-php \
                           "${cache_from[@]}" \
-                          --build-arg "PHP_XOR_UID=$(id -u)" \
-                          --build-arg "PHP_XOR_GID=$(id -g)" \
+                          --build-arg "SYMPLE_UID=$(id -u)" \
+                          --build-arg "SYMPLE_GID=$(id -g)" \
                           dev/images/php
-                      docker rmi php-xor-ci-prewarm:dev-php >/dev/null
+                      docker rmi symple-ci-prewarm:dev-php >/dev/null
                   else
                       rm -rf "$next_dir"
                       docker buildx build \
                           --output=type=cacheonly \
                           "${cache_from[@]}" \
                           --cache-to "type=local,dest=$next_dir,mode=max" \
-                          --build-arg "PHP_XOR_UID=$(id -u)" \
-                          --build-arg "PHP_XOR_GID=$(id -g)" \
+                          --build-arg "SYMPLE_UID=$(id -u)" \
+                          --build-arg "SYMPLE_GID=$(id -g)" \
                           dev/images/php
                       rm -rf "$cache_dir"
                       mv "$next_dir" "$cache_dir"

@@ -17,7 +17,7 @@ final class DevelopmentController extends AbstractController
     #[Route('/health', name: 'development_health', methods: ['GET'])]
     public function health(): Response
     {
-        return new Response('php-xor-ready', headers: ['Content-Type' => 'text/plain; charset=utf-8']);
+        return new Response('symple-ready', headers: ['Content-Type' => 'text/plain; charset=utf-8']);
     }
 
     #[Route('/panel', name: 'development_panel', methods: ['GET'])]

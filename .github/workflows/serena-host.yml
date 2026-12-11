@@ -3,7 +3,7 @@ name: Serena host launcher
 on:
     pull_request:
         paths: &provider_paths
-            - bin/php-xor-mago
+            - bin/symple-mago
             - resources/mago/Dockerfile
             - resources/mago/serena/build.sh
             - dev/tests/test_mago.py

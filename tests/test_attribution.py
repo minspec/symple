@@ -124,13 +124,13 @@ class AttributionTests(unittest.TestCase):
                 sha256_root,
                 "HEAD",
                 proposed,
-                "xormania/php-xor",
+                "minspec/symple",
                 "https://api.github.test",
                 "fixture-token",
             )
         self.assertEqual(findings, [])
         self.assertEqual(count, 2)
-        fetched.assert_called_once_with("xormania/php-xor", proposed, "https://api.github.test", "fixture-token")
+        fetched.assert_called_once_with("minspec/symple", proposed, "https://api.github.test", "fixture-token")
 
     def test_github_history_traverses_both_merge_parents_as_metadata(self):
         head = "a" * 40
@@ -152,7 +152,7 @@ class AttributionTests(unittest.TestCase):
         }
 
         def fetch(repository, sha, api_url, token):
-            self.assertEqual(repository, "xormania/php-xor")
+            self.assertEqual(repository, "minspec/symple")
             self.assertEqual(api_url, "https://api.github.test/api/v3")
             self.assertEqual(token, "fixture-token")
             return responses[sha]
@@ -162,7 +162,7 @@ class AttributionTests(unittest.TestCase):
                 self.root,
                 "HEAD",
                 head,
-                "xormania/php-xor",
+                "minspec/symple",
                 "https://api.github.test/api/v3/",
                 "fixture-token",
             )
@@ -186,14 +186,14 @@ class AttributionTests(unittest.TestCase):
                 self.root,
                 "HEAD",
                 proposed,
-                "xormania/php-xor",
+                "minspec/symple",
                 "https://api.github.test",
                 "fixture-token",
             )
         self.assertEqual(findings, [])
         self.assertEqual(count, 2)
         fetched.assert_called_once_with(
-            "xormania/php-xor",
+            "minspec/symple",
             proposed,
             "https://api.github.test",
             "fixture-token",
@@ -211,7 +211,7 @@ class AttributionTests(unittest.TestCase):
                 self.root,
                 "HEAD",
                 proposed,
-                "xormania/php-xor",
+                "minspec/symple",
                 "https://api.github.test",
                 "fixture-token",
             )
@@ -235,17 +235,17 @@ class AttributionTests(unittest.TestCase):
                     self.root,
                     "HEAD",
                     proposed,
-                    "xormania/php-xor",
+                    "minspec/symple",
                     "https://api.github.test",
                     "fixture-token",
                 )
 
     def test_github_history_requires_strict_head_repository_and_api_origin(self):
         cases = (
-            ("short", "xormania/php-xor", "https://api.github.test", "40- or 64-character"),
-            ("a" * 50, "xormania/php-xor", "https://api.github.test", "40- or 64-character"),
-            ("d" * 40, "xormania/php-xor/extra", "https://api.github.test", "OWNER/REPOSITORY"),
-            ("d" * 64, "xormania/php-xor", "http://api.github.test", "HTTPS API origin"),
+            ("short", "minspec/symple", "https://api.github.test", "40- or 64-character"),
+            ("a" * 50, "minspec/symple", "https://api.github.test", "40- or 64-character"),
+            ("d" * 40, "minspec/symple/extra", "https://api.github.test", "OWNER/REPOSITORY"),
+            ("d" * 64, "minspec/symple", "http://api.github.test", "HTTPS API origin"),
         )
         for head, repository, api_url, diagnostic in cases:
             with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(
@@ -277,7 +277,7 @@ class AttributionTests(unittest.TestCase):
                 self.root,
                 "HEAD",
                 proposed,
-                "xormania/php-xor",
+                "minspec/symple",
                 "https://api.github.test",
                 "fixture-token",
             )
@@ -286,7 +286,7 @@ class AttributionTests(unittest.TestCase):
     def test_github_commit_request_keeps_token_on_fixed_api_url(self):
         proposed = "d" * 64
         url = (
-            "https://api.github.test/api/v3/repos/xormania/php-xor/"
+            "https://api.github.test/api/v3/repos/minspec/symple/"
             f"git/commits/{proposed}"
         )
         response = mock.MagicMock()
@@ -301,7 +301,7 @@ class AttributionTests(unittest.TestCase):
             return_value=opener,
         ) as build_opener:
             payload = attribution._fetch_github_commit(
-                "xormania/php-xor",
+                "minspec/symple",
                 proposed,
                 "https://api.github.test/api/v3",
                 "fixture-token",

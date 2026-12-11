@@ -51,10 +51,10 @@ if '--target-version' in sys.argv:
     finally:
         damage = os.environ.get("DAMAGE_FIXTURE_JOURNAL")
         if damage == "corrupt-row":
-            with Path(os.environ["PHP_XOR_LIFECYCLE_EVENTS"]).open("ab") as journal:
+            with Path(os.environ["SYMPLE_LIFECYCLE_EVENTS"]).open("ab") as journal:
                 journal.write(b"private invalid row\\n")
         if damage == "drop-completion":
-            path = Path(os.environ["PHP_XOR_LIFECYCLE_EVENTS"])
+            path = Path(os.environ["SYMPLE_LIFECYCLE_EVENTS"])
             path.write_bytes(b"".join(path.read_bytes().splitlines(keepends=True)[:-1]))
 """
 
@@ -106,7 +106,7 @@ class LifecycleHarnessTest(unittest.TestCase):
         return subprocess.check_output(["git", *args], cwd=self.checkout, text=True)
 
     def commit(self):
-        self.git("-c", "user.name=php-xor tests", "-c", "user.email=tests@example.invalid",
+        self.git("-c", "user.name=symple tests", "-c", "user.email=tests@example.invalid",
                  "commit", "--allow-empty", "--quiet", "-m", "fixture")
 
     def cli(self, *args, code=0, stderr_contains=()):
@@ -118,7 +118,7 @@ class LifecycleHarnessTest(unittest.TestCase):
         return result.stdout
 
     def worker(self, story, target, timeout=10):
-        run = Path(tempfile.mkdtemp(dir=self.base, prefix="php-xor-lifecycle-"))
+        run = Path(tempfile.mkdtemp(dir=self.base, prefix="symple-lifecycle-"))
         record = {"checkout": str(self.checkout), "revision": self.revision, "story": story,
                   "target_version": target, "timeout_seconds": timeout, "started": time.time()}
         (run / "run.json").write_text(json.dumps(record))
@@ -233,7 +233,7 @@ with patch('lifecycle_events.time.monotonic', side_effect=[10.0, 12.0, 15.0]):
             os._exit(19)
 """
         result = subprocess.run([sys.executable, "-c", writer], cwd=self.script.parent,
-                                env=dict(self.env, PHP_XOR_LIFECYCLE_EVENTS=str(run / "events.jsonl")))
+                                env=dict(self.env, SYMPLE_LIFECYCLE_EVENTS=str(run / "events.jsonl")))
         self.assertEqual(19, result.returncode)
         evidence = self.evidence(run)
         self.assertEqual(("interrupted", 125), (evidence["state"], evidence["exit_code"]))
@@ -292,7 +292,7 @@ with patch('lifecycle_events.time.monotonic', side_effect=[10.0, 12.0, 15.0]):
                 self.assertEqual(observer_code, result.returncode, result.stderr)
                 self.assertEqual(suite_code, self.evidence(run)["exit_code"])
 
-    @unittest.skipUnless(os.environ.get("PHP_XOR_TEST_TMUX") == "1", "Set PHP_XOR_TEST_TMUX=1 to exercise real tmux")
+    @unittest.skipUnless(os.environ.get("SYMPLE_TEST_TMUX") == "1", "Set SYMPLE_TEST_TMUX=1 to exercise real tmux")
     def test_tmux_sessions_are_independent_and_repeat_pins_the_original_archive(self):
         def start(command, *options):
             run = Path(self.cli(command, *options).strip())

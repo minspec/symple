@@ -35,7 +35,7 @@ def run(event: str, arguments: list[str], root: Path, *, timeout: float = 120, a
 
 
 def operation(root: Path, php: str, name: str, *arguments: str, allowed=(0,), timeout=120) -> dict:
-    result = run("php-xor." + name, [php, "vendor/bin/php-xor", name, "--project-root=.", "--format=json", *arguments],
+    result = run("symple." + name, [php, "vendor/bin/symple", name, "--project-root=.", "--format=json", *arguments],
                  root, timeout=timeout, allowed=allowed)
     document = json.loads(result.stdout)
     if document.get("operation") != name or document.get("status") == "failed":
@@ -71,9 +71,9 @@ def setup(root: Path, php: str) -> None:
     composer_state = {name: (root / name).read_bytes() for name in ("composer.json", "composer.lock")}
     installed = operation(root, php, "setup", "--apply", allowed=(0, 2))
     if installed["data"]["executions"] or any((root / name).read_bytes() != content for name, content in composer_state.items()):
-        raise RuntimeError("Applying php-xor configuration changed the installed Composer dependencies or ran a subprocess")
-    for name in ("mago.toml", ".php-xor/mago/config.toml", ".php-xor/mago/worker.php",
-                 ".php-xor/browser.mjs", ".php-xor/mcp.json",
+        raise RuntimeError("Applying symple configuration changed the installed Composer dependencies or ran a subprocess")
+    for name in ("mago.toml", ".symple/mago/config.toml", ".symple/mago/worker.php",
+                 ".symple/browser.mjs", ".symple/mcp.json",
                  "mate/config.php", "mate/extensions.php"):
         if not (root / name).is_file():
             raise RuntimeError("Installed setup omitted " + name)
@@ -93,12 +93,12 @@ def setup(root: Path, php: str) -> None:
         check_application_profiler(root, php, True, PROFILER_COLLECT="1")
     finally:
         framework.write_text(framework_config)
-    binding = json.loads((root / ".php-xor/mcp.json").read_text())["mcpServers"]["php-xor-mago"]
+    binding = json.loads((root / ".symple/mcp.json").read_text())["mcpServers"]["symple-mago"]
     if "--trust-project-code" in binding["args"] or "--write" in binding["args"]:
         raise RuntimeError("Installation consent leaked into the saved Serena binding")
     if installed["data"]["mcp_binding"]["requested_saved_project_trust"] is not False:
         raise RuntimeError("Installation consent was reported as a saved execution choice")
-    if b"[extension-hosts." in (root / ".php-xor/mago/config.toml").read_bytes():
+    if b"[extension-hosts." in (root / ".symple/mago/config.toml").read_bytes():
         raise RuntimeError("Setup activated Symfony enrichment before preparing its container reference")
     if not (root / "AGENTS.md").read_bytes().startswith(instructions):
         raise RuntimeError("Setup replaced existing application instructions")
@@ -165,7 +165,7 @@ def check_preparation_readers(root: Path, php: str, *, fresh: bool) -> str | Non
     """Read the same installed project through the CLI, active worker and isolated provider verifier."""
     status = operation(root, php, "environment")["data"]["capabilities"]["symfony_wiring"]
     expected_exit = (0,) if fresh else (3,)
-    worker = run("mago.check-preparation", [php, ".php-xor/mago/worker.php", "--check"], root, allowed=expected_exit)
+    worker = run("mago.check-preparation", [php, ".symple/mago/worker.php", "--check"], root, allowed=expected_exit)
     observed = json.loads(worker.stdout)
     if (status["fresh"] is not fresh or observed["fresh"] is not fresh
             or not status["enabled"] or not observed["enabled"]
@@ -174,7 +174,7 @@ def check_preparation_readers(root: Path, php: str, *, fresh: bool) -> str | Non
     if fresh and (status["state"] != "ready" or not re.fullmatch(r"[a-f0-9]{32}", status["preparation_id"] or "")):
         raise RuntimeError("The installed package did not identify the ready preparation")
 
-    verifier = "vendor/xormania/php-xor/resources/mago/serena/verify-preparation.php"
+    verifier = "vendor/minspec/symple/resources/mago/serena/verify-preparation.php"
     result = run("provider.check-preparation", [php, "-n", verifier, str(root)], root, allowed=expected_exit)
     if not fresh:
         return None
@@ -195,9 +195,9 @@ def verify_profile(response: dict, profile: dict) -> None:
 @observe("consumer.diagnose-and-repair")
 def exercise(root: Path, php: str) -> None:
     """Build a consumer feature, preserve recorded evidence, diagnose and repair it."""
-    run("symfony.make-controller", [php, "bin/console", "make:controller", "PhpXorAcceptanceController", "--no-interaction"], root)
-    controller = root / "src/Controller/PhpXorAcceptanceController.php"
-    if not controller.is_file() or "PhpXorAcceptanceController" not in controller.read_text():
+    run("symfony.make-controller", [php, "bin/console", "make:controller", "SympleAcceptanceController", "--no-interaction"], root)
+    controller = root / "src/Controller/SympleAcceptanceController.php"
+    if not controller.is_file() or "SympleAcceptanceController" not in controller.read_text():
         raise RuntimeError("The application's native Maker did not generate the requested controller")
     controller.write_text("""<?php
 
@@ -206,11 +206,11 @@ namespace App\\Controller;
 use Symfony\\Component\\HttpFoundation\\JsonResponse;
 use Symfony\\Component\\Routing\\Attribute\\Route;
 
-final class PhpXorAcceptanceController
+final class SympleAcceptanceController
 {
     public const CUSTOMIZATION = 'keep-application-value';
 
-    #[Route('/_php_xor_probe/{marker}', name: 'php_xor_acceptance_probe', methods: ['GET'])]
+    #[Route('/_symple_probe/{marker}', name: 'symple_acceptance_probe', methods: ['GET'])]
     public function __invoke(string $marker): JsonResponse
     {
         return new JsonResponse(['marker' => $marker, 'value' => 'broken', 'custom' => self::CUSTOMIZATION]);
@@ -221,8 +221,8 @@ final class PhpXorAcceptanceController
     run("symfony.warm-dev-cache", [php, "bin/console", "cache:warmup", "--env=dev", "--no-interaction"], root)
     run("mate.discover", [php, "vendor/bin/mate", "discover", "--no-interaction"], root)
     service = json.loads(run("mate.service-detail", [php, "vendor/bin/mate", "tools:call", "symfony-service-detail",
-                              "--id=App\\Controller\\PhpXorAcceptanceController", "--format=json"], root).stdout)["untrusted_data"]
-    if service.get("class") != "App\\Controller\\PhpXorAcceptanceController":
+                              "--id=App\\Controller\\SympleAcceptanceController", "--format=json"], root).stdout)["untrusted_data"]
+    if service.get("class") != "App\\Controller\\SympleAcceptanceController":
         raise RuntimeError("Mate did not observe the real compiled generated controller")
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -254,7 +254,7 @@ final class PhpXorAcceptanceController
 
             @observe("symfony.request")
             def request(marker: str) -> dict:
-                url = base + "/_php_xor_probe/" + marker
+                url = base + "/_symple_probe/" + marker
                 try:
                     response = urlopen(url, timeout=15)
                 except HTTPError as error:
@@ -301,7 +301,7 @@ final class PhpXorAcceptanceController
             if profile(first) != first_profile:
                 raise RuntimeError("Preparation changed the exact recorded request's profile")
             generation = check_preparation_readers(root, php, fresh=True)
-            with (root / ".php-xor/mago/.prepare.lock").open("rb") as lock:
+            with (root / ".symple/mago/.prepare.lock").open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 check_preparation_readers(root, php, fresh=False)
             if check_preparation_readers(root, php, fresh=True) != generation:
@@ -344,12 +344,12 @@ def detach(root: Path, php: str) -> None:
     neighbor = {"mcpServers": {"application": {"command": "project-service", "args": ["serve"]}}}
     client.write_text(json.dumps(neighbor))
     operation(root, php, "setup", "--apply", "--client=claude", allowed=(0, 2))
-    if "php-xor-mago" not in json.loads(client.read_text())["mcpServers"]:
+    if "symple-mago" not in json.loads(client.read_text())["mcpServers"]:
         raise RuntimeError("Detach acceptance requires an adopted client binding")
 
     # The application keeps the import path from setup's README as part of its own tests.
     spec = root / "application.spec.mjs"
-    source = """import { test as base, expect } from './.php-xor/browser.mjs';
+    source = """import { test as base, expect } from './.symple/browser.mjs';
 const test = base.extend({ localSetting: [null, { option: true }] });
 test.use({ localSetting: 'application value' });
 test('the application fixture still runs', ({ localSetting }) => {
@@ -363,7 +363,7 @@ test('the application fixture still runs', ({ localSetting }) => {
         raise RuntimeError("Previewing detach changed the installed consumer")
     operation(root, php, "detach", "--apply")
     if json.loads(client.read_text()) != neighbor or spec.read_text() != source:
-        raise RuntimeError("Detach lost an application server, its test, or left the php-xor binding active")
+        raise RuntimeError("Detach lost an application server, its test, or left the symple binding active")
     again = operation(root, php, "detach", "--apply")
     if again["changes"]:
         raise RuntimeError("Repeating detach proposed or applied further changes")
@@ -380,7 +380,7 @@ def check_detached_tools(root: Path, php: str) -> None:
     run("browser.detached-fixture", [str(npm_root / "node_modules/.bin/playwright"), "test",
                                      "application.spec.mjs", "--workers=1"], root)
 
-    # A real in-file type finding proves native Mago loaded and analyzed the app without calling php-xor's removed worker.
+    # A real in-file type finding proves native Mago loaded and analyzed the app without calling symple's removed worker.
     source = root / "src/DetachedProbe.php"
     source.write_text("<?php\ndeclare(strict_types=1);\nnamespace App;\nfinal class DetachedProbe { public function value(): int { return 'wrong'; } }\n")
     result = run("mago.detached-native", [php, "vendor/bin/mago", "analyze", "--reporting-format", "json",

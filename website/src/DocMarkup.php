@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\Website;
+namespace Minspec\Website;
 
 /**
  * Post-processes repository Markdown and rendered HTML for static documentation output:

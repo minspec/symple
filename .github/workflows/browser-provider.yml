@@ -3,7 +3,7 @@ name: Browser provider
 on:
     pull_request:
         paths: &provider_paths
-            - bin/php-xor-browser
+            - bin/symple-browser
             - resources/browser/**
             - src/BrowserDiagnostics.php
             - dev/check-headless.py

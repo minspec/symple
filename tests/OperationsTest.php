@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Tests;
+namespace Minspec\Symple\Tests;
 
+use Minspec\Symple\Console\Application;
+use Minspec\Symple\Mate\Capabilities;
+use Minspec\Symple\Operations;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
-use Xormania\PhpXor\Console\Application;
-use Xormania\PhpXor\Mate\Capabilities;
-use Xormania\PhpXor\Operations;
 
 final class OperationsTest extends TestCase
 {
@@ -25,7 +25,7 @@ final class OperationsTest extends TestCase
         file_put_contents($this->directory.'/app/composer.json', json_encode([
             'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
             'require-dev' => ['symfony/maker-bundle' => '^1.68'],
-            'extra' => ['php-xor' => ['browser-output' => 'var/custom/browser-diagnostics.json']],
+            'extra' => ['symple' => ['browser-output' => 'var/custom/browser-diagnostics.json']],
         ], JSON_THROW_ON_ERROR));
         $this->operations = Operations::create();
     }
@@ -263,15 +263,15 @@ SH);
         chmod($stubBin.'/npm', 0755);
         chmod($stubBin.'/node', 0755);
 
-        $launcher = dirname(__DIR__).'/bin/php-xor-browser';
-        $symlinkLauncher = $this->directory.'/php-xor-browser-link';
+        $launcher = dirname(__DIR__).'/bin/symple-browser';
+        $symlinkLauncher = $this->directory.'/symple-browser-link';
         symlink($launcher, $symlinkLauncher);
 
         $runLauncher = static function (array $args, array $extraEnv = []) use ($root, $stubBin): array {
             $env = array_merge($_ENV, [
                 'PATH' => $stubBin.PATH_SEPARATOR.(string) getenv('PATH'),
                 'PHP_BIN' => PHP_BINARY,
-                'PHP_XOR_BROWSER_OUTPUT' => '',
+                'SYMPLE_BROWSER_OUTPUT' => '',
             ], $extraEnv);
             $process = new \Symfony\Component\Process\Process($args, $root, $env);
             $process->run();
@@ -279,12 +279,12 @@ SH);
             return [$process->getExitCode(), trim($process->getOutput()), trim($process->getErrorOutput())];
         };
 
-        // 1. Default capture honors extra.php-xor.browser-output (var/custom/browser-diagnostics.json) via symlinked launcher.
+        // 1. Default capture honors extra.symple.browser-output (var/custom/browser-diagnostics.json) via symlinked launcher.
         [$code, $stdout, $stderr] = $runLauncher([$symlinkLauncher, 'http://127.0.0.1:8765/orders']);
         self::assertSame(0, $code, $stderr);
         self::assertSame('var/custom/browser-diagnostics.json', $stdout);
         self::assertFileExists($root.'/var/custom/browser-diagnostics.json');
-        self::assertFileDoesNotExist($root.'/var/php-xor/browser-diagnostics.json');
+        self::assertFileDoesNotExist($root.'/var/symple/browser-diagnostics.json');
 
         // BrowserDiagnostics::read() with omitted path reads that exact captured artifact.
         $read = $this->operations->run('browser-diagnostics', ['project_root' => $root]);
@@ -294,7 +294,7 @@ SH);
 
         // 2. Environment variable overrides composer.json.
         [$code, $stdout, $stderr] = $runLauncher([$launcher, 'http://127.0.0.1:8765/env'], [
-            'PHP_XOR_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json',
+            'SYMPLE_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json',
         ]);
         self::assertSame(0, $code, $stderr);
         self::assertSame('var/env-override/browser-diagnostics.json', $stdout);
@@ -303,15 +303,15 @@ SH);
         // 3. Explicit --output flag overrides both environment variable and composer.json.
         [$code, $stdout, $stderr] = $runLauncher(
             [$launcher, '--output', 'var/flag-override/browser-diagnostics.json', 'http://127.0.0.1:8765/flag'],
-            ['PHP_XOR_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json'],
+            ['SYMPLE_BROWSER_OUTPUT' => 'var/env-override/browser-diagnostics.json'],
         );
         self::assertSame(0, $code, $stderr);
         self::assertSame('var/flag-override/browser-diagnostics.json', $stdout);
         self::assertFileExists($root.'/var/flag-override/browser-diagnostics.json');
 
-        // 4. Invalid configured extra.php-xor.browser-output fails with exit 2 instead of silently writing elsewhere.
+        // 4. Invalid configured extra.symple.browser-output fails with exit 2 instead of silently writing elsewhere.
         file_put_contents($root.'/composer.json', json_encode([
-            'extra' => ['php-xor' => ['browser-output' => '../escape/browser-diagnostics.json']],
+            'extra' => ['symple' => ['browser-output' => '../escape/browser-diagnostics.json']],
         ], JSON_THROW_ON_ERROR));
         [$code, , $stderr] = $runLauncher([$launcher, 'http://127.0.0.1:8765/bad']);
         self::assertSame(2, $code);

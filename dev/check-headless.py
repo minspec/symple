@@ -92,7 +92,7 @@ def run_browser(app, url, path, cache, *, expected, docker, warm):
         # No package or Chromium download is available on subsequent launches.
         env.update(npm_config_cache=str(cache / "empty-npm-cache"), npm_config_offline="true",
                    PLAYWRIGHT_DOWNLOAD_HOST="http://127.0.0.1:1")
-    command = [str(app / "vendor/bin/php-xor-browser")]
+    command = [str(app / "vendor/bin/symple-browser")]
     if docker:
         command.append("--docker")
     result = subprocess.run([*command, "--output", path, url], cwd=app, env=env,
@@ -105,14 +105,14 @@ def run_browser(app, url, path, cache, *, expected, docker, warm):
 
 def check_readers(app, path):
     php = os.environ.get("PHP_BIN", "php")
-    cli = subprocess.check_output([php, "vendor/bin/php-xor", "browser-diagnostics", path, "--format=json"], cwd=app)
+    cli = subprocess.check_output([php, "vendor/bin/symple", "browser-diagnostics", path, "--format=json"], cwd=app)
     report = json.loads(cli)
     if report["status"] != "completed" or report["data"]["artifact"] != path:
-        raise RuntimeError("The php-xor CLI did not read the capture from this run")
-    mate = subprocess.check_output([php, "vendor/bin/mate", "tools:call", "php_xor_browser_diagnostics",
+        raise RuntimeError("The symple CLI did not read the capture from this run")
+    mate = subprocess.check_output([php, "vendor/bin/mate", "tools:call", "symple_browser_diagnostics",
                                     "--path=" + path, "--format=json"], cwd=app)
     if json.loads(mate)["untrusted_data"] != report:
-        raise RuntimeError("The Mate tool did not return the same capture as the php-xor CLI")
+        raise RuntimeError("The Mate tool did not return the same capture as the symple CLI")
     return report["data"]
 
 

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Composer;
+namespace Minspec\Symple\Composer;
 
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
@@ -13,19 +13,19 @@ use Composer\Package\Locker;
 use Composer\Plugin\PluginInterface;
 use Composer\Script\Event;
 use Composer\Script\ScriptEvents;
+use Minspec\Symple\ApplicationFiles;
+use Minspec\Symple\Config;
+use Minspec\Symple\Operations;
+use Minspec\Symple\Preparation\ProjectPath;
+use Minspec\Symple\ProjectInspector;
+use Minspec\Symple\SetupOwnership;
 use Symfony\AI\Mate\ComposerPlugin\MatePlugin;
 use Symfony\Component\Process\Process;
-use Xormania\PhpXor\ApplicationFiles;
-use Xormania\PhpXor\Config;
-use Xormania\PhpXor\Operations;
-use Xormania\PhpXor\Preparation\ProjectPath;
-use Xormania\PhpXor\ProjectInspector;
-use Xormania\PhpXor\SetupOwnership;
 
 /**
- * Composer plugin for xormania/php-xor.
+ * Composer plugin for minspec/symple.
  *
- * File setup is opt-in (extra.php-xor.auto-setup: true) so installing the package
+ * File setup is opt-in (extra.symple.auto-setup: true) so installing the package
  * never mutates application configuration without explicit consent.
  */
 final class Plugin implements PluginInterface, EventSubscriberInterface
@@ -37,7 +37,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
     {
         $repo = $composer->getRepositoryManager()->getLocalRepository();
         $file = realpath(Factory::getComposerFile());
-        if (false === $file || null === $repo->findPackage('xormania/php-xor', '*')) {
+        if (false === $file || null === $repo->findPackage('minspec/symple', '*')) {
             return;
         }
         $root = dirname($file);
@@ -69,7 +69,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
             $lock = ApplicationFiles::lockProject($root);
             $result = MateVendorLink::detachment($root, $cfg->stateDir, true);
             if (null !== $result['note']) {
-                $io->writeError('<warning>php-xor: '.$result['note'].'</warning>');
+                $io->writeError('<warning>symple: '.$result['note'].'</warning>');
             }
         }
     }
@@ -130,14 +130,14 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
                 throw new \RuntimeException($result['summary']);
             }
             if ('incomplete' === $result['status']) {
-                $event->getIO()->writeError('<warning>php-xor: review preserved application configuration with php-xor setup.</warning>');
+                $event->getIO()->writeError('<warning>symple: review preserved application configuration with symple setup.</warning>');
             }
         }
 
         if ('vendor' !== $vendor) {
             $problem = MateVendorLink::connect($root, $vendor, $cfg->stateDir);
             if (null !== $problem) {
-                $event->getIO()->writeError('<warning>php-xor: '.$problem.'</warning>');
+                $event->getIO()->writeError('<warning>symple: '.$problem.'</warning>');
                 if (!MateVendorLink::available($root, $vendor)) {
                     return;
                 }
@@ -152,7 +152,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
         $matePath = $composer->getInstallationManager()->getInstallPath($native).'/bin/mate';
         $usableNative = $proxy->matches($matePath, $root.'/'.$bin.'/mate');
         if (!$usableNative) {
-            $event->getIO()->writeError('<warning>php-xor: '.$bin.'/mate is missing or belongs to another command. Use '.$bin.'/php-xor mate.</warning>');
+            $event->getIO()->writeError('<warning>symple: '.$bin.'/mate is missing or belongs to another command. Use '.$bin.'/symple mate.</warning>');
         }
         $this->mateReady = true;
         $freshConfig = !is_file($root.'/mate/config.php');
@@ -220,14 +220,14 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
             $declaredVendor = ProjectPath::composerDirectory($root, $manifest['config']['vendor-dir'] ?? 'vendor');
             $declaredBin = ProjectPath::composerDirectory($root, $manifest['config']['bin-dir'] ?? $declaredVendor.'/bin');
             if ($effective !== [$declaredVendor, $declaredBin]) {
-                $event->getIO()->writeError('<warning>php-xor: Composer’s effective vendor or binary directory differs from composer.json.</warning>');
+                $event->getIO()->writeError('<warning>symple: Composer’s effective vendor or binary directory differs from composer.json.</warning>');
 
                 return null;
             }
 
             return $effective;
         } catch (\InvalidArgumentException $error) {
-            $event->getIO()->writeError('<warning>php-xor: onboarding requires project-local Composer directories. '.$error->getMessage().'</warning>');
+            $event->getIO()->writeError('<warning>symple: onboarding requires project-local Composer directories. '.$error->getMessage().'</warning>');
 
             return null;
         }
@@ -235,7 +235,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function configureInvocation(string $root, string $bin, bool $native): void
     {
-        $command = $bin.'/'.($native ? 'mate' : 'php-xor');
+        $command = $bin.'/'.($native ? 'mate' : 'symple');
         if ($native && 'vendor/bin/mate' === $command) {
             return;
         }
@@ -259,7 +259,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function applicationRoot(Event $event): ?string
     {
-        if (!$event->isDevMode() || null === $event->getComposer()->getRepositoryManager()->getLocalRepository()->findPackage('xormania/php-xor', '*')) {
+        if (!$event->isDevMode() || null === $event->getComposer()->getRepositoryManager()->getLocalRepository()->findPackage('minspec/symple', '*')) {
             return null;
         }
         $file = realpath(Factory::getComposerFile());

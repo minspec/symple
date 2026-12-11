@@ -58,7 +58,7 @@ def query_osv(packages: list[tuple[str, str]]) -> list[tuple[str, str, list[str]
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "xormania-php-xor-uv-audit",
+                "User-Agent": "minspec-symple-uv-audit",
             },
         )
         with urllib.request.urlopen(request, timeout=30) as response:

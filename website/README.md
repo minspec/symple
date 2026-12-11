@@ -6,8 +6,8 @@ runtime or build tooling.
 ## Shared theme vs. repository-specific files
 
 This generator shares its visual theme, templates, CSS/JS minifier, and SEO/AEO output across
-Xormania documentation repositories (`xormania/uxor-companion`, `xormania/php-xor`, matching
-`xormania/uxor`). When updating the theme across repositories:
+Minspec documentation repositories (`minspec/uxor-companion`, `minspec/symple`, matching
+`minspec/uxor`). When updating the theme across repositories:
 
 - **Shared files (copy verbatim across repositories):**
   - `website/assets/site.css`
@@ -27,7 +27,7 @@ Xormania documentation repositories (`xormania/uxor-companion`, `xormania/php-xo
 
 ## Stable entry points (SEO / AEO contract)
 
-Every Xormania documentation site publishes the same canonical URLs so cross-repository links
+Every Minspec documentation site publishes the same canonical URLs so cross-repository links
 and coding agents never depend on internal guide slugs:
 
 - `/` — Home, overview, install command, and structured JSON-LD metadata
@@ -44,7 +44,7 @@ other `main` merges publish from `main`).
 
 ```sh
 composer install --working-dir=website
-php website/bin/build --output=_site --base-path=/uxor-companion --branch=main --check-links
+php website/bin/build --output=_site --base-path=/symple --branch=main --check-links
 website/vendor/bin/phpunit -c website/phpunit.xml.dist
 ```
 

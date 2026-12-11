@@ -4,7 +4,7 @@ on:
     pull_request:
         paths: &provider_paths
             - resources/mago/**
-            - bin/php-xor-mago
+            - bin/symple-mago
             - src/Preparation/**
             - src/SymfonyPreparation.php
             - src/EnvironmentSetup.php
@@ -118,15 +118,15 @@ jobs:
                       # then remove the temporary tags so first-use checks still exercise provider tagging.
                       docker buildx build \
                           --load \
-                          --tag php-xor-ci-prewarm:cli \
+                          --tag symple-ci-prewarm:cli \
                           "${cli_from[@]}" \
                           - < resources/mago/Dockerfile
-                      docker rmi php-xor-ci-prewarm:cli >/dev/null
+                      docker rmi symple-ci-prewarm:cli >/dev/null
                       sh resources/mago/serena/build.sh \
                           --load \
-                          --tag php-xor-ci-prewarm:serena \
+                          --tag symple-ci-prewarm:serena \
                           "${serena_from[@]}"
-                      docker rmi php-xor-ci-prewarm:serena >/dev/null
+                      docker rmi symple-ci-prewarm:serena >/dev/null
                   else
                       rm -rf "$cli_next" "$serena_next"
                       docker buildx build \
@@ -148,12 +148,12 @@ jobs:
             - name: Run both providers on first use
               run: |
                   for provider in cli serena; do
-                      tag=$(bin/php-xor-mago image "$provider")
+                      tag=$(bin/symple-mago image "$provider")
                       if docker image inspect "$tag" >/dev/null 2>&1; then
                           echo "::error::The first-use check needs an uncached provider tag: $tag"
                           exit 1
                       fi
-                      bin/php-xor-mago version "$provider"
+                      bin/symple-mago version "$provider"
                   done
 
             - name: Check installed archive through setup, Symfony semantics and source repair

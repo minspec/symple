@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 use Symfony\Component\Process\Process;
 
@@ -36,7 +36,7 @@ final class NativeTools
                 'suggested_action' => 'For a checkout already trusted and authorized for execution, set --trust-project-code on the CLI or trustProjectCode=true in Mate.',
             ];
         }
-        $script = 'mate' === $kind ? $project['bin'].('vendor' === $project['vendor'] ? '/mate' : '/php-xor') : 'bin/console';
+        $script = 'mate' === $kind ? $project['bin'].('vendor' === $project['vendor'] ? '/mate' : '/symple') : 'bin/console';
         if (!is_file($root.'/'.$script)) {
             return [
                 'status' => 'incomplete',
@@ -44,7 +44,7 @@ final class NativeTools
                 'root' => $root,
                 'kind' => $kind,
                 'entry_point' => $script,
-                'suggested_action' => 'Install/configure the native tool in this application and invoke php-xor in the same PHP environment.',
+                'suggested_action' => 'Install/configure the native tool in this application and invoke symple in the same PHP environment.',
             ];
         }
         $arguments = 'mate' === $kind

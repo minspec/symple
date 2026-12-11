@@ -2,23 +2,23 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
-use Xormania\PhpXor\Preparation\PreparationSnapshot;
-use Xormania\PhpXor\Preparation\ProjectPath;
+use Minspec\Symple\Preparation\PreparationSnapshot;
+use Minspec\Symple\Preparation\ProjectPath;
 
 /**
- * Per-application configuration loaded from composer.json extra.php-xor.
+ * Per-application configuration loaded from composer.json extra.symple.
  * Allows customizing every path, MCP server key, enabled module, and auto-setup policy
  * to prevent namespace and filesystem collisions across projects and toolchains.
  */
 final readonly class Config
 {
     public const DEFAULT_STATE_DIR = PreparationSnapshot::DEFAULT_STATE_DIR;
-    public const DEFAULT_SERVER_NAME = 'php-xor-mago';
+    public const DEFAULT_SERVER_NAME = 'symple-mago';
     public const DEFAULT_MAGO_CONFIG = PreparationSnapshot::DEFAULT_MAGO_CONFIG;
-    public const DEFAULT_PROFILER_STEM = 'packages/dev/php_xor';
-    public const DEFAULT_BROWSER_OUTPUT = 'var/php-xor/browser-diagnostics.json';
+    public const DEFAULT_PROFILER_STEM = 'packages/dev/symple';
+    public const DEFAULT_BROWSER_OUTPUT = 'var/symple/browser-diagnostics.json';
     public const ALL_MODULES = ['mago', 'serena', 'browser', 'profiler', 'debug', 'maker', 'monolog'];
 
     /** @param array<string, bool> $modules */
@@ -45,9 +45,9 @@ final readonly class Config
 
     public static function fromComposer(array $composer): self
     {
-        $raw = $composer['extra']['php-xor'] ?? [];
+        $raw = $composer['extra']['symple'] ?? [];
         if (!is_array($raw)) {
-            throw new \InvalidArgumentException('composer.json extra.php-xor must be an object.');
+            throw new \InvalidArgumentException('composer.json extra.symple must be an object.');
         }
 
         $stateDir = isset($raw['state-dir'])
@@ -72,7 +72,7 @@ final readonly class Config
         $autoSetup = false;
         if (array_key_exists('auto-setup', $raw)) {
             if (!is_bool($raw['auto-setup'])) {
-                throw new \InvalidArgumentException('extra.php-xor.auto-setup must be a boolean.');
+                throw new \InvalidArgumentException('extra.symple.auto-setup must be a boolean.');
             }
             $autoSetup = $raw['auto-setup'];
         }
@@ -80,11 +80,11 @@ final readonly class Config
         $modules = array_fill_keys(self::ALL_MODULES, true);
         if (array_key_exists('modules', $raw)) {
             if (!is_array($raw['modules'])) {
-                throw new \InvalidArgumentException('extra.php-xor.modules must be an object mapping module names to booleans.');
+                throw new \InvalidArgumentException('extra.symple.modules must be an object mapping module names to booleans.');
             }
             foreach ($raw['modules'] as $name => $enabled) {
                 if (!is_string($name) || !array_key_exists($name, $modules) || !is_bool($enabled)) {
-                    throw new \InvalidArgumentException('Unknown or non-boolean module in extra.php-xor.modules: '.(string) $name);
+                    throw new \InvalidArgumentException('Unknown or non-boolean module in extra.symple.modules: '.(string) $name);
                 }
                 $modules[$name] = $enabled;
             }
@@ -157,7 +157,7 @@ final readonly class Config
     private static function relativeOption(mixed $value, string $key): string
     {
         if (!is_string($value) || '' === trim($value)) {
-            throw new \InvalidArgumentException(sprintf('extra.php-xor.%s must be a non-empty relative path string.', $key));
+            throw new \InvalidArgumentException(sprintf('extra.symple.%s must be a non-empty relative path string.', $key));
         }
 
         return ProjectPath::relative($value);
@@ -166,7 +166,7 @@ final readonly class Config
     private static function serverNameOption(mixed $value): string
     {
         if (!is_string($value)) {
-            throw new \InvalidArgumentException('extra.php-xor.server-name must be a string.');
+            throw new \InvalidArgumentException('extra.symple.server-name must be a string.');
         }
         self::assertServerName($value);
 

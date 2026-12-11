@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Preparation;
+namespace Minspec\Symple\Preparation;
 
 /**
- * Dependency-free schema shared by xormania/php-xor and the standalone Serena provider image.
- * Honors extra.php-xor.state-dir and extra.php-xor.mago-config from composer.json.
+ * Dependency-free schema shared by minspec/symple and the standalone Serena provider image.
+ * Honors extra.symple.state-dir and extra.symple.mago-config from composer.json.
  */
 final class PreparationSnapshot
 {
-    public const DEFAULT_STATE_DIR = '.php-xor';
+    public const DEFAULT_STATE_DIR = '.symple';
     public const DEFAULT_MAGO_CONFIG = 'mago.toml';
     public const REQUIREMENTS = [
         'carthage-software/mago' => '1.61.0',
@@ -20,7 +20,7 @@ final class PreparationSnapshot
     public const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
     private const MAX_INPUT_BYTES = 256 * 1024 * 1024;
     private const MAX_INPUT_FILES = 20000;
-    public const NATIVE_CONFIG = "# php-xor PHP tools. Run php-xor prepare to enable compiled Symfony wiring.\n";
+    public const NATIVE_CONFIG = "# symple PHP tools. Run symple prepare to enable compiled Symfony wiring.\n";
 
     public static function pathsFor(string $stateDir = self::DEFAULT_STATE_DIR): array
     {
@@ -42,9 +42,9 @@ final class PreparationSnapshot
     {
         $worker = self::pathsFor($stateDir)['worker'];
 
-        return "# php-xor compiled Symfony wiring. Refresh with php-xor prepare after application changes.\n"
+        return "# symple compiled Symfony wiring. Refresh with symple prepare after application changes.\n"
             ."# Extend this file from the application's root Mago configuration.\n"
-            ."[extension-hosts.php-xor-wiring]\n"
+            ."[extension-hosts.symple-wiring]\n"
             .'command = ["php", "-d", "display_errors=stderr", "-d", "memory_limit=1G", '.json_encode($worker, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."]\n"
             ."working-directory = \".\"\n"
             ."workers = 1\n"
@@ -64,7 +64,7 @@ final class PreparationSnapshot
         if ([] !== $composer && array_is_list($composer)) {
             throw new \RuntimeException('Project composer.json must contain a JSON object.');
         }
-        $extra = is_array($composer['extra']['php-xor'] ?? null) ? $composer['extra']['php-xor'] : [];
+        $extra = is_array($composer['extra']['symple'] ?? null) ? $composer['extra']['symple'] : [];
         $stateDir = is_string($extra['state-dir'] ?? null) ? ProjectPath::relative($extra['state-dir']) : self::DEFAULT_STATE_DIR;
         $magoConfig = is_string($extra['mago-config'] ?? null) ? ProjectPath::relative($extra['mago-config']) : self::DEFAULT_MAGO_CONFIG;
 
@@ -110,7 +110,7 @@ final class PreparationSnapshot
                 return $native;
             }
             if ($activeConfig !== $config) {
-                return $this->refused('unavailable', 'The owned Mago configuration differs from php-xor configuration. Reconcile it with setup before preparing.');
+                return $this->refused('unavailable', 'The owned Mago configuration differs from symple configuration. Reconcile it with setup before preparing.');
             }
             $vendor = $this->vendorDirectory($root);
             $this->dependencies($root, $vendor);
@@ -179,10 +179,10 @@ final class PreparationSnapshot
 
 declare(strict_types=1);
 
-$root = dirname(__FILE__, __PHP_XOR_DEPTH__);
-require $root.'/'.__PHP_XOR_VENDOR__.'/autoload.php';
+$root = dirname(__FILE__, __SYMPLE_DEPTH__);
+require $root.'/'.__SYMPLE_VENDOR__.'/autoload.php';
 
-$preparation = new \Xormania\PhpXor\SymfonyPreparation();
+$preparation = new \Minspec\Symple\SymfonyPreparation();
 try {
     if (['--check'] === array_slice($argv, 1)) {
         $state = $preparation->status($root);
@@ -192,7 +192,7 @@ try {
             'preparationId' => $state['preparation_id'],
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
         if ($state['enabled'] && !$state['fresh']) {
-            fwrite(STDERR, $state['summary']." Run php-xor prepare in the application's PHP environment, then retry.\n");
+            fwrite(STDERR, $state['summary']." Run symple prepare in the application's PHP environment, then retry.\n");
             exit(3);
         }
         exit(0);
@@ -205,16 +205,16 @@ try {
     (new \Mago\Sdk\Worker(
         \ByteKitsune\MagoSymfonyWiring\SymfonyWiringExtension::fromContainerReference(
             $root,
-            __PHP_XOR_REFERENCE__,
+            __SYMPLE_REFERENCE__,
         ),
     ))->run();
 } catch (\Throwable) {
-    fwrite(STDERR, "Symfony wiring is unavailable. Run php-xor environment, then php-xor prepare in the application's PHP environment.\n");
+    fwrite(STDERR, "Symfony wiring is unavailable. Run symple environment, then symple prepare in the application's PHP environment.\n");
     exit(3);
 }
 PHP;
         $renderedWorker = str_replace(
-            ['__PHP_XOR_DEPTH__', '__PHP_XOR_VENDOR__', '__PHP_XOR_REFERENCE__'],
+            ['__SYMPLE_DEPTH__', '__SYMPLE_VENDOR__', '__SYMPLE_REFERENCE__'],
             [(string) $depth, var_export($vendorDirectory, true), var_export($paths['reference'], true)],
             $worker,
         )."\n";
@@ -248,7 +248,7 @@ PHP;
         }
         foreach (self::REQUIREMENTS as $name => $version) {
             if (($installed[$name] ?? null) !== $version) {
-                throw new \RuntimeException('Symfony wiring requires installed '.$name.':'.$version.'. Run Composer in the application PHP environment to restore the development toolchain declared by xormania/php-xor.');
+                throw new \RuntimeException('Symfony wiring requires installed '.$name.':'.$version.'. Run Composer in the application PHP environment to restore the development toolchain declared by minspec/symple.');
             }
         }
         foreach ([

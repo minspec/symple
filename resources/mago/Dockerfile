@@ -12,6 +12,6 @@ ARG MAGO_RELEASE
 COPY --from=release /usr/local/bin/mago /usr/local/bin/mago
 ADD --chmod=0644 --checksum=sha256:0562f9f7aa4ee4f7d5e35460d447bd8c4594b7d73c535bffb3ab88c027af771d https://raw.githubusercontent.com/carthage-software/mago/08934a6e3925cc1c836041efc931505330911f6e/LICENSE-MIT /usr/share/licenses/mago/LICENSE-MIT
 ADD --chmod=0644 --checksum=sha256:62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a https://raw.githubusercontent.com/carthage-software/mago/08934a6e3925cc1c836041efc931505330911f6e/LICENSE-APACHE /usr/share/licenses/mago/LICENSE-APACHE
-LABEL io.xormania.php-xor.mago.release-image="${MAGO_RELEASE}"
+LABEL io.minspec.symple.mago.release-image="${MAGO_RELEASE}"
 RUN chmod 755 /usr/share/licenses /usr/share/licenses/mago && test "$(mago --version)" = "mago 1.61.0"
 ENTRYPOINT []

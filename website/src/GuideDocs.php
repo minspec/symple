@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\Website;
+namespace Minspec\Website;
 
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;

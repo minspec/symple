@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor;
+namespace Minspec\Symple;
 
 /** Installed Composer evidence shared by development setup and environment inspection. */
 final class DevelopmentDependencies

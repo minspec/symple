@@ -1,6 +1,6 @@
 ---
 name: contributing-run-tests
-description: Use before running tests or verification checks locally in xormania/php-xor.
+description: Use before running tests or verification checks locally in minspec/symple.
 ---
 
 # Run the checks a change needs
@@ -16,7 +16,7 @@ Follow [AGENTS.md](../../../AGENTS.md) and [CONTRIBUTING.md](../../../CONTRIBUTI
 3. For changes to `website/` or published Markdown guides, validate and test `website/` per
    [website/README.md](../../../website/README.md) (`--check-links` + website PHPUnit).
 4. For changes to `dev/`, provider launchers, or consumer lifecycle behavior, run
-   `PHP_XOR_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py'` (see
+   `SYMPLE_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py'` (see
    [dev/AGENTS.md](../../../dev/AGENTS.md)).
 5. After committing, run `python3 tools/check-package.py` (add `--consumer` for archive/plugin changes) and
    `python3 scripts/check_attribution.py --audit --head HEAD`.

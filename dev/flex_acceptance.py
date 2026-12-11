@@ -1,4 +1,4 @@
-"""Install xormania/php-xor in an application configured by Symfony Flex recipes."""
+"""Install minspec/symple in an application configured by Symfony Flex recipes."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -24,8 +24,8 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
         "repositories": [candidate], "autoload": {"psr-4": {"App\\": "src/"}},
         "config": {"allow-plugins": {"symfony/flex": True, "symfony/runtime": True,
                                      "carthage-software/mago": True,
-                                     "symfony/ai-mate-composer-plugin": True, "xormania/php-xor": True}},
-        "extra": {"symfony": {"require": "8.2.*"}, "php-xor": {"auto-setup": True}},
+                                     "symfony/ai-mate-composer-plugin": True, "minspec/symple": True}},
+        "extra": {"symfony": {"require": "8.2.*"}, "symple": {"auto-setup": True}},
         "scripts": {
             "auto-scripts": {}, "post-install-cmd": ["@auto-scripts"], "post-update-cmd": ["@auto-scripts"],
             "pre-update-cmd": "@php -r \"file_put_contents('composer-updates', '+', FILE_APPEND);\"",
@@ -34,7 +34,7 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
     (root / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
     run("composer.install-flex", [*composer, "install", "--prefer-dist", "--no-interaction", "--no-progress"],
         root, timeout=600)
-    package = "xormania/php-xor"
+    package = "minspec/symple"
     components = {"symfony/debug-bundle", "symfony/monolog-bundle", "symfony/web-profiler-bundle", "symfony/stopwatch"}
     extension = "symfony/ai-monolog-mate-extension"
     tools = components | {package, extension, "symfony/maker-bundle", "symfony/ai-mate",
@@ -46,34 +46,34 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
         return {row["name"]: row["version"] for row in rows}
 
     if tools & installed_packages().keys():
-        raise RuntimeError("The fresh Flex application already has php-xor tools")
+        raise RuntimeError("The fresh Flex application already has symple tools")
     # A valid application file at an upcoming recipe's destination belongs to the application.
     owned = root / "config/packages/twig.yaml"
     owned_contents = b"parameters:\n    app.consumer_policy: 'owned by this application'\n"
     owned.write_bytes(owned_contents)
     updates = root / "composer-updates"
     baseline_updates = updates.read_bytes()
-    run("composer.require-php-xor", [*composer, "require", "--dev", package + ":" + candidate["package"]["version"],
+    run("composer.require-symple", [*composer, "require", "--dev", package + ":" + candidate["package"]["version"],
         "--prefer-dist", "--no-interaction", "--no-progress"], root, timeout=600)
 
     # No extra setup, Mate init or discovery between Composer and the agent's first real task.
-    call = run("mate.first-inspect", [php, "vendor/bin/mate", "tools:call", "php_xor_project", "--format=json"], root)
+    call = run("mate.first-inspect", [php, "vendor/bin/mate", "tools:call", "symple_project", "--format=json"], root)
     inspected = operation_result(call.stdout, "inspect")
     if not inspected or inspected["status"] != "completed" or inspected["data"]["root"] != str(root.resolve()):
-        raise RuntimeError("Requiring xormania/php-xor did not make php_xor_project callable through Mate")
+        raise RuntimeError("Requiring minspec/symple did not make symple_project callable through Mate")
     if updates.read_bytes() != baseline_updates + b"+":
-        raise RuntimeError("The first php-xor install and tool calls ran additional Composer updates")
+        raise RuntimeError("The first symple install and tool calls ran additional Composer updates")
     installed = installed_packages()
     if missing := tools - installed.keys():
-        raise RuntimeError("Requiring xormania/php-xor left development tools missing: " + ", ".join(sorted(missing)))
+        raise RuntimeError("Requiring minspec/symple left development tools missing: " + ", ".join(sorted(missing)))
     if not installed["symfony/ai-mate"].lstrip("v").startswith("1."):
         raise RuntimeError(f"The installed Mate version is outside the 1.x line: {installed['symfony/ai-mate']}")
     after = json.loads((root / "composer.json").read_text())
     if (set(after["require-dev"]) != {package} or after["require"] != manifest["require"]
             or after["minimum-stability"] != "beta" or not after["prefer-stable"]):
-        raise RuntimeError("Installing xormania/php-xor changed the application's runtime requirements, development roots or stability policy")
+        raise RuntimeError("Installing minspec/symple changed the application's runtime requirements, development roots or stability policy")
     if not (root / "mate/config.php").is_file():
-        raise RuntimeError("Requiring xormania/php-xor did not initialize the application's Mate configuration")
+        raise RuntimeError("Requiring minspec/symple did not initialize the application's Mate configuration")
     run("composer.validate-flex-lock", [*composer, "validate", "--check-lock", "--no-check-publish", "--no-plugins", "--no-scripts"], root)
     check_pack_manifests(root)
     recipes = json.loads((root / "symfony.lock").read_text())
@@ -89,13 +89,13 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
     environment = operation(root, php, "environment", allowed=(0, 2))["data"]
     repeated = operation(root, php, "setup", "--apply")
     if repeated["status"] != "completed":
-        raise RuntimeError(f"Flex setup after installing php-xor did not complete: {repeated['summary']}")
+        raise RuntimeError(f"Flex setup after installing symple did not complete: {repeated['summary']}")
     if repeated["data"]["executions"] or [path.read_bytes() for path in state_files] != before:
         raise RuntimeError("Applying configuration spawned a child process or changed the installed manifest or locks")
     for result in (environment, repeated["data"]):
         incompatible = [row["package"] for row in result["dependencies"] if not row["compatible"]]
         if incompatible:
-            raise RuntimeError("php-xor did not recognize Composer's installed dependencies: " + ", ".join(incompatible))
+            raise RuntimeError("symple did not recognize Composer's installed dependencies: " + ", ".join(incompatible))
     if not environment["capabilities"]["profiler"]["installed"] or not environment["capabilities"]["monolog"]["installed"]:
         raise RuntimeError(f"Environment failed to recognize profiler or Monolog: {environment['capabilities']}")
     live = operation(root, php, "environment", "--probe", "--trust-project-code", allowed=(0, 2))["data"]["capabilities"]
@@ -106,9 +106,9 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
     if owned.read_bytes() != owned_contents:
         raise RuntimeError("Flex changed the application's existing config/packages/twig.yaml")
     check_pending_requirement_preserved(root, php, composer)
-    run("composer.remove-flex-php-xor", [*composer, "remove", "--dev", package, "--no-interaction", "--no-progress"], root, timeout=600)
+    run("composer.remove-flex-symple", [*composer, "remove", "--dev", package, "--no-interaction", "--no-progress"], root, timeout=600)
     if not owned.is_file() or owned.read_bytes() != owned_contents:
-        raise RuntimeError("Removing xormania/php-xor deleted or changed the application-owned config/packages/twig.yaml")
+        raise RuntimeError("Removing minspec/symple deleted or changed the application-owned config/packages/twig.yaml")
     print("Flex consumer: Composer made Mate and debug/profiler tools available immediately. "
           "The same request produced a profiler dump and a Mate-searchable log. A cold production deployment booted.")
 
@@ -116,14 +116,14 @@ def check(root: Path, php: str, composer: list[str], candidate: dict, operation_
 def check_pack_manifests(root: Path) -> None:
     lock = json.loads((root / "composer.lock").read_text())
     resolved = {p["name"]: p for p in lock["packages"] + lock["packages-dev"]}
-    resources = root / "vendor/xormania/php-xor/resources/symfony/packs"
+    resources = root / "vendor/minspec/symple/resources/symfony/packs"
     for name in ("symfony/debug-pack", "symfony/profiler-pack"):
         package = resolved[name]
         manifest = json.loads((resources / name.split("/")[1] / "composer.json").read_text())
         for field in ("name", "type", "require", "require-dev"):
             if manifest.get(field) != package.get(field):
                 source = package["source"]
-                raise RuntimeError(f"php-xor's {name} manifest differs from resolved {package['version']} in {field}. "
+                raise RuntimeError(f"symple's {name} manifest differs from resolved {package['version']} in {field}. "
                                    f"Refresh the manifest from {source['url']} at {source['reference']}.")
 
 
@@ -165,7 +165,7 @@ def check_monolog_ownership(root: Path, php: str, composer: list[str], tools: se
         raise RuntimeError("The production kernel lost the Monolog handlers from the application's Flex recipe")
     shutil.rmtree(production)
 
-    # The package remains a development dependency through xormania/php-xor after the root requirement is removed.
+    # The package remains a development dependency through minspec/symple after the root requirement is removed.
     run("composer.drop-monolog-requirement", [*composer, "remove", "--no-update", "--no-interaction", package], root)
     run("composer.demote-monolog", [*composer, "update", package, "--prefer-dist", "--no-interaction", "--no-progress"], root, timeout=600)
     lock = json.loads((root / "composer.lock").read_text())

@@ -10,12 +10,12 @@ from lifecycle_events import operation
 
 VENDOR = "dependencies/php"
 BIN = "tools/commands"
-PACKAGE = "xormania/php-xor"
+PACKAGE = "minspec/symple"
 OPTIONS = ["--prefer-dist", "--no-interaction", "--no-progress"]
 
 
 def detach(root: Path, php: str, *arguments: str) -> dict:
-    result = run("php-xor.detach", [php, BIN + "/php-xor", "detach", *arguments, "--format=json"], root, allowed=(0, 2))
+    result = run("symple.detach", [php, BIN + "/symple", "detach", *arguments, "--format=json"], root, allowed=(0, 2))
     document = json.loads(result.stdout)
     if document.get("operation") != "detach" or document.get("status") not in ("completed", "incomplete"):
         raise RuntimeError(f"Could not inspect the relocated app's detach result: {document}")
@@ -39,7 +39,7 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
     (unopted / "AGENTS.md").write_text("# Consumer-owned installation notes\n")
     package = PACKAGE + ":" + candidate["package"]["version"]
     run("composer.require-unopted", [*composer, "require", "--dev", package, *OPTIONS], unopted, timeout=600)
-    for forbidden in ("vendor", ".php-xor", "mate", "mago.toml"):
+    for forbidden in ("vendor", ".symple", "mate", "mago.toml"):
         if os.path.lexists(unopted / forbidden):
             raise RuntimeError(f"Default auto-setup: false unexpectedly created {forbidden} on relocated install")
     if (unopted / "AGENTS.md").read_text() != "# Consumer-owned installation notes\n":
@@ -47,7 +47,7 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
 
     # Now exercise opt-in auto-setup: true with relocated vendor-dir and bin-dir.
     manifest = {"name": "consumer/custom-paths", "type": "project", "config": config,
-                "extra": {"php-xor": {"auto-setup": True}},
+                "extra": {"symple": {"auto-setup": True}},
                 "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
     (root / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
     instructions = root / "AGENTS.md"
@@ -57,15 +57,15 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
     alias = root / "vendor"
     if not alias.is_symlink() or not alias.samefile(root / VENDOR):
         raise RuntimeError("The relocated install did not create a project-local link to its Composer dependencies")
-    mate = [php, BIN + "/php-xor", "mate"]
+    mate = [php, BIN + "/symple", "mate"]
     check_application(root.resolve(), mate, VENDOR, BIN)
     if not (root / "mate/config.php").is_file() or not instructions.read_text().startswith(owned_text):
         raise RuntimeError("The relocated install did not initialize Mate or preserve the application's instructions")
     guide = (root / "mate/AGENT_INSTRUCTIONS.md").read_text()
-    first_task = BIN + "/php-xor mate tools:call php_xor_project --format=json"
-    if (BIN + "/php-xor mate" not in instructions.read_text() or BIN + "/php-xor mate tools:list" not in guide
-            or "vendor/bin/mate tools:call php_xor_" in guide
-            or first_task not in (root / ".php-xor/README.md").read_text()):
+    first_task = BIN + "/symple mate tools:call symple_project --format=json"
+    if (BIN + "/symple mate" not in instructions.read_text() or BIN + "/symple mate tools:list" not in guide
+            or "vendor/bin/mate tools:call symple_" in guide
+            or first_task not in (root / ".symple/README.md").read_text()):
         raise RuntimeError("The installed instructions direct this application's first Mate task to the wrong executable")
     # Reuse the solved dependency graph in the remaining fresh installs. Only the local path state changes.
     solved = {name: (root / name).read_bytes() for name in ("composer.json", "composer.lock")}
@@ -84,7 +84,7 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
     applied = detach(root, php, "--apply")
     if (applied["status"] != "completed" or os.path.lexists(alias)
             or sentinel.read_text() != "keep the dependency directory\n"):
-        raise RuntimeError("Applying detach did not remove only php-xor's compatibility link")
+        raise RuntimeError("Applying detach did not remove only symple's compatibility link")
     detach(root, php, "--apply")
 
     def remove(app: Path) -> None:
@@ -118,28 +118,28 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
         install = run("composer.install", [*composer, "install", *OPTIONS], app)
         if collision in ("replacement", "same-target-replacement"):
             if not path.is_symlink() or not path.samefile(app / VENDOR):
-                raise RuntimeError("The replacement case must start with a link php-xor created")
+                raise RuntimeError("The replacement case must start with a link symple created")
             path.rename(app / "prior-compatibility-link")
             path.symlink_to("consumer-owned" if collision == "replacement" else VENDOR)
             previous = path.lstat()
         elif not os.path.samestat(previous, path.lstat()):
-            raise RuntimeError(f"Installing php-xor replaced the application's {collision} vendor path")
+            raise RuntimeError(f"Installing symple replaced the application's {collision} vendor path")
         if collision == "equivalent":
             check_application(app.resolve(), mate, VENDOR, BIN)
         if collision in ("directory", "dangling", "foreign"):
             diagnostics = (install.stderr + install.stdout).lower().splitlines()
             if not any("mate" in line and "vendor" in line and "preserv" in line for line in diagnostics):
                 raise RuntimeError(f"Composer did not explain the conflicting {collision} at vendor")
-            cli = run("php-xor.inspect", [php, BIN + "/php-xor", "inspect", "--format=json"], app)
+            cli = run("symple.inspect", [php, BIN + "/symple", "inspect", "--format=json"], app)
             if json.loads(cli.stdout).get("status") != "completed":
-                raise RuntimeError("The vendor collision disabled php-xor tools that operate independently of Mate")
+                raise RuntimeError("The vendor collision disabled symple tools that operate independently of Mate")
         if collision == "same-target-replacement":
             remove(app)
         else:
             detach(app, php, "--apply")
         if (not os.path.lexists(path) or not os.path.samestat(previous, path.lstat())
                 or marker.read_bytes() != b"application data"):
-            raise RuntimeError(f"php-xor changed or adopted the application's {collision} vendor path")
+            raise RuntimeError(f"symple changed or adopted the application's {collision} vendor path")
 
     check_occupied_commands(locked_application, php, composer, check_application)
 
@@ -157,7 +157,7 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
 
 
 def check_occupied_commands(locked_application: Callable, php: str, composer: list[str], check_application: Callable) -> None:
-    for name, vendor in (("php-xor-mate", VENDOR), ("mate", "vendor")):
+    for name, vendor in (("symple-mate", VENDOR), ("mate", "vendor")):
         app = locked_application("occupied-" + name)
         manifest_file = app / "composer.json"
         manifest = json.loads(manifest_file.read_text())
@@ -174,14 +174,14 @@ def check_occupied_commands(locked_application: Callable, php: str, composer: li
         if (contents in diagnostic or not os.path.samestat(original, executable.lstat())
                 or executable.read_text() != contents):
             raise RuntimeError(f"Composer onboarding used or replaced the application's {name} file")
-        if name == "mate" and not any("php-xor:" in line.lower() and "mate" in line.lower()
-                                      and "php-xor mate" in line for line in diagnostic.splitlines()):
-            raise RuntimeError(f"php-xor did not explain how to use Mate with an occupied {BIN}/{name}")
-        check_application(app.resolve(), [php, BIN + "/php-xor", "mate"], vendor, BIN)
-        cli = run("php-xor.inspect", [php, BIN + "/php-xor", "inspect", "--format=json"], app)
+        if name == "mate" and not any("symple:" in line.lower() and "mate" in line.lower()
+                                      and "symple mate" in line for line in diagnostic.splitlines()):
+            raise RuntimeError(f"symple did not explain how to use Mate with an occupied {BIN}/{name}")
+        check_application(app.resolve(), [php, BIN + "/symple", "mate"], vendor, BIN)
+        cli = run("symple.inspect", [php, BIN + "/symple", "inspect", "--format=json"], app)
         if json.loads(cli.stdout).get("status") != "completed":
-            raise RuntimeError(f"An occupied {name} command disabled independent php-xor CLI inspection")
-        if name == "php-xor-mate":
+            raise RuntimeError(f"An occupied {name} command disabled independent symple CLI inspection")
+        if name == "symple-mate":
             run("composer.remove", [*composer, "remove", "--dev", PACKAGE, "--no-interaction", "--no-progress"], app)
             if not executable.is_file() or executable.read_text() != contents:
-                raise RuntimeError("Composer removal changed the application's original php-xor-mate file")
+                raise RuntimeError("Composer removal changed the application's original symple-mate file")

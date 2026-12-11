@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Composer;
+namespace Minspec\Symple\Composer;
 
 use Composer\Composer;
 use Composer\Repository\RepositoryUtils;
 use Composer\Script\Event;
+use Minspec\Symple\ApplicationFiles;
+use Minspec\Symple\Preparation\ProjectPath;
+use Minspec\Symple\ProjectInspector;
 use Symfony\Component\Yaml\Yaml;
 use Symfony\Flex\Flex;
 use Symfony\Flex\Lock;
 use Symfony\Flex\SymfonyBundle;
-use Xormania\PhpXor\ApplicationFiles;
-use Xormania\PhpXor\Preparation\ProjectPath;
-use Xormania\PhpXor\ProjectInspector;
 
 /** Keep newly applied Flex defaults usable when Composer omits development packages. */
 final class DevelopmentRecipes
@@ -51,7 +51,7 @@ final class DevelopmentRecipes
     {
         $composer = $event->getComposer();
         $repo = $composer->getRepositoryManager()->getLocalRepository();
-        $pkg = $repo->findPackage('xormania/php-xor', '*');
+        $pkg = $repo->findPackage('minspec/symple', '*');
         if (null === $pkg || !$composer->getLocker()->isLocked()) {
             return;
         }
@@ -76,9 +76,9 @@ final class DevelopmentRecipes
             foreach ($classes as $class) {
                 $line = '    '.$class.'::class => ';
                 if ($new && !str_contains($this->existingBundles, $class) && str_contains($bundles, $line.self::ALL.",\n")) {
-                    $entry['php-xor-bundles'][] = $class;
+                    $entry['symple-bundles'][] = $class;
                 }
-                if (in_array($class, $entry['php-xor-bundles'] ?? [], true)) {
+                if (in_array($class, $entry['symple-bundles'] ?? [], true)) {
                     $bundles = str_replace($line.($development ? self::ALL : self::DEV).",\n",
                         $line.($development ? self::DEV : self::ALL).",\n", $bundles);
                 }
@@ -96,9 +96,9 @@ final class DevelopmentRecipes
                 if (!array_diff(array_keys(Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS) ?? []), ['when@dev', 'when@test'])) {
                     continue;
                 }
-                $base = $this->availableName($path, ['.dist', '.php-xor.php']);
+                $base = $this->availableName($path, ['.dist', '.symple.php']);
                 $dist = $files->proposal($this->root, $base.'.dist', $yaml);
-                $loader = $files->proposal($this->root, $base.'.php-xor.php', self::importer($dist['path'], $name, $classes));
+                $loader = $files->proposal($this->root, $base.'.symple.php', self::importer($dist['path'], $name, $classes));
                 array_push($changes, $dist, $loader, ['action' => 'remove', 'path' => $path, 'sha256' => hash('sha256', $yaml)]);
                 $entry['files'] = array_values(array_diff($entry['files'], [$path]));
                 array_push($entry['files'], $dist['path'], $loader['path']);

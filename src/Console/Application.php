@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Xormania\PhpXor\Console;
+namespace Minspec\Symple\Console;
 
+use Minspec\Symple\Operations;
 use Symfony\Component\Console\Application as BaseApplication;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-use Xormania\PhpXor\Operations;
 
 final class Application extends BaseApplication
 {
     public function __construct(?Operations $operations = null)
     {
-        parent::__construct('php-xor');
+        parent::__construct('symple');
         $this->addCommand(new MateCommand());
         $operations ??= Operations::create();
         foreach (['inspect', 'setup', 'detach', 'environment', 'prepare', 'tools', 'browser-diagnostics'] as $name) {

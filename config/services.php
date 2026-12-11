@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
+use Minspec\Symple\BrowserDiagnostics;
+use Minspec\Symple\EnvironmentSetup;
+use Minspec\Symple\EnvironmentStatus;
+use Minspec\Symple\Mate\Capabilities;
+use Minspec\Symple\NativeTools;
+use Minspec\Symple\Operations;
+use Minspec\Symple\ProjectInspector;
+use Minspec\Symple\SymfonyPreparation;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
-use Xormania\PhpXor\BrowserDiagnostics;
-use Xormania\PhpXor\EnvironmentSetup;
-use Xormania\PhpXor\EnvironmentStatus;
-use Xormania\PhpXor\Mate\Capabilities;
-use Xormania\PhpXor\NativeTools;
-use Xormania\PhpXor\Operations;
-use Xormania\PhpXor\ProjectInspector;
-use Xormania\PhpXor\SymfonyPreparation;
 
 return static function (ContainerConfigurator $container): void {
     $services = $container->services();
