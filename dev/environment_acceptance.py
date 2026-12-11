@@ -114,7 +114,7 @@ def setup(root: Path, php: str) -> None:
     incompatible = [item["package"] for item in installed["data"]["dependencies"] if not item["compatible"]]
     if incompatible:
         raise RuntimeError("Initial setup still reports missing development dependencies: " + ", ".join(incompatible))
-    for name, version in {"carthage-software/mago": "1.61.0", "byte-kitsune/mago-symfony-wiring": "1.3.0"}.items():
+    for name, version in {"carthage-software/mago": "1.61.0", "byte-kitsune/mago-symfony-wiring": "1.3.1"}.items():
         if packages.get(name) != version:
             raise RuntimeError(f"Composer installed {name} at {packages.get(name)}, expected {version}")
     manifest = json.loads((root / "composer.json").read_text())

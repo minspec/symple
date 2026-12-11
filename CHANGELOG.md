@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Raised the `composer/composer` requirement to `^2.11.4` (and updated locked manifests) to resolve
+  `GHSA-9hpw-685q-356f` (`PKSA-t92s-1vck-jm9n`).
+
+### Changed
+
+- Updated pinned `byte-kitsune/mago-symfony-wiring` from `1.3.0` to `1.3.1` and bumped the default
+  Serena image tag to `php-xor-mago-serena:1.61.0-46f5dca-8`.
+- Updated the packaged headless browser runtime (`resources/browser/`) and consumer harness (`dev/`)
+  to Playwright `1.66.0` (digest-pinned `mcr.microsoft.com/playwright:v1.66.0-noble`), plus locked
+  Symfony (`8.2.1`), PHPUnit (`13.5.2`), and website dependencies.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

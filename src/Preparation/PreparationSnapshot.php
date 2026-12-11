@@ -14,7 +14,7 @@ final class PreparationSnapshot
     public const DEFAULT_MAGO_CONFIG = 'mago.toml';
     public const REQUIREMENTS = [
         'carthage-software/mago' => '1.61.0',
-        'byte-kitsune/mago-symfony-wiring' => '1.3.0',
+        'byte-kitsune/mago-symfony-wiring' => '1.3.1',
     ];
 
     public const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
