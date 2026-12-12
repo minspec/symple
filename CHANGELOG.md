@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Changed
 
 - Migrated the GitHub repository, Composer package, PHP namespace, CLI binaries, configuration namespace,
   Mate tools, bundled skills, state paths, container tags, and environment variables from `xormania/php-xor`
   (`Xormania\PhpXor\`, `bin/php-xor*`, `extra.php-xor`, `skills/php-xor-*`) to `minspec/symple`
   (`Minspec\Symple\`, `bin/symple*`, `extra.symple`, `skills/symple-*`).
+- Clarified `--no-dev` production behavior across `README.md`, `docs/CONFIGURATION.md`, and `website/site.json`
+  (`composer install --no-dev` omits dev packages and binaries from production installs while `config.allow-plugins`
+  and stability settings remain in `composer.json` until unset).
 
 ## [0.1.1] - 2026-12-11
 
@@ -58,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pinned Serena `filelock` (`4.3.3`) with `uv.lock` auditing (`tools/audit-uv-lock.py`) and strict
   execution-trust (`--trust-project-code`) and write (`--write` / `setup --apply`) boundaries.
 
-[Unreleased]: https://github.com/minspec/symple/compare/0.1.1...HEAD
+[Unreleased]: https://github.com/minspec/symple/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/minspec/symple/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/minspec/symple/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/minspec/symple/releases/tag/0.1.0
