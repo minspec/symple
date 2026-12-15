@@ -266,7 +266,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function runMate(Event $event, string $root, string $vendor, string ...$arguments): void
     {
-        $process = new Process([PHP_BINARY, __DIR__.'/../../resources/composer/run-mate.php', $root.'/'.$vendor.'/autoload.php', ...$arguments, '--no-interaction'], $root);
+        $process = new Process([PHP_BINARY, __DIR__.'/../../resources/composer/run-mate.php', $root.'/'.$vendor, ...$arguments, '--no-interaction'], $root);
         $process->mustRun();
         $event->getIO()->write($process->getOutput(), true, 'init' === $arguments[0] ? IOInterface::VERBOSE : IOInterface::NORMAL);
     }

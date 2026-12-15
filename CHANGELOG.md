@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Automatic Mate initialization and discovery no longer start the application's Composer
+  autoloader. This keeps unrelated packages' startup files out of both steps.
 - Mate discovery now reports PHP version mismatches. A failed application startup preserves
   execution evidence in the combined report.
 - The Symfony Flex installation steps keep Twig and Monolog available in production and limit

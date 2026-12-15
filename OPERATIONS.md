@@ -26,6 +26,11 @@ or you need to [preserve root instructions](https://minspec.github.io/symple/onb
 The default development install configures missing Symple files, initializes Mate if needed and runs
 discovery. Check the changes to Composer metadata, skills, `AGENTS.md` and `CLAUDE.md`. With automatic
 setup, you can call `vendor/bin/mate tools:call symple_project --format=json` immediately.
+
+Symple starts Mate with a separate class loader during automatic setup and discovery. This skips
+the application's and unrelated packages' `autoload.files` entries. Mate still loads its own project
+configuration and enabled extensions. Other Composer plugins and application scripts run independently.
+
 Inspect the checkout from the project root in application PHP.
 
 ```sh
