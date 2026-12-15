@@ -35,7 +35,7 @@
     "install": {
         "heading": "Install in a fresh Symfony Flex application",
         "intro": "From the project root, keep Twig and Monolog available in production. The commands allow beta releases for four Mate packages. Review both Composer plugins before proceeding. Approving Symple and the Mate Composer plugin lets them run code during installation.",
-        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
+        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
         "followup": "Review the Composer and Flex changes. Preview Symple configuration with `vendor/bin/symple setup --format=json`. See the install guide for Mate discovery and a clean production check."
     },
     "at_a_glance": {

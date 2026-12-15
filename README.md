@@ -22,7 +22,7 @@ allows them to execute code during Composer operations. Continue only if you tru
 composer require symfony/twig-bundle symfony/monolog-bundle &&
 composer config allow-plugins.minspec/symple true &&
 composer config allow-plugins.symfony/ai-mate-composer-plugin true &&
-composer require --dev 'minspec/symple:^0.2' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'
+composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'
 ```
 
 <!-- END SYMPLE INSTALL -->
