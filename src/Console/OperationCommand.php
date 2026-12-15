@@ -47,7 +47,10 @@ final class OperationCommand extends Command
             $this->addOption('apply', null, InputOption::VALUE_NONE, 'Apply the detachment plan after reviewing listed paths');
         }
         if ('environment' === $this->operation) {
-            $this->addOption('probe', null, InputOption::VALUE_NONE, 'Run native entry-point probes; requires --trust-project-code');
+            $this->addOption('probe', null, InputOption::VALUE_NONE, 'Run native entry-point probes; requires --trust-project-code')
+                ->addOption('runtime', null, InputOption::VALUE_REQUIRED, 'native, host, application, or symfony-docker', 'native')
+                ->addOption('compose-service', null, InputOption::VALUE_REQUIRED, 'PHP service for symfony-docker', 'php')
+                ->addOption('application-root', null, InputOption::VALUE_REQUIRED, 'Absolute project path inside the Compose service', '/app');
         }
         if ('tools' === $this->operation) {
             $this->addOption('kind', null, InputOption::VALUE_REQUIRED, 'maker or mate', 'maker')
@@ -63,7 +66,11 @@ final class OperationCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $arguments = [];
-        foreach (['project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply', 'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe'] as $name) {
+        foreach ([
+            'project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply',
+            'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
+            'compose-service', 'application-root',
+        ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
                 $arguments[str_replace('-', '_', $name)] = $input->getOption($name);
             }

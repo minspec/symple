@@ -239,7 +239,7 @@ final class SetupOwnership
         return $this->readReceipt($root, $config)[1];
     }
 
-    public function verifyClientConfiguration(string $root, Config $config, string $kind): ?bool
+    public function verifyClientConfiguration(string $root, Config $config, string $kind, ?string $expectedLauncher = null): ?bool
     {
         $relative = 'browser' === $kind ? $config->browserBridge : $config->localMcpPath();
         try {
@@ -270,7 +270,8 @@ final class SetupOwnership
             if ($decoded->mcpServers instanceof \stdClass && null !== JsonObjectMembers::span($json, $serverName, $map[1])) {
                 $server = $decoded->mcpServers->$serverName;
                 if ($server instanceof \stdClass && self::serverDigest($server) === $recorded) {
-                    return true;
+                    return null === $expectedLauncher || (($server->command ?? null) === $expectedLauncher
+                        && is_array($server->args ?? null) && ['--project-root', $root] === array_slice($server->args, 0, 2));
                 }
             }
         } catch (\JsonException|\InvalidArgumentException) {

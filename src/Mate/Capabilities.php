@@ -58,13 +58,26 @@ final class Capabilities
         return ResponseEncoder::encodeUntrusted($this->operations->run('detach', ['project_root' => $this->projectRoot, 'apply' => $apply]));
     }
 
-    /** @param bool $trustProjectCode Acknowledge application PHP execution before enabling native probes. */
+    /**
+     * @param bool   $trustProjectCode Acknowledge execution of project entry points and the selected Compose service.
+     * @param string $runtime          native, host, application, or symfony-docker (from the host).
+     * @param string $composeService   PHP service for symfony-docker.
+     * @param string $applicationRoot  Application directory inside that service.
+     */
     #[MateTool('symple_environment', description: 'Inspect enabled development capabilities and preparation state.')]
-    public function environment(bool $probe = false, bool $trustProjectCode = false): string
-    {
+    public function environment(
+        bool $probe = false,
+        bool $trustProjectCode = false,
+        string $runtime = 'native',
+        string $composeService = 'php',
+        string $applicationRoot = '/app',
+    ): string {
         return ResponseEncoder::encodeUntrusted($this->operations->run('environment', [
             'project_root' => $this->projectRoot,
             'probe' => $probe,
+            'runtime' => $runtime,
+            'compose_service' => $composeService,
+            'application_root' => $applicationRoot,
             'trust_project_code' => $trustProjectCode,
         ]));
     }

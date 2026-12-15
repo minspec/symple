@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Added host, application and combined Symfony Docker modes to `environment` and `symple_environment`.
+  Native probes remain the default. Failed Mate discovery now reports PHP version mismatches.
+
 ### Fixed
 
 - Documented and tested a fresh Symfony Flex install with runtime Twig and Monolog bundles, scoped
