@@ -6,17 +6,20 @@ browser diagnostics, and cleanly detaching managed files if you later remove the
 
 ## Install and inspect the setup plan
 
-If `minspec/symple` is not installed yet, follow [README.md](../README.md#install). Because
-`extra.symple.auto-setup` defaults to `false`, `composer require --dev minspec/symple` writes no
-project configuration files and does not initialize Symfony AI Mate. Initialize Mate if you plan to call
-Mate tools, then inspect and apply a setup plan:
+Start with the [installation guide](../README.md#install). Review the runtime bundles, scoped Mate
+beta requirements and both Composer plugin decisions with the application owner. Flex can update
+configuration even with Symple's automatic setup disabled. Check the clean production install.
+
+Initialize Mate if you plan to call its tools. Discovery can write `AGENTS.md`, `CLAUDE.md` and
+installed skills, including during later Composer installs. Review the diff and preview Symple's plan.
 
 ```sh
 vendor/bin/mate init
 vendor/bin/mate discover --composer
 vendor/bin/symple setup --format=json
-vendor/bin/symple setup --apply --format=json
 ```
+
+Apply the reviewed plan with `vendor/bin/symple setup --apply --format=json` when authorized.
 
 Customize state directories, MCP server names, `mago.toml`, profiler config paths, browser bridge paths,
 or enabled modules through `extra.symple` in `composer.json` (see

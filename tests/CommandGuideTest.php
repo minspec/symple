@@ -163,13 +163,34 @@ final class CommandGuideTest extends TestCase
         return array_column($requested, 'constraint', 'package');
     }
 
+    public function testReadmeUsesTheWebsiteInstallSequence(): void
+    {
+        $script = $this->copyGuideGenerator();
+        $readme = $this->source.'/README.md';
+        $site = $this->source.'/website/site.json';
+        $config = json_decode(file_get_contents($site), true, flags: JSON_THROW_ON_ERROR);
+        $config['install']['command'] = 'composer require example/runtime && composer require --dev example/tool';
+        file_put_contents($site, json_encode($config, JSON_THROW_ON_ERROR));
+
+        $check = new Process([PHP_BINARY, $script, '--check']);
+        self::assertSame(1, $check->run());
+        self::assertStringContainsString('README installation commands', $check->getErrorOutput());
+        (new Process([PHP_BINARY, $script]))->mustRun();
+        self::assertStringContainsString("composer require example/runtime &&\ncomposer require --dev example/tool", file_get_contents($readme));
+        self::assertSame(0, $check->run(), $check->getErrorOutput());
+    }
+
     private function copyGuideGenerator(): string
     {
         $root = dirname(__DIR__);
         mkdir($this->source.'/tools', 0777, true);
         mkdir($this->source.'/bin');
         mkdir($this->source.'/docs');
-        foreach (['tools/generate-command-guide.php', 'tools/ConfigurationGuide.php', 'bin/symple-mago', 'OPERATIONS.md', 'docs/CONFIGURATION.md', 'composer.json'] as $file) {
+        mkdir($this->source.'/website');
+        foreach ([
+            'tools/generate-command-guide.php', 'tools/ConfigurationGuide.php', 'bin/symple-mago', 'composer.json',
+            'OPERATIONS.md', 'docs/CONFIGURATION.md', 'website/site.json', 'README.md',
+        ] as $file) {
             copy($root.'/'.$file, $this->source.'/'.$file);
         }
         symlink($root.'/vendor', $this->source.'/vendor');

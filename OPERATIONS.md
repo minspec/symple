@@ -16,7 +16,10 @@ The standalone CLI defaults project operations to the current directory. It requ
 
 ## Set up and inspect the development environment
 
-By default (`extra.symple.auto-setup: false`), installing `minspec/symple` writes no project files and does not initialize Symfony AI Mate — it only refreshes Mate discovery if `mate/extensions.php` already exists. To initialize Mate on a fresh checkout, run `vendor/bin/mate init` and `vendor/bin/mate discover --composer` (or opt into `extra.symple.auto-setup: true`). Use `setup` to preview proposed files, inspect dependency compatibility, reconcile configuration, or add a Serena MCP binding without running Composer or Symfony:
+Follow the [installation guide](README.md#install) first. With `extra.symple.auto-setup: false` (the default),
+Symple leaves its configuration pending until you apply the plan. Composer and Flex still write project
+files. Mate discovery can update instructions and skills on subsequent installs if `mate/extensions.php`
+exists. Initialize Mate only if needed. Review the setup preview before applying it.
 
 ```sh
 vendor/bin/mate init

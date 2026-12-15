@@ -33,10 +33,10 @@
         { "label": "Configuration reference", "slug": "configuration", "secondary": true }
     ],
     "install": {
-        "heading": "Install in any Symfony app",
-        "intro": "Add `minspec/symple` as a development dependency. By default (`extra.symple.auto-setup: false`), installation modifies no project files until you inspect and apply a setup plan.",
-        "command": "composer require --dev minspec/symple",
-        "followup": "Preview changes with `vendor/bin/symple setup --format=json`, apply with `vendor/bin/symple setup --apply`, or initialize Mate via `vendor/bin/mate init && vendor/bin/mate discover --composer`."
+        "heading": "Install in a fresh Symfony Flex application",
+        "intro": "From the project root, keep Twig and Monolog available in production. The commands allow beta releases for four Mate packages. Review both Composer plugins before proceeding. Approving Symple and the Mate Composer plugin lets them run code during installation.",
+        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
+        "followup": "Review the Composer and Flex changes. Preview Symple configuration with `vendor/bin/symple setup --format=json`. See the install guide for Mate discovery and a clean production check."
     },
     "at_a_glance": {
         "heading": "At a glance",
@@ -50,7 +50,7 @@
         ]
     },
     "highlights_heading": "What it provides",
-    "highlights_intro": "Everything lives under `require-dev`, separates read-only inspection from trusted execution (`--trust-project-code`) and file writes (`--write`), and omits dev packages and binaries under `--no-dev` (while `config.allow-plugins` and stability settings remain in `composer.json`).",
+    "highlights_intro": "Symple is a development dependency. Running `composer install --no-dev` omits its tools while keeping application runtime bundles. Symple distinguishes read-only inspection, trusted execution (`--trust-project-code`) and writes (`--write`).",
     "highlights": [
         {
             "title": "Mago static analysis & Symfony wiring",

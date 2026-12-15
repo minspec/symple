@@ -6,26 +6,54 @@ This package is **independent of UXor** and works in any Symfony application. Ev
 
 ## Install
 
-Requires PHP `>=8.4` and Composer `^2.8.2`.
+Use PHP `>=8.4` and Composer `^2.8.2` in the application's runtime. Run these commands from the root
+of a fresh Symfony Flex project. This sequence was tested on the Symfony 7.4 skeleton.
+
+Flex can enable TwigBundle and MonologBundle in every environment. Install them as runtime requirements
+first so that production cache clearing can load both bundles. In an existing app, check `config/bundles.php`
+and keep compatible runtime requirements. Only the four named Mate packages allow beta releases here.
+
+Review both plugins before continuing. Approving `minspec/symple` and `symfony/ai-mate-composer-plugin`
+allows them to execute code during Composer operations. Continue only if you trust both.
+
+<!-- BEGIN SYMPLE INSTALL -->
 
 ```sh
-composer config minimum-stability 'beta'
-composer config prefer-stable true
-composer config 'allow-plugins.minspec/symple' true
-composer config 'allow-plugins.symfony/ai-mate-composer-plugin' true
-composer require --dev 'minspec/symple:^0.2'
+composer require symfony/twig-bundle symfony/monolog-bundle &&
+composer config allow-plugins.minspec/symple true &&
+composer config allow-plugins.symfony/ai-mate-composer-plugin true &&
+composer require --dev 'minspec/symple:^0.2' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'
 ```
 
-Running `composer install --no-dev` omits dev packages and binaries from `vendor/`, while `config.allow-plugins` and stability settings remain in `composer.json`.
+<!-- END SYMPLE INSTALL -->
 
-By default, `auto-setup` is `false` — installing the package does **not** write project configuration files or initialize Symfony AI Mate until you opt in:
+Review the changes to the Composer files, Flex recipes and bundle registrations.
+With `extra.symple.auto-setup` off by default, Symple waits for you to apply its own setup plan.
+Preview the proposed files first.
 
 ```sh
 vendor/bin/symple setup --format=json
-vendor/bin/symple setup --apply --format=json
 ```
 
-To initialize Symfony AI Mate tools on a fresh checkout, run `vendor/bin/mate init` and `vendor/bin/mate discover --composer` (or set `extra.symple.auto-setup` to `true`).
+To accept the plan, run `vendor/bin/symple setup --apply --format=json`. For Symfony AI Mate tools,
+run `vendor/bin/mate init` and `vendor/bin/mate discover --composer`. Review changes to `AGENTS.md`,
+`CLAUDE.md` and installed skills. Subsequent Composer installs can refresh discovery.
+
+### Verify a clean production install
+
+Use a separate clean checkout of the finished project with its lock files, Flex configuration and
+production environment. Start without `vendor/` or `var/`. Run these commands in that checkout.
+
+```sh
+export APP_ENV=prod APP_DEBUG=0
+composer install --no-dev --no-interaction
+php bin/console cache:warmup
+php bin/console lint:container
+php bin/console lint:twig templates
+test ! -e vendor/bin/symple
+```
+
+Expect each command to succeed. The runtime bundles remain available without Symple or Mate.
 
 ## Configure (`extra.symple`)
 
