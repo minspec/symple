@@ -18,6 +18,8 @@ Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] [
   twig:fmt [args]       Check Twig formatting; --write allows formatting files
   twig:lint [args]      Run native Twig lint; --write allows native --fix
   serena               Start Serena over MCP stdio with the Mago language server
+  verify FILE CLASS/METHOD
+                       Verify prepared Symfony wiring and a Git-tracked PHP method in a fresh Serena session
 
 Run from the Composer application root or select it with --project-root.
 Options for symple-mago go before the command; native Mago arguments go after it.
@@ -115,6 +117,7 @@ case "$command" in
         ;;
     -h|--help) usage; exit 0 ;;
     check|serena) if [ "$#" -ne 1 ]; then usage >&2; exit 2; fi ;;
+    verify) if [ "$#" -ne 3 ]; then usage >&2; exit 2; fi ;;
     format|lint|analyze|guard|cst|fix|twig:fmt|twig:lint) ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -137,8 +140,20 @@ case "/$mago_config/" in *'/../'*|*'/./'*|*'//'*|*\\*|*:*)
 esac
 
 if [ ! -f "$root/$mago_config" ]; then
-    echo "Configure source paths in $mago_config at the application root. Run vendor/bin/symple setup or see the package README." >&2
+    echo "Configure source paths in $mago_config at the application root. Review vendor/bin/symple setup, then use setup --apply in the application PHP runtime." >&2
     exit 2
+fi
+
+if [ "$command" = verify ]; then
+    case "/$1/" in
+        *'/../'*|*'/./'*|*'//'*|*\\*) echo 'Use a project-relative PHP file.' >&2; exit 2 ;;
+        *.php/) ;;
+        *) echo 'Use a project-relative PHP file.' >&2; exit 2 ;;
+    esac
+    if [ ! -f "$root/$1" ] || ! git -C "$root" --literal-pathspecs ls-files --error-unmatch -- "$1" >/dev/null 2>&1; then
+        echo 'Choose an existing PHP file tracked by Git in this checkout.' >&2
+        exit 2
+    fi
 fi
 
 preview=false
@@ -214,7 +229,7 @@ case "$command" in
         fi
         set -- mago "$@"
         ;;
-    serena)
+    serena|verify)
         image=$(provider_id serena "$serena_image") || exit 2
         digest=${image#sha256:}
         case "$image:$digest" in
@@ -228,12 +243,23 @@ case "$command" in
             echo 'Docker did not return a valid Serena image identity.' >&2
             exit 2
         fi
-        set -- python /opt/provider/start.py --trust-project-code
-        if [ "$write" = true ]; then set -- "$@" --write; fi
+        if [ "$command" = verify ]; then
+            # Use the pinned image's MCP client and a temporary state directory.
+            # The script comes from this package, never from the selected project.
+            bin=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
+            exec < "$bin/../resources/mago/serena/verify.py"
+            set -- python -I - --trust-project-code "$root" "$mago_config" "$@"
+        else
+            set -- python /opt/provider/start.py --trust-project-code
+            if [ "$write" = true ]; then set -- "$@" --write; fi
+        fi
         ;;
 esac
 
-if [ "$command" != serena ]; then provider_id cli "$cli_image" >/dev/null; fi
+case "$command" in
+    serena|verify) ;;
+    *) provider_id cli "$cli_image" >/dev/null ;;
+esac
 
 source_field=$(printf '%s' "src=$root" | sed 's/"/""/g')
 mount="type=bind,\"$source_field\",dst=/app"

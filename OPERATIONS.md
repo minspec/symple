@@ -67,6 +67,38 @@ vendor/bin/symple-mago version serena
 
 The CLI provider uses the official digest-pinned Mago 1.61.0 binary in PHP 8.6.0. The Serena provider builds language-server and extension support from Mago 1.61.0 and pins upstream Serena at `46f5dca7`. Both recipes and Serena's dependency lock ship in the package. `SYMPLE_MAGO_IMAGE` selects a compatible custom image for both providers. See [the Serena Dockerfile](resources/mago/serena/Dockerfile).
 
+### Verify a PHP method in the project provider
+
+`symple-mago version serena` is a quick check of the binary in the image. To check a real lookup,
+review and apply setup first. Then [prepare the Symfony wiring](#prepare-compiled-symfony-facts)
+in the application's PHP runtime. Choose a Git-tracked PHP file and a method declared in it.
+For example, run this on the Docker host from the checkout root, replacing both arguments with
+your own controller and method.
+
+```sh
+vendor/bin/symple-mago --trust-project-code verify src/Controller/DevelopmentController.php DevelopmentController/health
+```
+
+The host needs Git and Docker. The provider image supplies the MCP client. Verification uses
+a read-only checkout and temporary provider state. It inspects Symple's project binding without
+running saved commands, changing client configuration or saving trust. A first run can build the image.
+
+After host checks, the provider returns JSON. Exit 0 requires `checks.symbol` to be `resolved`
+and all prior checks to pass. Incomplete verification exits 2. Invalid arguments, missing files
+and Docker startup failures can stop the launcher before it produces JSON.
+
+| Check | What to do if it fails |
+| --- | --- |
+| `installation`, `configuration`, `binding` | Check the image, Mago config and generated `mcp.json`. After moving a checkout, review the host command and `--project-root` in both the project and client bindings. Setup preserves existing files. |
+| `symfony_wiring` | Run `symple prepare --trust-project-code` in application PHP after source, service or dependency edits, then repeat the exact lookup. |
+| `analyzer` | Check the active extension hosts and worker startup. Serena reads the workspace `mago.toml`. If you use `--config`, make sure the workspace configuration also loads the prepared wiring. |
+| `launcher`, `language_server` | Check MCP startup and whether Mago can return a symbol overview for the selected file. Check source paths and exclusions. |
+| `symbol` | `missing` means the server returned an empty lookup after the file overview worked. Confirm the exact `Class/method` in that file. `not_run` means an earlier check stopped verification. |
+
+A successful check proves a fresh provider session works. When adding or correcting a client binding,
+reload the client's server list or start a fresh client session if the project server is missing.
+An existing connection that resolves the same method can keep running.
+
 ## Inspect and change source
 
 `vendor/bin/symple-mago` mounts the checkout read-only by default. Application commands require `--trust-project-code`; mutating operations separately require `--write` before the command. Pass `--config FILE` (or set `SYMPLE_MAGO_CONFIG`) when using a non-default Mago configuration path.

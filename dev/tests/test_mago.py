@@ -150,6 +150,37 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
                     self.assertEqual(2, result.returncode, result.stderr)
                     self.assertFalse(self.log.exists())
 
+    def test_verify_requires_trust_configuration_and_a_tracked_php_file(self):
+        arguments = ("verify", "src/Example.php", "Example/run")
+        refused = self.invoke(*arguments)
+        self.assertEqual(2, refused.returncode)
+        self.assertIn("--trust-project-code", refused.stderr)
+        self.assertFalse(self.log.exists())
+        for invalid in (("--write", *arguments), ("verify",), ("verify", "../Example.php", "Example/run"),
+                        ("verify", "composer.json", "Example/run"), arguments):
+            with self.subTest(argv=invalid):
+                self.assertEqual(2, self.invoke("--trust-project-code", *invalid).returncode)
+                self.assertFalse(self.log.exists())
+        (self.project / "mago.toml").unlink()
+        missing = self.invoke("--trust-project-code", *arguments)
+        self.assertIn("mago.toml", missing.stderr)
+        self.assertIn("setup --apply", missing.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_verify_uses_temporary_serena_state_and_the_package_script(self):
+        source = "src/Example.php"
+        subprocess.run(["git", "init", "--quiet"], cwd=self.project, check=True)
+        subprocess.run(["git", "add", "--", source], cwd=self.project, check=True)
+        result = self.invoke("--trust-project-code", "verify", source, "Example/run", stdin="unrelated input",
+                             SYMPLE_MAGO_IMAGE=IMAGE, DOCKER_STATUS="2")
+        self.assertEqual(2, result.returncode)
+        call = self.docker_call()
+        self.assert_container(call["args"])
+        self.assertIn("/state:mode=1777", call["args"])
+        self.assertEqual(["python", "-I", "-", "--trust-project-code", str(self.project), "mago.toml", source, "Example/run"],
+                         call["args"][call["args"].index(DIGEST) + 1:])
+        self.assertEqual((WRAPPER.parents[1] / "resources/mago/serena/verify.py").read_text(), call["stdin"])
+
     def test_explicit_trust_does_not_grant_source_write_access(self):
         for arguments in (("analyze", "src/Example.php"), ("serena",)):
             with self.subTest(arguments=arguments):
