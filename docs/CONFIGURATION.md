@@ -2,6 +2,9 @@
 
 ## Composer installation
 
+**To opt out of automatic setup**, run `composer config --json extra.symple.auto-setup false` in the application before installing or upgrading.
+Otherwise development installs and updates can create Symple configuration and initialize Mate. Discovery can change skills and project instructions.
+
 Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
 Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
@@ -25,13 +28,14 @@ Install Symple as a development dependency. A clean `composer install --no-dev` 
 
 `minspec/symple` declares the executables `symple`, `symple-mago`, `symple-browser`. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 
-## Optional development setup
+## Manual development setup
 
 Run `vendor/bin/symple setup --format=json` to see the proposed configuration and installed dependency evidence for your application.
 
 Composer supplies the development tools listed above. Symfony Flex may unpack the debug and profiler packs into their component packages.
-By default, `extra.symple.auto-setup` is `false`. Symple waits for you to apply its configuration. Composer and Flex can still change project files.
-After reviewing the plan, run `vendor/bin/symple setup --apply` to apply the proposed configuration.
+With `extra.symple.auto-setup` set to `false`, Symple skips automatic setup and discovery. Composer and Flex can still change project files.
+After reviewing the plan, run `vendor/bin/symple setup --apply` to apply the proposed configuration once.
+To restore automatic setup on future development installs, run `composer config --json extra.symple.auto-setup true`.
 
 ## Per-application `extra.symple` options
 
@@ -45,7 +49,7 @@ Every directory, filename, MCP server key, module toggle, and automatic bootstra
 | `profiler-config` | `packages/dev/symple` | Config path stem under the Symfony config directory for fallback dev profiler settings |
 | `browser-bridge` | `.symple/browser.mjs` | Project-relative Playwright diagnostic bridge module |
 | `browser-output` | `var/symple/browser-diagnostics.json` | Default project-relative output path for headless browser diagnostics |
-| `auto-setup` | `false` | Opt-in automatic setup on Composer install/update (disabled by default) |
+| `auto-setup` | `true` | Configure the project and initialize and discover Mate on development installs and updates. Set to false for manual setup. |
 | `modules` | `mago, serena, browser, profiler, debug, maker, monolog` | Map of module names to booleans (all enabled by default) |
 
 ## Setup defaults

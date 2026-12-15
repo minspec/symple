@@ -463,6 +463,38 @@ def check_mate_application(application: Path, mate: list[str], vendor: str, bina
         raise RuntimeError("Mate inspected a different project or ignored its Composer directories")
 
 
+def add_autoload_markers(application: Path, manifest: dict) -> None:
+    """Exercise unrelated root and dependency files in a consumer without application scripts."""
+    dependency = application / "local-package"
+    dependency.mkdir()
+    package = {"name": "consumer/local-package", "version": "1.0.0"}
+    for directory, metadata in ((application, manifest), (dependency, package)):
+        metadata.setdefault("autoload", {}).setdefault("files", []).append("bootstrap.php")
+        (directory / "bootstrap.php").write_text("""<?php
+if (is_file(__DIR__.'/autoload.marker')) {
+    file_put_contents(__DIR__.'/autoload.marker', 'loaded');
+}
+""")
+    (dependency / "composer.json").write_text(json.dumps(package, indent=4) + "\n")
+    manifest["require"][package["name"]] = package["version"]
+    manifest["repositories"].append({"type": "path", "url": dependency.name, "options": {"symlink": True}})
+
+
+def check_automatic_hooks(name: str, arguments: list[str], application: Path) -> None:
+    # Observe only Composer's automatic hooks. CLI, Mate and Symfony commands load the application separately.
+    markers = (application / "autoload.marker", application / "local-package/autoload.marker")
+    for marker in markers:
+        marker.write_text("")
+    execute(name, [*composer_command(), *arguments, "--prefer-dist", "--no-interaction", "--no-progress"], application)
+    if loaded := [str(path.relative_to(application)) for path in markers if path.read_text()]:
+        raise RuntimeError(f"{name} ran unrelated Composer autoload.files during automatic setup: {loaded}")
+    execute("autoload.control", [os.environ.get("PHP_BIN", "php"), "-r", "require 'vendor/autoload.php';"], application)
+    for marker in markers:
+        if marker.read_text() != "loaded":
+            raise RuntimeError(f"The application autoloader did not exercise {marker.relative_to(application)}")
+        marker.unlink()
+
+
 @operation("consumer.update")
 def check_update(application: Path, archive: Path, old_marker: str,
                  new_marker: str, consumer_sources: dict[str, bytes]) -> None:
@@ -471,10 +503,9 @@ def check_update(application: Path, archive: Path, old_marker: str,
     panel = application / "templates/panel.html.twig"
     panel_content = panel.read_bytes()
     manifest = json.loads((application / "composer.json").read_text())
-    manifest["repositories"] = [archive_repository(archive)]
+    manifest["repositories"][0] = archive_repository(archive)
     (application / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
-    execute("composer.update", [*composer_command(), "update", PACKAGE_NAME, "--prefer-dist",
-             "--no-interaction", "--no-progress"], application)
+    check_automatic_hooks("composer.update", ["update", PACKAGE_NAME], application)
     installed = application / "vendor" / PACKAGE_NAME
     metadata = json.loads((application / "vendor/composer/installed.json").read_text())
     installed_package = next(package for package in metadata["packages"] if package["name"] == PACKAGE_NAME)
@@ -596,6 +627,39 @@ def create_consumer_fixture(application: Path, revision: str) -> dict:
     return manifest
 
 
+@operation("consumer.manual-setup")
+def check_manual_setup(application: Path, manifest: dict, php: str) -> None:
+    """An explicit opt-out survives Composer installs before and after manual Mate initialization."""
+    import environment_acceptance as environment
+
+    application.mkdir()
+    manual = copy.deepcopy(manifest)
+    manual["extra"]["symple"] = {"auto-setup": False}
+    manual["require-dev"][PACKAGE_NAME] = "0.0.*"
+    (application / "composer.json").write_text(json.dumps(manual, indent=4) + "\n")
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        (application / name).write_text(f"# Project rules for {name}\n")
+    before = environment.snapshot(application)
+    install = [*composer_command(), "install", "--prefer-dist", "--no-interaction", "--no-progress"]
+    execute("composer.install-manual", install, application)
+    after = environment.snapshot(application)
+    del after["composer.lock"]
+    if after != before or any(os.path.lexists(application / path) for path in (".symple", "mate", "mago.toml")):
+        raise RuntimeError("Opting out of automatic setup changed project files during installation")
+    preview = environment.operation(application, php, "setup")
+    if preview["data"]["config"]["auto_setup"] is not False or preview["changes"]:
+        raise RuntimeError("The setup preview ignored the project's opt-out")
+    environment.operation(application, php, "setup", "--apply")
+    if not (application / ".symple/mcp.json").is_file() or not (application / "mago.toml").is_file():
+        raise RuntimeError("Opting out of automatic setup prevented an explicit setup")
+    execute("mate.init", [php, "vendor/bin/mate", "init", "--no-interaction"], application)
+    (application / "AGENTS.md").write_text("# Instructions maintained outside Mate\n")
+    before = environment.snapshot(application)
+    execute("composer.reinstall-manual", install, application)
+    if environment.snapshot(application) != before:
+        raise RuntimeError("Composer refreshed an initialized Mate project despite the explicit opt-out")
+
+
 @operation("consumer-lifecycle")
 def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: bool = False) -> None:
     import environment_acceptance as environment
@@ -612,6 +676,11 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     manifest["config"]["vendor-dir"] = "./vendor"
     manifest["autoload"]["psr-4"]["App\\"] = "./src/"
     del manifest["require-dev"][PACKAGE_NAME]
+    php = os.environ.get("PHP_BIN", "php")
+    manual = temporary / "manual"
+    check_manual_setup(manual, manifest, php)
+    discard_passed_scenario(manual)
+    add_autoload_markers(application, manifest)
     manifest["extra"]["ai-mate"]["skills"] = ["project-skills"]
     consumer_sources = write_consumer_skills(application)
     manifest_path.write_text(json.dumps(manifest, indent=4) + "\n")
@@ -619,31 +688,25 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     instructions_path = application / "AGENTS.md"
     instructions_path.write_text(custom_instructions)
     (application / "CLAUDE.md").write_text("# Application conventions\n\nKeep the project's panel layout.\n")
-    execute("composer.require", [*composer_command(), "require", "--dev", f"{PACKAGE_NAME}:0.0.*",
-             "--prefer-dist", "--no-interaction", "--no-progress"], application)
+    check_automatic_hooks("composer.require", ["require", "--dev", f"{PACKAGE_NAME}:0.0.*"], application)
     after = json.loads(manifest_path.read_text())
     if after["require"] != manifest["require"] or set(after["require-dev"]) != {PACKAGE_NAME}:
         raise RuntimeError("Requiring minspec/symple changed application dependency roots beyond the dev package itself")
     installed = application / "vendor" / PACKAGE_NAME
     if installed.is_symlink() or not installed.is_dir():
         raise RuntimeError("Independent consumer must install the archive, not a source symlink")
-    # Default auto-setup is false: installing the package must not write setup files,
-    # initialize Mate, or mutate AGENTS.md / CLAUDE.md.
-    for untouched in ("mago.toml", ".symple", "mate/config.php", "mate/extensions.php"):
-        if (application / untouched).exists():
-            raise RuntimeError(f"Default auto-setup: false must not write {untouched} on Composer install")
-    if instructions_path.read_text() != custom_instructions:
-        raise RuntimeError("Default auto-setup: false must not edit AGENTS.md on Composer install")
-    if (application / "CLAUDE.md").read_text() != "# Application conventions\n\nKeep the project's panel layout.\n":
-        raise RuntimeError("Default auto-setup: false must not edit CLAUDE.md on Composer install")
+    environment.check_automatic_setup(application, php)
+    if not (application / "CLAUDE.md").read_text().startswith("# Application conventions\n\nKeep the project's panel layout.\n"):
+        raise RuntimeError("Mate initialization replaced the consumer's existing CLAUDE.md instructions")
     check_mate_versions(application)
     execute("mago.help", ["vendor/bin/symple-mago", "--help"], application)
-    php = os.environ.get("PHP_BIN", "php")
     mate = [php, "vendor/bin/mate"]
-    # Explicit Mate initialization after default opt-in install.
-    execute("mate.init", [*mate, "init", "--no-interaction"], application)
-    execute("mate.discover", [*mate, "discover", "--composer", "--no-interaction"], application)
+    # Verify the first task before any explicit setup, Mate initialization or discovery.
     check_install_handoff(application, php, consumer_sources, old_marker)
+    # A repeated install with an incomplete Mate scaffold must initialize and rediscover the extension.
+    (application / "mate/extensions.php").unlink()
+    check_automatic_hooks("composer.reinstall", ["install"], application)
+    check_mate_application(application, mate, "vendor", "vendor/bin")
     environment.setup(application, php)
     first_instructions = instructions_path.read_text()
     if not first_instructions.startswith(custom_instructions):
@@ -676,8 +739,7 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     print("Production: the deployed application renders with development dependencies omitted.")
 
     # Restore the dev installation from its lock before testing permanent removal.
-    execute("composer.restore-dev", [*composer_command(), "install", "--prefer-dist",
-                                     "--no-interaction", "--no-progress"], application)
+    check_automatic_hooks("composer.restore-dev", ["install"], application)
     check_removal(application, php, consumer_sources, new_marker)
 
 

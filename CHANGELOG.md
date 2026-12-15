@@ -7,22 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
 ### Changed
 
-- Added host, application and combined Symfony Docker modes to `environment` and `symple_environment`.
-  Native probes remain the default. Failed Mate discovery now reports PHP version mismatches.
-
-### Fixed
-
-- Clarified how to preserve root instructions during Mate discovery and match browser and Turbo
-  requests to their Symfony profiles in Docker.
-- Documented and tested a fresh Symfony Flex install with runtime Twig and Monolog bundles, scoped
-  Mate beta requirements and a clean production install without development dependencies.
+- **Before installing or upgrading**, run `composer config --json extra.symple.auto-setup false`
+  in the application if you want manual setup. Development installs and updates now configure
+  Symple and initialize and discover Mate by default, including on upgrades with no explicit setting.
+  Mate can update Composer metadata, project instructions and installed skills. An explicit `false`
+  skips Symple's automatic setup and discovery. Existing files stay in place.
 
 ### Added
 
-- Added `symple-mago --trust-project-code verify FILE CLASS/METHOD` to check the host binding,
-  Symfony wiring and a real PHP method lookup in a fresh Serena session.
+- `environment` and `symple_environment` can check the Docker host and application PHP separately
+  or combine both reports in Symfony Docker. Native checks remain the default.
+- `symple-mago --trust-project-code verify FILE CLASS/METHOD` checks the host binding, Symfony
+  wiring and a real PHP method lookup in a fresh Serena session.
+
+### Fixed
+
+- Automatic Mate initialization and discovery no longer start the application's Composer
+  autoloader. This keeps unrelated packages' startup files out of both steps.
+- Mate discovery now reports PHP version mismatches. A failed application startup preserves
+  execution evidence in the combined report.
+- The Symfony Flex installation steps keep Twig and Monolog available in production and limit
+  beta allowances to four Mate packages. The fresh-install test verifies that the application boots
+  without development dependencies.
+- The onboarding guide explains how to preserve root instructions during Mate discovery and
+  match browser and Turbo requests to their Symfony profiles in Docker.
 
 ## [0.2.0] - 2026-12-11
 
@@ -80,7 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pinned Serena `filelock` (`4.3.3`) with `uv.lock` auditing (`tools/audit-uv-lock.py`) and strict
   execution-trust (`--trust-project-code`) and write (`--write` / `setup --apply`) boundaries.
 
-[Unreleased]: https://github.com/minspec/symple/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/minspec/symple/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/minspec/symple/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/minspec/symple/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/minspec/symple/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/minspec/symple/releases/tag/0.1.0

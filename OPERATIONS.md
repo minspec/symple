@@ -10,27 +10,43 @@ For installation and `extra.symple` configuration examples, see [README.md](READ
 | Discover native Maker or Mate definitions | [Native capability metadata](#native-capability-metadata) |
 | Remove the development package or reconnect later | [Detach before removing symple](#detach-before-removing-symple) |
 
-Use these tools in the consuming application's checkout, under its instructions and authorized task scope. Run commands with its configured PHP runtime; in a containerized project, use the PHP container so installed extensions, paths and generated Symfony artifacts match the application.
+Run Composer, Symfony, Mate, native Mago and `symple prepare` in the application's PHP runtime.
+For a containerized application, run the Docker provider launcher and browser from the host checkout.
+Use the [split checks](#split-the-checks-between-the-host-and-application-php) to diagnose either side.
 
 The standalone CLI defaults project operations to the current directory. It requires a real `composer.json` and never searches parent directories. Select the intended application explicitly with `--project-root` when working across applications or worktrees. Mate binds the same operations to its `%mate.root_dir%`.
 
 ## Set up and inspect the development environment
 
-Follow the [installation guide](README.md#install) first. With `extra.symple.auto-setup: false` (the default),
-Symple leaves its configuration pending until you apply the plan. Composer and Flex still write project
-files. Mate discovery can update instructions and skills on subsequent installs if `mate/extensions.php`
-exists. Initialize Mate only if needed. Review the setup preview before applying it.
+**Before installing or upgrading**, run `composer config --json extra.symple.auto-setup false` in the
+application if you want to handle setup and Mate discovery yourself. Do this before following the
+[installation guide](README.md#install), especially if the checkout has separate host and container paths
+or you need to [preserve root instructions](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions).
+
+The default development install configures missing Symple files, initializes Mate if needed and runs
+discovery. Check the changes to Composer metadata, skills, `AGENTS.md` and `CLAUDE.md`. With automatic
+setup, you can call `vendor/bin/mate tools:call symple_project --format=json` immediately.
+
+Symple starts Mate with a separate class loader during automatic setup and discovery. This skips
+the application's and unrelated packages' `autoload.files` entries. Mate still loads its own project
+configuration and enabled extensions. Other Composer plugins and application scripts run independently.
+
+Inspect the checkout from the project root in application PHP.
 
 ```sh
-vendor/bin/mate init
-vendor/bin/mate discover --composer
-vendor/bin/symple setup --project-root=/app --format=json
-vendor/bin/symple setup --project-root=/app --apply --format=json
-vendor/bin/symple environment --project-root=/app --format=json
-vendor/bin/symple environment --project-root=/app --probe --trust-project-code --format=json
+vendor/bin/symple inspect --format=json
+vendor/bin/symple environment --format=json
 ```
 
-`--apply` writes the proposed project configuration for enabled modules and preserves existing application files. Set `extra.symple.auto-setup` to `true` in `composer.json` only if you want Composer install/update to initialize Mate and bootstrap missing configuration automatically.
+For manual setup, preview `vendor/bin/symple setup --format=json`. In a native checkout, repeat it
+with `--apply` after reviewing the files. For Symfony Docker use the host path example below.
+In a trusted project, `vendor/bin/symple environment --probe --trust-project-code --format=json`
+adds execution checks.
+
+Setting `extra.symple.auto-setup` to `false` stops Symple's automatic setup and discovery on future
+installs and updates. It preserves existing files. Use [detach](#detach-before-removing-symple)
+to remove managed integrations. Composer, Flex and other plugins can still change files.
+Run `composer config --json extra.symple.auto-setup true` to restore automatic setup.
 
 `minspec/symple` requires Symfony's debug pack and the Monolog Mate extension as part of its Composer installation. Symfony Flex can replace the debug pack and its nested profiler pack with direct component requirements. Setup and environment inspection report the installed components even when neither pack name appears in the lock. If a fork or the application itself provides or replaces a component, the report identifies which package satisfies Composer's constraint.
 
@@ -38,11 +54,15 @@ When Flex first applies a recipe for a development-only dependency during an `au
 
 `environment` reports per-module readiness and preparation state. `--probe` adds native execution checks and requires `--trust-project-code`. Probes also run Docker-backed version checks for Mago and Serena, which can acquire provider images on first use.
 
-`--client=none|claude|codex|custom` selects an optional Serena MCP registration. Use `--server-name` to override `extra.symple.server-name` and `--mcp-file` / `--mcp-format` for custom client files without colliding with sibling MCP servers. For setup executed in a PHP container, provide both the selected application path and the host checkout path:
+`--client=none|claude|codex|custom` selects an optional Serena MCP registration. Use `--server-name` to override `extra.symple.server-name` and `--mcp-file` / `--mcp-format` for custom client files without colliding with sibling MCP servers.
+
+For **Symfony Docker**, use the following setup preview from the host checkout. Supply both the application
+path inside the PHP service and the checkout path visible to the host. Choose the client before the first
+setup and repeat the command with `--apply` after reviewing the plan.
 
 ```sh
-vendor/bin/symple setup --project-root=/app --host-project-root=/home/me/projects/app \
-    --client=codex --apply --format=json
+docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" \
+    --client=codex --format=json
 ```
 
 `--host-project-root` affects only generated MCP paths and client working-directory settings. Setup validates its path form but does not verify that host path from the container; `mcp_binding.verified` remains `false`.
@@ -101,7 +121,15 @@ and host path before making changes.
 
 ### Custom Composer directories
 
-With a project-local custom `vendor-dir`, invoke `symple mate` in Composer's configured binary directory. Mate 1.0 Beta1 resolves extension files under `<application>/vendor`; during a development install, `symple` creates a tracked relative `vendor` compatibility link only when `extra.symple.auto-setup` is `true` and the path is unused, preserving any pre-existing directory, file, or foreign symlink. With the default `auto-setup: false`, no `vendor` link is created automatically: standalone `<bin-dir>/symple` commands work without it, while Mate requires either creating a relative `vendor` symlink pointing to the configured `vendor-dir` before running `<bin-dir>/symple mate init` and `<bin-dir>/symple mate discover --composer` or opting into `extra.symple.auto-setup: true`. `symple detach --apply` and Composer plugin uninstall remove only an identifiable `symple`-created compatibility link.
+With a project-local custom `vendor-dir`, invoke `symple mate` in Composer's configured binary directory.
+Mate 1.0 Beta1 resolves extension files under `<application>/vendor`. During automatic setup, Symple
+creates a relative `vendor` compatibility link if the path is unused. It preserves any existing
+directory, file or foreign symlink.
+
+With `auto-setup: false`, standalone `<bin-dir>/symple` commands work without this link. For manual Mate
+setup, first ensure that `vendor` points to the configured `vendor-dir`, then run `<bin-dir>/symple mate init`
+and `<bin-dir>/symple mate discover --composer`. Detach and plugin removal only remove a link that
+Symple can identify as its own.
 
 ## Prepare the providers on the Docker host
 
@@ -164,13 +192,16 @@ vendor/bin/symple-mago --trust-project-code serena
 
 ## Prepare compiled Symfony facts
 
+Run preparation from the project root in application PHP. In Symfony Docker, prefix the command
+with `docker compose exec -T php`. Repeat it after source, test, configuration or dependency changes.
+
 ```sh
-vendor/bin/symple prepare --project-root=/app --trust-project-code --format=json
+vendor/bin/symple prepare --trust-project-code --format=json
 ```
 
 Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.61.0` and `byte-kitsune/mago-symfony-wiring:1.3.1`.
 
-Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks hash tracked application source, configuration, Composer autoload paths, Composer metadata, SDK/wiring source, and root Mago config while excluding `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
+Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks cover application source, tests, configuration, Composer autoload paths and metadata, SDK and wiring source, and the root Mago config. New files in those source directories count even before Git tracks them. The checks exclude `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
 
 ## Diagnose a request
 
@@ -181,11 +212,18 @@ Successful preparation activates `<state-dir>/mago/config.toml` and publishes th
 
 ## Browser diagnostics
 
-Run a quick headless visit against a running HTTP(S) application with no application npm dependency required:
+Run a headless visit from the host with Node.js 20+ and npm or use `--docker`. The standalone
+browser manages its own dependencies. Read the capture with the CLI in application PHP.
 
 ```sh
-vendor/bin/symple-browser http://127.0.0.1:8000/
+vendor/bin/symple-browser --output var/symple/browser-diagnostics.json http://127.0.0.1:8000/
 vendor/bin/symple browser-diagnostics var/symple/browser-diagnostics.json --format=json
+```
+
+For Mate, read the same file with the following tool. In Docker, share the capture directory
+between the host and PHP service as shown in the [browser walkthrough](https://minspec.github.io/symple/onboarding/#share-one-directory-with-the-php-service).
+
+```sh
 vendor/bin/mate tools:call symple_browser_diagnostics --path=var/symple/browser-diagnostics.json --format=json
 ```
 

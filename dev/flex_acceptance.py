@@ -9,7 +9,7 @@ import secrets
 import shlex
 import shutil
 
-from environment_acceptance import operation, run
+from environment_acceptance import check_automatic_setup, operation, run
 from lifecycle_events import operation as observe
 
 
@@ -40,7 +40,7 @@ def check_fresh(root: Path, php: str, composer: list[str], candidate: dict, comm
         raise RuntimeError("The advertised install did not lock the tested development archive")
     if not {"symfony/twig-bundle", "symfony/monolog-bundle"} <= {row["name"] for row in lock["packages"]}:
         raise RuntimeError("The fresh Flex application's runtime bundles must survive --no-dev")
-    operation(root, php, "inspect")
+    check_automatic_setup(root, php)
     production = check_production_install(root, php, composer, set(dev), "production")
     if (production / "vendor/bin/symple").exists():
         raise RuntimeError("The clean production install exposed the Symple development executable")

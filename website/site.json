@@ -5,7 +5,7 @@
     "hero_title": "minspec/symple",
     "title": "Mago, Serena, Headless Browser & Mate Tooling for Symfony",
     "description": "Configurable Symfony Composer dev plugin providing Mago static analysis, Serena PHP navigation, headless browser diagnostics, and Symfony AI Mate tooling.",
-    "hero_lead": "Equip any Symfony 7.4+ or 8.x application with Mago static analysis, Serena PHP code intelligence, headless Chromium request diagnostics, and Symfony AI Mate workflows — with explicit opt-in setup and dev-only package installation.",
+    "hero_lead": "Symple is a standalone Composer plugin for Symfony 7.4 and 8.x. Analyze PHP with Mago, navigate code with Serena and match browser requests to Symfony profiles. Start with the CLI or connect Symfony AI Mate.",
     "og_image_alt": "minspec/symple — Mago, Serena, and Browser Diagnostics for Symfony",
     "repository": "https://github.com/minspec/symple",
     "packagist": "https://packagist.org/packages/minspec/symple",
@@ -16,7 +16,7 @@
     "badges": [
         "PHP 8.4+",
         "Symfony 7.4 / 8.x",
-        "Opt-in Setup",
+        "Automatic setup",
         "MIT License"
     ],
     "product_nav": [
@@ -34,9 +34,9 @@
     ],
     "install": {
         "heading": "Install in a fresh Symfony Flex application",
-        "intro": "From the project root, keep Twig and Monolog available in production. The commands allow beta releases for four Mate packages. Review both Composer plugins before proceeding. Approving Symple and the Mate Composer plugin lets them run code during installation.",
-        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
-        "followup": "Review the Composer and Flex changes. Preview Symple configuration with `vendor/bin/symple setup --format=json`. See the install guide for Mate discovery and a clean production check."
+        "intro": "Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
+        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
+        "followup": "Review the changes and run `vendor/bin/symple inspect --format=json`. With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly. The install guide covers manual setup and Symfony Docker."
     },
     "at_a_glance": {
         "heading": "At a glance",
@@ -45,7 +45,7 @@
             { "term": "Package", "value": "`minspec/symple` (`type: composer-plugin`)" },
             { "term": "PHP & Symfony", "value": "PHP 8.4+, Symfony 7.4 LTS or 8.x" },
             { "term": "Executables", "value": "`vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`" },
-            { "term": "Mate tools", "value": "`symple_project`, `symple_environment`, `symple_browser_diagnostics`" },
+            { "term": "Mate tools", "value": "`symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_tools`, `symple_browser_diagnostics`" },
             { "term": "Mate skills", "value": "`mate-symple-setup`, `mate-symple-build`, `mate-symple-verify`" }
         ]
     },
@@ -55,12 +55,12 @@
         {
             "title": "Mago static analysis & Symfony wiring",
             "slug": "docs",
-            "description": "Run Mago formatting, linting, and static analysis with compiled Symfony container wiring via `vendor/bin/symple-mago` natively or in Docker."
+            "description": "Prepare Symfony service information in application PHP. Run Mago with `vendor/bin/mago` natively or `vendor/bin/symple-mago` on the Docker host."
         },
         {
             "title": "Serena PHP MCP / LSP navigation",
             "slug": "onboarding",
-            "description": "Launch a container-isolated Serena language server backed by Mago for accurate symbol, reference, and definition navigation across Symfony projects."
+            "description": "Verify a PHP method in a fresh Serena session, then connect an MCP client to navigate symbols, references and definitions."
         },
         {
             "title": "Headless browser diagnostics",
@@ -79,13 +79,13 @@
             "section": "Getting started",
             "file": "README.md",
             "title": "Install & overview",
-            "description": "Install minspec/symple, understand opt-in auto-setup, and explore the bundled binaries, Mate tools, and skills."
+            "description": "Choose automatic or manual setup before installing, verify the application and try the CLI and Mate tools."
         },
         "onboarding": {
             "section": "Getting started",
             "file": "docs/AGENT-ONBOARDING.md",
             "title": "Agent onboarding",
-            "description": "Step-by-step setup for Symfony applications: previewing setup plans, initializing Mate, preparing wiring, and capturing browser diagnostics."
+            "description": "Preview setup, check host and container runtimes, verify a PHP method and trace a browser visit with or without Mate."
         },
         "docs": {
             "section": "Reference",

@@ -56,6 +56,23 @@ def snapshot(root: Path) -> dict[str, str]:
     return result
 
 
+def check_automatic_setup(root: Path, php: str) -> None:
+    """Verify the default Composer handoff before an explicit setup can repair missing files."""
+    manifest = json.loads((root / "composer.json").read_text())
+    inspected = operation(root, php, "inspect")
+    if ("auto-setup" in manifest.get("extra", {}).get("symple", {})
+            or inspected["data"]["config"]["auto_setup"] is not True):
+        raise RuntimeError("The application did not get automatic setup from the package default")
+    for name in ("mago.toml", ".symple/mago/config.toml", ".symple/mago/worker.php",
+                 ".symple/browser.mjs", ".symple/mcp.json", ".symple/setup-ownership.json",
+                 "mate/config.php", "mate/extensions.php"):
+        if not (root / name).is_file():
+            raise RuntimeError("Automatic setup omitted " + name)
+    binding = json.loads((root / ".symple/mcp.json").read_text())["mcpServers"]["symple-mago"]
+    if "--trust-project-code" in binding["args"] or "--write" in binding["args"]:
+        raise RuntimeError("Automatic setup saved project execution or write permission")
+
+
 @observe("consumer.setup")
 def setup(root: Path, php: str) -> None:
     """Configure the installed stack and preserve the application's existing decisions."""

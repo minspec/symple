@@ -41,7 +41,7 @@ final class ConfigurationGuide
             'profiler-config' => [$defaultConfig->profilerStem, 'Config path stem under the Symfony config directory for fallback dev profiler settings'],
             'browser-bridge' => [$defaultConfig->browserBridge, 'Project-relative Playwright diagnostic bridge module'],
             'browser-output' => [$defaultConfig->browserOutput, 'Default project-relative output path for headless browser diagnostics'],
-            'auto-setup' => [$defaultConfig->autoSetup, 'Opt-in automatic setup on Composer install/update (disabled by default)'],
+            'auto-setup' => [$defaultConfig->autoSetup, 'Configure the project and initialize and discover Mate on development installs and updates. Set to false for manual setup.'],
             'modules' => [implode(', ', Config::ALL_MODULES), 'Map of module names to booleans (all enabled by default)'],
         ] as $key => [$value, $description]) {
             $rendered = is_string($value)
@@ -79,6 +79,9 @@ final class ConfigurationGuide
 
             ## Composer installation
 
+            **To opt out of automatic setup**, run `composer config --json extra.symple.auto-setup false` in the application before installing or upgrading.
+            Otherwise development installs and updates can create Symple configuration and initialize Mate. Discovery can change skills and project instructions.
+
             Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
             Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
@@ -88,13 +91,14 @@ final class ConfigurationGuide
 
             `minspec/symple` declares the executables %s. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 
-            ## Optional development setup
+            ## Manual development setup
 
             Run `vendor/bin/symple setup --format=json` to see the proposed configuration and installed dependency evidence for your application.
 
             Composer supplies the development tools listed above. Symfony Flex may unpack the debug and profiler packs into their component packages.
-            By default, `extra.symple.auto-setup` is `false`. Symple waits for you to apply its configuration. Composer and Flex can still change project files.
-            After reviewing the plan, run `vendor/bin/symple setup --apply` to apply the proposed configuration.
+            With `extra.symple.auto-setup` set to `false`, Symple skips automatic setup and discovery. Composer and Flex can still change project files.
+            After reviewing the plan, run `vendor/bin/symple setup --apply` to apply the proposed configuration once.
+            To restore automatic setup on future development installs, run `composer config --json extra.symple.auto-setup true`.
 
             ## Per-application `extra.symple` options
 

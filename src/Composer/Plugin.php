@@ -15,18 +15,18 @@ use Composer\Script\Event;
 use Composer\Script\ScriptEvents;
 use Minspec\Symple\ApplicationFiles;
 use Minspec\Symple\Config;
-use Minspec\Symple\Operations;
+use Minspec\Symple\EnvironmentSetup;
 use Minspec\Symple\Preparation\ProjectPath;
 use Minspec\Symple\ProjectInspector;
 use Minspec\Symple\SetupOwnership;
+use Minspec\Symple\SymfonyPreparation;
 use Symfony\AI\Mate\ComposerPlugin\MatePlugin;
 use Symfony\Component\Process\Process;
 
 /**
  * Composer plugin for minspec/symple.
  *
- * File setup is opt-in (extra.symple.auto-setup: true) so installing the package
- * never mutates application configuration without explicit consent.
+ * Development installs bootstrap Symple and Mate unless extra.symple.auto-setup is false.
  */
 final class Plugin implements PluginInterface, EventSubscriberInterface
 {
@@ -85,6 +85,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     public function initialize(Event $event): void
     {
+        $this->mateReady = false;
         $root = $this->applicationRoot($event);
         if (null === $root) {
             return;
@@ -94,38 +95,31 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
         $manifest = $manifestFile->read();
         $cfg = Config::fromComposer(is_array($manifest) ? $manifest : []);
 
-        if ($cfg->autoSetup && null === $this->developmentRecipes
+        // Take over discovery even when disabled so an existing Mate project also stays untouched.
+        $this->removeNativeDiscovery($composer);
+        if (!$cfg->autoSetup) {
+            return;
+        }
+
+        if (null === $this->developmentRecipes
             && null !== $this->developmentRecipes = DevelopmentRecipes::capture($composer, $root)) {
             $dispatcher = $composer->getEventDispatcher();
             $dispatcher->addListener(ScriptEvents::POST_INSTALL_CMD, [$this->developmentRecipes, 'configure']);
             $dispatcher->addListener(ScriptEvents::POST_UPDATE_CMD, [$this->developmentRecipes, 'configure']);
         }
 
-        $this->removeNativeDiscovery($composer);
         $paths = $this->mateDirectories($event, $root);
         if (null === $paths) {
             return;
         }
         [$vendor, $bin] = $paths;
 
-        if (!$cfg->autoSetup) {
-            if (!is_file($root.'/mate/extensions.php')) {
-                return;
-            }
-            if ('vendor' !== $vendor && !MateVendorLink::available($root, $vendor)) {
-                return;
-            }
-            if (null === $composer->getRepositoryManager()->getLocalRepository()->findPackage('symfony/ai-mate', '*')) {
-                return;
-            }
-            $this->mateReady = true;
-
-            return;
-        }
-
-        $ownership = new SetupOwnership(new ApplicationFiles(new ProjectInspector()));
+        $inspector = new ProjectInspector();
+        $ownership = new SetupOwnership(new ApplicationFiles($inspector));
         if (!$ownership->hasRecordedSetup($root, $cfg)) {
-            $result = Operations::create()->run('setup', ['project_root' => $root, 'apply' => true]);
+            // The CLI response's InstalledVersions lookup can load the application's installed.php.
+            $setup = new EnvironmentSetup($inspector, new SymfonyPreparation($inspector));
+            $result = $setup->setup($root, apply: true);
             if ('failed' === $result['status']) {
                 throw new \RuntimeException($result['summary']);
             }
@@ -272,7 +266,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
 
     private function runMate(Event $event, string $root, string $vendor, string ...$arguments): void
     {
-        $process = new Process([PHP_BINARY, __DIR__.'/../../resources/composer/run-mate.php', $root.'/'.$vendor.'/autoload.php', ...$arguments, '--no-interaction'], $root);
+        $process = new Process([PHP_BINARY, __DIR__.'/../../resources/composer/run-mate.php', $root.'/'.$vendor, ...$arguments, '--no-interaction'], $root);
         $process->mustRun();
         $event->getIO()->write($process->getOutput(), true, 'init' === $arguments[0] ? IOInterface::VERBOSE : IOInterface::NORMAL);
     }
