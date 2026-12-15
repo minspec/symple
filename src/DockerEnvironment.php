@@ -73,9 +73,11 @@ final readonly class DockerEnvironment
         // Exit 2 carries ordinary incomplete application probes. Keep their evidence.
         if ('environment' !== ($response['operation'] ?? null) || 'application' !== ($data['runtime'] ?? null)
             || !is_array($data['probes'] ?? null) || !isset($data['probes']['mate'])
+            || !is_bool($data['project_code_executed'] ?? null)
             || !in_array($command['exit_code'], [0, 2], true) || $command['output_truncated']
             || (0 === $command['exit_code'] ? 'completed' : 'incomplete') !== ($data['status'] ?? null)) {
-            return $context + self::failure($command['reason'] ?? 'invalid_response',
+            // Once Compose has been asked to run PHP, even a failed autoloader can have executed project code.
+            return $context + ['project_code_executed' => true] + self::failure($command['reason'] ?? 'invalid_response',
                 'Check the PHP runtime, application root and installed Symple version with the recorded Compose command.') + $command;
         }
 

@@ -64,7 +64,7 @@ final class EnvironmentStatus
             'status' => 'incomplete' === $host['status'] || 'incomplete' === $application['status'] ? 'incomplete' : 'completed',
             'summary' => $probe ? 'See host and application results for each check.' : 'Host files inspected. Compose will run only with trusted probes.',
             'root' => $root,
-            'project_code_executed' => $host['project_code_executed'] || ($application['project_code_executed'] ?? false),
+            'project_code_executed' => $host['project_code_executed'] || $application['project_code_executed'],
             'changes' => [],
             'runtimes' => ['host' => $host, 'application' => $application],
         ];

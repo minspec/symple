@@ -47,7 +47,7 @@ final class SplitEnvironmentTest extends TestCase
                 'compose port') echo '127.0.0.1:8443' ;;
                 'compose exec')
                     test "$3" = -T && test "$4" = --workdir && test "$7" = php && test "$8" = ./tools/bin/symple || exit 1
-                    if test -f broken; then exit 1; fi
+                    if test -f "$8"; then exec "$FIXTURE_PHP" "$8"; fi
                     shift 8
                     exec "$FIXTURE_PHP" "$FIXTURE_CLI" "$@"
                     ;;
@@ -158,24 +158,61 @@ final class SplitEnvironmentTest extends TestCase
         self::assertSame('tools/bin/mate', $mate['entry_point']);
     }
 
-    public function testAnApplicationStartupFailureStillReportsThePublishedPort(): void
+    public function testFailedApplicationStartupKeepsExecutionEvidenceAndPublishedPort(): void
     {
-        touch($this->root.'/broken');
-        $report = $this->inspect(exit: 2)['runtimes'];
-        self::assertSame('command_failed', $report['application']['reason']);
-        self::assertSame(8443, $report['host']['https_port']);
+        $this->disableHostTools();
+        file_put_contents($this->root.'/tools/bin/symple', <<<'PHP'
+            <?php
+            file_put_contents('application-ran', 'yes');
+            throw new RuntimeException('Startup failed before probing Mate.');
+            PHP);
+        $report = $this->inspect(exit: 2);
+        self::assertFileExists($this->root.'/application-ran');
         self::assertFileDoesNotExist($this->root.'/mate-ran');
+        self::assertSame('command_failed', $report['runtimes']['application']['reason']);
+        self::assertSame(8443, $report['runtimes']['host']['https_port']);
+        self::assertFalse($report['runtimes']['host']['project_code_executed']);
+        self::assertTrue($report['project_code_executed']);
+        self::assertTrue($report['runtimes']['application']['project_code_executed']);
     }
 
-    public function testNoExecutionWhenAllHostToolsAreDisabledAndDockerIsAbsent(): void
+    public function testNoExecutionWhenAllHostToolsAreDisabledAndComposeCannotLaunchPhp(): void
     {
+        $this->disableHostTools();
+        touch($this->root.'/stopped');
+        $report = $this->inspect(exit: 2);
+        self::assertSame('service_unavailable', $report['runtimes']['application']['reason']);
+        self::assertFalse($report['runtimes']['application']['project_code_executed']);
+        self::assertFalse($report['project_code_executed']);
+        self::assertStringNotContainsString('compose exec', file_get_contents($this->root.'/docker-ran'));
+
         unlink($this->root.'/docker');
-        file_put_contents($this->root.'/composer.json', json_encode([
-            'extra' => ['symple' => ['modules' => ['mago' => false, 'serena' => false, 'browser' => false]]],
-        ], JSON_THROW_ON_ERROR));
         $report = $this->inspect(exit: 2);
         self::assertSame([], $report['runtimes']['host']['probes']);
+        self::assertSame('docker_missing', $report['runtimes']['application']['reason']);
+        self::assertFalse($report['runtimes']['application']['project_code_executed']);
         self::assertFalse($report['project_code_executed']);
+    }
+
+    public function testAnApplicationResponseWithoutExecutionEvidenceIsIncomplete(): void
+    {
+        $this->disableHostTools();
+        file_put_contents($this->root.'/tools/bin/symple', <<<'PHP'
+            <?php
+            echo '{"operation":"environment","data":{"runtime":"application","status":"completed","probes":{"mate":{"status":"completed"}}}}';
+            PHP);
+        $report = $this->inspect(exit: 2);
+        self::assertSame('invalid_response', $report['runtimes']['application']['reason']);
+        self::assertTrue($report['runtimes']['application']['project_code_executed']);
+        self::assertTrue($report['project_code_executed']);
+    }
+
+    private function disableHostTools(): void
+    {
+        $path = $this->root.'/composer.json';
+        $composer = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        $composer['extra']['symple']['modules'] += ['mago' => false, 'serena' => false, 'browser' => false];
+        file_put_contents($path, json_encode($composer, JSON_THROW_ON_ERROR));
     }
 
     public function testMissingServicesImagesAndLaunchersHaveDifferentRecoverySteps(): void

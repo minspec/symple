@@ -74,6 +74,9 @@ of Symple with `--project-root="$PWD"`. Keep the Docker socket on the host.
 - `data.runtimes.application` reports the Compose invocation, PHP version, installed dependencies,
   Maker and Mate discovery, enabled debug and profiler checks, and Symfony wiring freshness.
   Run Composer, Mate, Symfony console and `symple prepare` in this runtime.
+  If Compose is asked to run PHP but no valid report comes back, Symple conservatively sets
+  `project_code_executed` to `true`. Project code may already have run during startup. A missing
+  Docker executable or stopped service leaves the application flag `false`.
 - Without `--probe`, the combined command inspects host files and previews the application invocation.
   No Compose command runs. With probes, exit 2 preserves evidence from the working side when
   the other side is incomplete. Inspect each failed probe's `reason` and `summary` and retry
