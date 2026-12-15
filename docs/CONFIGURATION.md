@@ -2,10 +2,8 @@
 
 ## Composer installation
 
-Installing `minspec/symple` with `composer require --dev` puts the package in your application's development dependencies.
-Composer checks the platform requirements and resolves the required packages against your application's own constraints.
-Running `composer install --no-dev` omits dev packages and binaries while `config.allow-plugins` and stability settings remain in `composer.json`.
-Follow [README.md](../README.md) for the installation command.
+Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
+Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
 | Direct requirement | Constraint |
 | --- | --- |
@@ -32,7 +30,7 @@ Follow [README.md](../README.md) for the installation command.
 Run `vendor/bin/symple setup --format=json` to see the proposed configuration and installed dependency evidence for your application.
 
 Composer supplies the development tools listed above. Symfony Flex may unpack the debug and profiler packs into their component packages.
-By default, `extra.symple.auto-setup` is `false`, so installation leaves application configuration untouched until you review and apply the plan.
+By default, `extra.symple.auto-setup` is `false`. Symple waits for you to apply its configuration. Composer and Flex can still change project files.
 After reviewing the plan, run `vendor/bin/symple setup --apply` to apply the proposed configuration.
 
 ## Per-application `extra.symple` options

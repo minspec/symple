@@ -907,11 +907,17 @@ def main() -> None:
             discard_passed_scenario(temporary / "consumer", temporary / "symple-0.0.0.tar", temporary / "symple-0.0.1.tar")
             candidate = archive_repository(archive, version=target)
             if not arguments.providers:
+                import flex_acceptance
+                site = json.loads(execute("git.install-guide", ["git", "show", f"{revision}:website/site.json"],
+                                          ROOT, capture=True))
+                with operation("consumer.fresh-install"):
+                    flex_acceptance.check_fresh(temporary / "fresh", os.environ.get("PHP_BIN", "php"), composer_command(),
+                                                candidate, site["install"]["command"])
+                discard_passed_scenario(temporary / "fresh", temporary / "fresh-production")
                 import mate_paths_acceptance
                 mate_paths_acceptance.check(temporary / "custom-paths", candidate, os.environ.get("PHP_BIN", "php"),
                                             composer_command(), operation_result, check_mate_application)
                 discard_passed_scenario(temporary / "custom-paths")
-                import flex_acceptance
                 flex_acceptance.check(temporary / "flex-consumer", os.environ.get("PHP_BIN", "php"), composer_command(),
                                       candidate, operation_result)
                 discard_passed_scenario(temporary / "flex-consumer", *temporary.glob("flex-consumer-*"))

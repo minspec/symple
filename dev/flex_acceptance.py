@@ -6,10 +6,47 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 
 from environment_acceptance import operation, run
 from lifecycle_events import operation as observe
+
+
+def check_fresh(root: Path, php: str, composer: list[str], candidate: dict, command: str) -> None:
+    """Exercise the advertised Composer sequence on a stable skeleton with Flex and default setup."""
+    run("composer.create-skeleton", [*composer, "create-project", "symfony/skeleton:7.4.*", root.name,
+                                    "--no-interaction", "--no-progress"], root.parent, timeout=600)
+    manifest = root / "composer.json"
+    project = json.loads(manifest.read_text())
+    project["repositories"] = [candidate]
+    manifest.write_text(json.dumps(project, indent=4) + "\n")
+    package = candidate["package"]
+    for step in command.split(" && "):
+        args = shlex.split(step)
+        if len(args) < 2 or args[0] != "composer" or args[1] not in {"config", "require"}:
+            raise RuntimeError("Expected Composer config or require in the published install command")
+        # An unreleased archive needs an explicit development constraint on this package alone.
+        if package["version"] == "dev-candidate":
+            args = [package["name"] + ":dev-candidate" if arg.startswith(package["name"] + ":") else arg
+                    for arg in args]
+        run("composer.fresh-" + args[1], [*composer, "--no-interaction", *args[1:]], root, timeout=600)
+
+    if json.loads(manifest.read_text()).get("minimum-stability", "stable") != "stable":
+        raise RuntimeError("The installation lowered the skeleton's project-wide stability")
+    lock = json.loads((root / "composer.lock").read_text())
+    dev = {row["name"]: row for row in lock["packages-dev"]}
+    if dev.get(package["name"], {}).get("dist", {}).get("url") != package["dist"]["url"]:
+        raise RuntimeError("The advertised install did not lock the tested development archive")
+    if not {"symfony/twig-bundle", "symfony/monolog-bundle"} <= {row["name"] for row in lock["packages"]}:
+        raise RuntimeError("The fresh Flex application's runtime bundles must survive --no-dev")
+    operation(root, php, "inspect")
+    production = check_production_install(root, php, composer, set(dev), "production")
+    if (production / "vendor/bin/symple").exists():
+        raise RuntimeError("The clean production install exposed the Symple development executable")
+    for task in (["cache:warmup"], ["lint:container"], ["lint:twig", "templates"]):
+        run("symfony.production-" + task[0], [php, "bin/console", *task, "--env=prod", "--no-debug"], production)
+    print("Fresh Flex install: the documented commands kept stable resolution and passed clean production checks.")
 
 
 @observe("consumer.flex-debug-pack")

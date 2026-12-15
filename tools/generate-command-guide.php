@@ -12,9 +12,9 @@ $arguments = array_slice($argv, 1);
 $usage = <<<'HELP'
     Usage: php tools/generate-command-guide.php [--check]
 
-    Generate the CLI reference in OPERATIONS.md and the Composer requirements,
-    development setup and provider defaults in docs/CONFIGURATION.md. With --check,
-    report stale guides and exit with status 1 without writing to either file.
+    Generate the README installation commands, CLI reference in OPERATIONS.md and
+    Composer configuration guide in docs/CONFIGURATION.md. With --check, report
+    stale guides and exit with status 1 without writing files.
     HELP;
 if (['--help'] === $arguments || ['-h'] === $arguments) {
     fwrite(STDOUT, $usage."\n");
@@ -69,7 +69,24 @@ $configuration = ConfigurationGuide::render(
     $root.'/bin/symple-mago',
     json_decode($filesystem->readFile($root.'/composer.json'), true, flags: JSON_THROW_ON_ERROR),
 );
+$readmeFile = $root.'/README.md';
+$readme = $filesystem->readFile($readmeFile);
+$site = json_decode($filesystem->readFile($root.'/website/site.json'), true, flags: JSON_THROW_ON_ERROR);
+$command = $site['install']['command'];
+$steps = str_replace(' && ', " &&\n", $command);
+$install = preg_replace_callback(
+    '~<!-- BEGIN SYMPLE INSTALL -->.*?<!-- END SYMPLE INSTALL -->~s',
+    static fn (): string => "<!-- BEGIN SYMPLE INSTALL -->\n\n```sh\n$steps\n```\n\n<!-- END SYMPLE INSTALL -->",
+    $readme,
+    count: $count,
+);
+if (1 !== $count || '' === trim($command)) {
+    fwrite(STDERR, "Expected one README install block and a website installation command.\n");
+    exit(1);
+}
+
 $targets = [
+    'README installation commands' => [$readmeFile, $install],
     'CLI command reference' => [$file, $updated],
     'Composer configuration guide' => [$configurationFile, $configuration],
 ];
