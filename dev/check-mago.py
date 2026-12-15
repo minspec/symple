@@ -203,6 +203,22 @@ async def check_installed(launcher: Path, root: Path) -> None:
     def graph_code():
         return f"json.dumps(s.lsp.get_symbol_references({graph_path!r}, {owner!r}, '__construct'))"
 
+    def verify_method(method="RepairProbe/total", *, wiring="fresh", lookup="resolved"):
+        # The archive consumer has no Git metadata. Give the probe an isolated index.
+        with tempfile.TemporaryDirectory() as index:
+            env = dict(os.environ, GIT_DIR=index, GIT_WORK_TREE=str(root))
+            subprocess.run(["git", "init", "--quiet"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "add", "--", source], cwd=root, env=env, check=True)
+            result = subprocess.run([launcher, "--trust-project-code", "verify", source, method],
+                                    cwd=root, env=env, text=True, capture_output=True, timeout=300)
+        report = json.loads(result.stdout)
+        checks = report["checks"]
+        assert result.returncode == (0 if lookup == "resolved" else 2), report
+        assert checks["symfony_wiring"] == wiring and checks["symbol"] == lookup, report
+        if lookup == "resolved":
+            assert checks["language_server"] == "mago" and checks["analyzer"] == "started", report
+        assert report["file"] == source and report["method"] == method, report
+
     try:
         # Native control uses the public, inert configuration supplied by setup.
         native = subprocess.check_output([php, "-r",
@@ -220,6 +236,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
             assert re.search(r"error|exception|read.only|disabled|no attribute", denied, re.I), denied
 
         generation = prepare()
+        binding = root / ".symple/mcp.json"
+        before_binding = binding.read_bytes()
+        verify_method()
+        verify_method("RepairProbe/missing", lookup="missing")
         status, diagnostics = analyze(launcher, root, source)
         expected = diagnostics.get(source, set())
         assert status == 1 and any(code == "invalid-return-statement" for code, _ in expected), (status, diagnostics)
@@ -242,6 +262,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
             configuration.write_text(configuration.read_text().replace(concrete, replacement))
             stale = await repl(graph_code(), allow_error=True)
             assert re.search(r"stale|prepare|preparation", stale, re.I), stale
+            await asyncio.to_thread(verify_method, wiring="stale_or_unavailable", lookup="not_run")
             # Recompile independently while the same Serena session remains alive.
             # The next graph query must restart its old worker and observe the new binding.
             renewed = await asyncio.to_thread(prepare)
@@ -250,6 +271,8 @@ async def check_installed(launcher: Path, root: Path) -> None:
             assert replacement.lower() in refreshed.get("body", set()), refreshed
             assert concrete.lower() not in refreshed.get("body", set()), refreshed
 
+        verify_method()
+        assert binding.read_bytes() == before_binding, "Verification changed the saved binding"
         status, fixed = analyze(launcher, root, source)
         assert status == 0 and not fixed.get(source), (status, fixed)
         runtime = subprocess.check_output([php, "-r",

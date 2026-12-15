@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documented and tested a fresh Symfony Flex install with runtime Twig and Monolog bundles, scoped
   Mate beta requirements and a clean production install without development dependencies.
 
+### Added
+
+- Added `symple-mago --trust-project-code verify FILE CLASS/METHOD` to check the host binding,
+  Symfony wiring and a real PHP method lookup in a fresh Serena session.
+
 ## [0.2.0] - 2026-12-11
 
 ### Changed
