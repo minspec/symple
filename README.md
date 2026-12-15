@@ -35,9 +35,13 @@ Preview the proposed files first.
 vendor/bin/symple setup --format=json
 ```
 
-To accept the plan, run `vendor/bin/symple setup --apply --format=json`. For Symfony AI Mate tools,
-run `vendor/bin/mate init` and `vendor/bin/mate discover --composer`. Review changes to `AGENTS.md`,
-`CLAUDE.md` and installed skills. Subsequent Composer installs can refresh discovery.
+To accept the plan, run `vendor/bin/symple setup --apply --format=json`.
+
+If your project maintains its own root instructions, follow the
+[Mate setup for existing projects](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions)
+before initialization. For default Mate setup, run `vendor/bin/mate init` and
+`vendor/bin/mate discover --composer`. Review changes to `AGENTS.md`, `CLAUDE.md` and installed skills.
+Subsequent Composer installs can refresh discovery.
 
 ### Verify a clean production install
 

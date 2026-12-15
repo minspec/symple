@@ -10,84 +10,290 @@ Start with the [installation guide](../README.md#install). Review the runtime bu
 beta requirements and both Composer plugin decisions with the application owner. Flex can update
 configuration even with Symple's automatic setup disabled. Check the clean production install.
 
-Initialize Mate if you plan to call its tools. Discovery can write `AGENTS.md`, `CLAUDE.md` and
-installed skills, including during later Composer installs. Review the diff and preview Symple's plan.
+Run PHP and Composer in the application's runtime. The Docker examples run from the host checkout
+with a Compose service named `php`, working directory `/app` and a user that can write as the checkout
+owner. For native PHP, run commands from the project root without the Compose prefix or either
+project path option.
 
 ```sh
-vendor/bin/mate init
-vendor/bin/mate discover --composer
-vendor/bin/symple setup --format=json
+docker compose exec -T php php -v
+docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" --format=json
 ```
 
-Apply the reviewed plan with `vendor/bin/symple setup --apply --format=json` when authorized.
+Review the proposed files before repeating the setup command with `--apply`. Customize paths, MCP
+server names and modules through [extra.symple](CONFIGURATION.md). For the browser test below,
+check that the plan includes the Playwright bridge, normally `.symple/browser.mjs`.
 
-Customize state directories, MCP server names, `mago.toml`, profiler config paths, browser bridge paths,
-or enabled modules through `extra.symple` in `composer.json` (see
-[docs/CONFIGURATION.md](CONFIGURATION.md)).
+## Discover Mate tools without changing root instructions
+
+Skip this section for standalone Symple commands. For Mate, choose where instructions should go
+**before initialization**. The following behavior was verified with Symfony AI Mate 1.0.0-BETA1.
+
+- `mate init -n` scaffolds `mate/` (including `config.php`, `.env`, `extensions.php` and
+  `AGENT_INSTRUCTIONS.md`), adds missing Composer metadata and a development autoloader, and
+  writes managed blocks in `AGENTS.md` and `CLAUDE.md` by default. `-n` accepts defaults.
+- `mate discover --composer` reconciles extensions, skills under `.agents/skills` and
+  `.claude/skills`, and generated instructions. `--composer` selects compact output.
+  Once `mate/extensions.php` exists, the Mate Composer plugin can repeat discovery on install
+  or update, so restoring the two root files once leaves them open to later changes.
+
+If those managed blocks are welcome, skip the redirection and run the initialization and discovery
+commands below. Otherwise, try this in a disposable checkout with your existing instructions first.
+This example assumes both files exist, the default vendor directory and no prior Mate configuration.
+The Composer command **replaces** `extra.ai-mate`. If it exists, merge the include and scan directory
+into the current settings instead. Preserve existing service configuration and skip `init` if already
+initialized.
+
+```sh
+before=$(sha256sum AGENTS.md CLAUDE.md)
+mkdir -p mate/generated
+docker compose exec -T php composer config --json extra.ai-mate \
+    '{"extension":false,"scan-dirs":["mate/src"],"includes":["mate/config.php"]}'
+```
+
+Create `mate/config.php` **before** running `init`. The Composer include makes Mate load this service
+override on the first invocation. Set the command an agent runs from the host and the application's
+PHP major.minor (here 8.5). Keep `mate.root_dir` pointing at the application. Only the writer of
+generated instructions gets a different directory. For native PHP use `vendor/bin/mate` as the
+invocation.
+
+```php
+<?php
+
+use Symfony\AI\Mate\Agent\AgentInstructionsMaterializer;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+
+return static function (ContainerConfigurator $container): void {
+    $container->parameters()
+        ->set('mate.invocation', 'docker compose exec -T php vendor/bin/mate')
+        ->set('mate.php_version', '8.5');
+
+    $container->services()->get(AgentInstructionsMaterializer::class)
+        ->arg('$rootDir', '%mate.root_dir%/mate/generated');
+};
+```
+
+Keep the configuration private (`chmod 600 mate/config.php`). Run initialization and discovery,
+then try a real tool. The Mate CLI is sufficient for this workflow.
+
+```sh
+docker compose exec -T php vendor/bin/mate init -n
+docker compose exec -T php composer dump-autoload
+docker compose exec -T php vendor/bin/mate discover --composer
+docker compose exec -T php vendor/bin/mate tools:call symple_project --format=json
+```
+
+With redirection, check for `AGENTS.md` and `CLAUDE.md` under `mate/generated/`. The summary from
+`init` can still name both files without their directory. Read the generated instructions at
+`mate/generated/mate/AGENT_INSTRUCTIONS.md`. To keep the usual path readable on systems supporting
+symlinks, move aside **only** the fresh scaffold at `mate/AGENT_INSTRUCTIONS.md` after review, then
+run `ln -s generated/mate/AGENT_INSTRUCTIONS.md mate/AGENT_INSTRUCTIONS.md`.
+
+Review the Composer changes. Refresh the lock hash if the manifest changed. With redirection enabled,
+verify the original files after discovery and again after a normal development install.
+
+```sh
+printf '%s\n' "$before" | sha256sum --check
+docker compose exec -T php composer update --lock --no-interaction
+docker compose exec -T php composer install --no-interaction
+docker compose exec -T php vendor/bin/mate tools:call symple_project --format=json
+printf '%s\n' "$before" | sha256sum --check
+```
+
+Expect two `OK` results each time. Review the skill changes separately. Repeat the checks when
+upgrading Mate, as this override depends on the installed service definition.
 
 ## Confirm which application the agent sees
 
-Ask the agent to run these read-only commands in the application's PHP environment from the directory
-containing `composer.json` (or from `vendor/bin/symple mate` when `vendor-dir` is relocated):
+Check the same checkout through the standalone CLI. With a custom `vendor-dir`, see the
+[Mate launcher instructions](../OPERATIONS.md#set-up-and-inspect-the-development-environment).
 
 ```sh
-vendor/bin/mate tools:call symple_project --format=json
-vendor/bin/symple environment --format=json
+docker compose exec -T php vendor/bin/symple inspect --format=json
+docker compose exec -T php vendor/bin/symple environment --format=json
 ```
 
-`vendor/bin/symple inspect --format=json` provides the same project metadata standalone without
-initializing Mate. `symple_project` (and `inspect`) reports the detected application root (`data.root`),
-Symfony/Composer paths, and resolved `extra.symple` settings. Compare `data.root` with the checkout
-serving your application (using container paths when PHP runs inside Docker). To inspect another checkout,
-pass `--project-root`.
+Compare `data.root` (under `untrusted_data` in Mate JSON), Symfony and Composer paths, and the
+resolved `extra.symple` settings with the checkout serving the application. Expect `/app` here.
 
 ## Connect an MCP client without collisions
 
-Connect Claude Code, Codex, or any custom JSON/TOML MCP client while preserving all existing sibling
-servers:
+Choose one client if needed. Preview its plan and repeat with `--apply` after review.
+Keep the absolute host path in local configuration.
 
 ```sh
 # Claude Code (.mcp.json)
-vendor/bin/symple setup --client=claude --apply --format=json
+docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" \
+    --client=claude --format=json
 
 # Codex (.codex/config.toml)
-vendor/bin/symple setup --client=codex --apply --format=json
+docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" \
+    --client=codex --format=json
 
 # Custom MCP client (JSON or TOML)
-vendor/bin/symple setup --client=custom --mcp-file=.cursor/mcp.json --server-name=app-mago --apply --format=json
+docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" \
+    --client=custom --mcp-file=.cursor/mcp.json --format=json
 ```
-
-Pass `--host-project-root=<host-path>` when setup runs inside a container whose mount path differs from
-the host path used by the MCP client.
 
 ## Prepare compiled Symfony container wiring
 
-Before asking Serena or Mago for Symfony-aware container and symbol analysis, prepare the compiled
-wiring artifacts:
+After reviewing the application, prepare compiled Symfony wiring for Serena or Mago.
 
 ```sh
-vendor/bin/symple prepare --trust-project-code --format=json
+docker compose exec -T php vendor/bin/symple prepare --project-root=/app --trust-project-code --format=json
 ```
 
 Read-only Mago static checks and Serena queries run without source write access unless `--write` is
 explicitly granted. Application code execution always requires explicit `--trust-project-code`.
 
-## Give the agent a read-only diagnostic task
+## Match a browser visit to a Symfony profile
 
-> Visit `/health` (or one route in this Symfony app) with
-> `vendor/bin/symple-browser http://127.0.0.1:8000/health`, then inspect the emitted capture using
-> `vendor/bin/symple browser-diagnostics --format=json` or `symple_browser_diagnostics`.
-> Report the HTTP status, any console/page/network errors, and the correlated Symfony profiler summary
-> (controller, route, and status) without modifying application files.
+Use a non-sensitive development route that returns HTTP 200. The stock welcome page can
+return 404. These examples use `/_probe` with a Turbo link named **Continue** to `/_probe/next`,
+which renders a **Done** heading. Substitute your routes and labels. Keep authentication and
+other sensitive paths out of saved profiles using the application's profiler exclusions. Keep
+captures, profiler data and local certificates out of version control and production images.
+
+### Share one directory with the PHP service
+
+Run `mkdir -p var/symple` as the checkout owner on the host **before** starting the service.
+If a container volume covers `/app/var`, add this narrower bind mount to the development Compose
+configuration. The optional loopback port supports a separate HTTP server for Chromium.
+
+```yaml
+services:
+  php:
+    volumes:
+      - ./var/symple:/app/var/symple
+    ports:
+      - "127.0.0.1::8081"
+    environment:
+      PROFILER_COLLECT: "1"
+```
+
+Recreate the service with `docker compose up -d php`. Symple's fallback dev profiler uses
+`PROFILER_COLLECT`. An existing application profiler policy takes precedence. Enable collection
+for the test routes through that policy. Turn it back off after testing.
+
+### Check HTTPS and run the browser on the host
+
+Find the published HTTPS port. For Caddy's local issuer, use the public root certificate from
+this development service for one request. Adapt the path and hostname to your installation.
+
+```sh
+https_port=$(docker compose port php 443)
+docker compose exec -T php cat /data/caddy/pki/authorities/local/root.crt > var/symple/local-ca.crt
+curl --fail --silent --show-error --cacert var/symple/local-ca.crt \
+    -o /dev/null -w '%{http_code}\n' "https://localhost:${https_port##*:}/_probe"
+```
+
+Expect 200. This curl option does not change Chromium's trust store. If Chromium already trusts
+the development certificate, export `PROBE_ORIGIN` with that HTTPS origin. Otherwise, for a local
+HTTP-compatible route, run the following in a separate terminal on the isolated development
+network using the loopback mapping above.
+
+```sh
+docker compose exec -T php php -S 0.0.0.0:8081 -t public
+```
+
+On the host, use Node.js 20+ and npm for the native browser. The packaged Docker browser also
+needs network access to the chosen origin. If a container cannot reach the host loopback port,
+use the native browser. Skip the first line when using HTTPS.
+
+```sh
+export PROBE_ORIGIN="http://$(docker compose port php 8081)"
+vendor/bin/symple-browser "$PROBE_ORIGIN/_probe"
+capture=var/symple/browser-diagnostics.json
+sha256sum "$capture"
+docker compose exec -T php sha256sum "$capture"
+```
+
+Both hashes should match. Use a project-relative path ending in `browser-diagnostics.json`
+even when passing an explicit path. A missing file in PHP often means a mount hid the host file.
+
+### Read the captured request
+
+```sh
+docker compose exec -T php vendor/bin/mate tools:call symple_browser_diagnostics \
+    --path="$capture" --format=json
+```
+
+Check `untrusted_data.data` for empty `pageErrors` and `requestFailures`, no dropped entries and
+a successful standalone `visit`. Select the exact `responses[]` row by URL, method, status and,
+when needed, request ID. An empty list means the capture has no same-origin response with an
+`X-Debug-Token`. Check profiler collection in the PHP process serving the request.
+
+Read that row's `profileUri` (replace `<token>` below). A later toolbar request can have the
+newest timestamp. On Mate 1.0.0-BETA1 the resource is under `[0].text.untrusted_data`. Check
+`token`, `url`, `method` and `status_code` against the capture's `token`, `url`, `method` and
+`status`. Follow the returned `collectors[].uri` for the request collector if present.
+
+```sh
+profile='symfony-profiler://profile/<token>'
+docker compose exec -T php vendor/bin/mate resources:read "$profile" --format=json
+docker compose exec -T php vendor/bin/mate resources:read "$profile/request" --format=json \
+    | jq '.[0].text.untrusted_data.summary | {route, method, path, status_code}'
+```
+
+The second command uses host `jq` to show only the request summary. Other collectors may put
+details under `data.raw`, as Twig did in the tested application. Inspect only what you need locally.
+
+### Verify a Turbo visit
+
+The standalone browser has its own private runtime. The bridge imports the separate
+[Playwright Test package](https://www.npmjs.com/package/%40playwright/test). Use an existing
+test workspace that resolves that import from `.symple/browser.mjs`. For a disposable checkout
+without a package manifest, first run `npm --prefix "$PWD" init -y` in the application root.
+Check that `npm prefix` names the intended project. Install the runner as a development dependency
+(tested with 1.66.0), then install Chromium separately. Set `test_package` to the scoped package
+name from the first import in `.symple/browser.mjs`.
+
+```sh
+npm --prefix "$PWD" install --save-dev --save-exact "${test_package:?set the Playwright Test package name}"
+npx playwright install chromium
+```
+
+Save this example as `probe.spec.mjs` next to `.symple/`. Disable Turbo prefetch on the test
+link with `data-turbo-prefetch="false"` for one unambiguous navigation. The event listener lives
+on the first page, so a full reload would lose it.
+
+```js
+import { test, expect } from './.symple/browser.mjs';
+
+test.use({ baseURL: process.env.PROBE_ORIGIN });
+
+test('visit with Turbo', async ({ page }) => {
+    const start = await page.goto('/_probe');
+    expect(start.status()).toBe(200);
+    await page.evaluate(() => {
+        window.addEventListener('turbo:load', () => { window.visited = location.pathname; });
+    });
+    await page.getByRole('link', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Done' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.visited)).toBe('/_probe/next');
+});
+```
+
+Enable the fixture on the host independently of the PHP setting. Playwright clears its output
+directory at startup, so use a dedicated subdirectory.
+
+```sh
+PROFILER_COLLECT=1 npx playwright test probe.spec.mjs --output=var/symple/tests --workers=1
+find var/symple/tests -name browser-diagnostics.json -print
+```
+
+Set `capture` to the path for that test and [read the captured request](#read-the-captured-request)
+again. The fixture records responses and errors without a standalone `visit`. Verify both 200
+responses against their own profiles, including the two routes. Report only the resulting status,
+routes and any failures. Stop the temporary HTTP server when done.
 
 ## Detach cleanly before removing the package
 
-When retiring `minspec/symple` from an application, preview and apply detachment first so only
-package-owned files and MCP entries are removed while customized files and sibling MCP servers stay
-intact:
+When retiring `minspec/symple`, review the detachment plan before applying it. Check that
+customized files and sibling MCP servers stay intact.
 
 ```sh
-vendor/bin/symple detach --format=json
-vendor/bin/symple detach --apply --format=json
-composer remove --dev minspec/symple
+docker compose exec -T php vendor/bin/symple detach --format=json
+docker compose exec -T php vendor/bin/symple detach --apply --format=json
+docker compose exec -T php composer remove --dev minspec/symple
 ```
