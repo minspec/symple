@@ -36,9 +36,8 @@ and coding agents never depend on internal guide slugs:
 - `/changelog/` (and `/changelog.md`) — Release history and notable changes
 - `/llms.txt` (plus `/llms-full.txt`, `/catalog.json`, `/sitemap.xml`, `/robots.txt`, `/release.json`) — Machine-readable index
 
-Merging any pull request into `main` runs `CI` and then publishes GitHub Pages automatically via
-`.github/workflows/release.yml` -> `.github/workflows/pages.yml` (tagged releases publish at `X.Y.Z`;
-other `main` merges publish from `main`).
+For publication and manual redeployment, see [Releases](../CONTRIBUTING.md#releases).
+The branch builds below are for local previews.
 
 ## Build locally
 
