@@ -19,6 +19,7 @@ final readonly class Config
     public const DEFAULT_MAGO_CONFIG = PreparationSnapshot::DEFAULT_MAGO_CONFIG;
     public const DEFAULT_PROFILER_STEM = 'packages/dev/symple';
     public const DEFAULT_BROWSER_OUTPUT = 'var/symple/browser-diagnostics.json';
+    public const DEFAULT_AUTO_SETUP = true;
     public const ALL_MODULES = ['mago', 'serena', 'browser', 'profiler', 'debug', 'maker', 'monolog'];
 
     /** @param array<string, bool> $modules */
@@ -29,7 +30,7 @@ final readonly class Config
         public string $profilerStem = self::DEFAULT_PROFILER_STEM,
         public string $browserBridge = self::DEFAULT_STATE_DIR.'/browser.mjs',
         public string $browserOutput = self::DEFAULT_BROWSER_OUTPUT,
-        public bool $autoSetup = false,
+        public bool $autoSetup = self::DEFAULT_AUTO_SETUP,
         public array $modules = [
             'mago' => true,
             'serena' => true,
@@ -69,7 +70,7 @@ final readonly class Config
             ? self::relativeOption($raw['browser-output'], 'browser-output')
             : self::DEFAULT_BROWSER_OUTPUT;
 
-        $autoSetup = false;
+        $autoSetup = self::DEFAULT_AUTO_SETUP;
         if (array_key_exists('auto-setup', $raw)) {
             if (!is_bool($raw['auto-setup'])) {
                 throw new \InvalidArgumentException('extra.symple.auto-setup must be a boolean.');

@@ -128,7 +128,7 @@ final class CommandGuideTest extends TestCase
 
         $guide = file_get_contents($this->source.'/docs/CONFIGURATION.md');
         self::assertIsString($guide);
-        self::assertSame(1, preg_match('/^## Optional development setup\n(.+?)(?=^## |\z)/ms', $guide, $section));
+        self::assertSame(1, preg_match('/^## Manual development setup\n(.+?)(?=^## |\z)/ms', $guide, $section));
         self::assertDoesNotMatchRegularExpression('/^\|/m', $section[1], 'Composer supplies every requested package.');
         self::assertStringContainsString('`vendor/bin/symple setup --apply`', $section[1]);
         self::assertStringNotContainsString($consumer, $guide);
@@ -136,6 +136,23 @@ final class CommandGuideTest extends TestCase
         preg_match_all('/^\| `--([a-z0-9-]+)` \|/m', $guide, $options);
         $setup = (new Application())->find('setup')->getNativeDefinition();
         self::assertEqualsCanonicalizing(array_keys($setup->getOptions()), $options[1], 'Only command-local options have documented setup defaults.');
+    }
+
+    public function testInstallGuidesShowTheOptOutBeforeTheFirstInstallCommand(): void
+    {
+        $root = dirname(__DIR__);
+        $readme = file_get_contents($root.'/README.md');
+        $site = file_get_contents($root.'/website/site.json');
+        $configuration = file_get_contents($root.'/docs/CONFIGURATION.md');
+        self::assertIsString($readme);
+        self::assertIsString($site);
+        self::assertIsString($configuration);
+        $optOut = 'composer config --json extra.symple.auto-setup false';
+        self::assertStringContainsString('composer require ', $readme);
+        self::assertStringContainsString($optOut, explode('composer require ', $readme, 2)[0]);
+        self::assertStringContainsString($optOut, json_decode($site, true, flags: JSON_THROW_ON_ERROR)['install']['intro']);
+        self::assertStringContainsString($optOut, $configuration);
+        self::assertStringContainsString('| `auto-setup` | `true` |', $configuration);
     }
 
     public function testShippedSkillsHaveValidFrontmatterAndNoEscapingRelativeLinks(): void

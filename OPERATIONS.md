@@ -18,22 +18,30 @@ The standalone CLI defaults project operations to the current directory. It requ
 
 ## Set up and inspect the development environment
 
-Follow the [installation guide](README.md#install) first. With `extra.symple.auto-setup: false` (the default),
-Symple leaves its configuration pending until you apply the plan. Composer and Flex still write project
-files. Start in the project root. For native PHP, inspect the checkout and preview the setup plan.
+**Before installing or upgrading**, run `composer config --json extra.symple.auto-setup false` in the
+application if you want to handle setup and Mate discovery yourself. Do this before following the
+[installation guide](README.md#install), especially if the checkout has separate host and container paths
+or you need to [preserve root instructions](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions).
+
+The default development install configures missing Symple files, initializes Mate if needed and runs
+discovery. Check the changes to Composer metadata, skills, `AGENTS.md` and `CLAUDE.md`. With automatic
+setup, you can call `vendor/bin/mate tools:call symple_project --format=json` immediately.
+Inspect the checkout from the project root in application PHP.
 
 ```sh
 vendor/bin/symple inspect --format=json
 vendor/bin/symple environment --format=json
-vendor/bin/symple setup --format=json
 ```
 
-After reviewing the files, run `vendor/bin/symple setup --apply --format=json`. In a trusted project,
-run `vendor/bin/symple environment --probe --trust-project-code --format=json` for execution checks.
-If you use Mate, [choose where to write its instructions](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions)
-before initialization. Discovery can run again on subsequent installs when `mate/extensions.php` exists.
+For manual setup, preview `vendor/bin/symple setup --format=json`. In a native checkout, repeat it
+with `--apply` after reviewing the files. For Symfony Docker use the host path example below.
+In a trusted project, `vendor/bin/symple environment --probe --trust-project-code --format=json`
+adds execution checks.
 
-`--apply` writes the proposed project configuration for enabled modules and preserves existing application files. Set `extra.symple.auto-setup` to `true` in `composer.json` only if you want Composer install/update to initialize Mate and bootstrap missing configuration automatically.
+Setting `extra.symple.auto-setup` to `false` stops Symple's automatic setup and discovery on future
+installs and updates. It preserves existing files. Use [detach](#detach-before-removing-symple)
+to remove managed integrations. Composer, Flex and other plugins can still change files.
+Run `composer config --json extra.symple.auto-setup true` to restore automatic setup.
 
 `minspec/symple` requires Symfony's debug pack and the Monolog Mate extension as part of its Composer installation. Symfony Flex can replace the debug pack and its nested profiler pack with direct component requirements. Setup and environment inspection report the installed components even when neither pack name appears in the lock. If a fork or the application itself provides or replaces a component, the report identifies which package satisfies Composer's constraint.
 
@@ -108,7 +116,15 @@ and host path before making changes.
 
 ### Custom Composer directories
 
-With a project-local custom `vendor-dir`, invoke `symple mate` in Composer's configured binary directory. Mate 1.0 Beta1 resolves extension files under `<application>/vendor`; during a development install, `symple` creates a tracked relative `vendor` compatibility link only when `extra.symple.auto-setup` is `true` and the path is unused, preserving any pre-existing directory, file, or foreign symlink. With the default `auto-setup: false`, no `vendor` link is created automatically: standalone `<bin-dir>/symple` commands work without it, while Mate requires either creating a relative `vendor` symlink pointing to the configured `vendor-dir` before running `<bin-dir>/symple mate init` and `<bin-dir>/symple mate discover --composer` or opting into `extra.symple.auto-setup: true`. `symple detach --apply` and Composer plugin uninstall remove only an identifiable `symple`-created compatibility link.
+With a project-local custom `vendor-dir`, invoke `symple mate` in Composer's configured binary directory.
+Mate 1.0 Beta1 resolves extension files under `<application>/vendor`. During automatic setup, Symple
+creates a relative `vendor` compatibility link if the path is unused. It preserves any existing
+directory, file or foreign symlink.
+
+With `auto-setup: false`, standalone `<bin-dir>/symple` commands work without this link. For manual Mate
+setup, first ensure that `vendor` points to the configured `vendor-dir`, then run `<bin-dir>/symple mate init`
+and `<bin-dir>/symple mate discover --composer`. Detach and plugin removal only remove a link that
+Symple can identify as its own.
 
 ## Prepare the providers on the Docker host
 

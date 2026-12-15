@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.1] - 2026-12-15
 
+### Changed
+
+- **Before installing or upgrading**, run `composer config --json extra.symple.auto-setup false`
+  in the application if you want manual setup. Development installs and updates now configure
+  Symple and initialize and discover Mate by default, including on upgrades with no explicit setting.
+  Mate can update Composer metadata, project instructions and installed skills. An explicit `false`
+  skips Symple's automatic setup and discovery. Existing files stay in place.
+
 ### Added
 
 - `environment` and `symple_environment` can check the Docker host and application PHP separately

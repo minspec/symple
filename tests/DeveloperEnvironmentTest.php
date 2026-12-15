@@ -129,8 +129,22 @@ final class DeveloperEnvironmentTest extends TestCase
         }
     }
 
-    public function testComposerDefaultAutoSetupFalseLeavesProjectUntouchedOnInstall(): void
+    public static function skippedBootstrap(): iterable
     {
+        yield 'explicit opt-out on fresh install' => [false, true, false];
+        yield 'explicit opt-out with Mate already configured' => [false, true, true];
+        yield 'production install with defaults' => [null, false, false];
+        yield 'production update with automatic setup enabled' => [true, false, true];
+    }
+
+    #[DataProvider('skippedBootstrap')]
+    public function testComposerSkipsBootstrapAndDiscovery(?bool $autoSetup, bool $dev, bool $initialized): void
+    {
+        if (null !== $autoSetup) {
+            $manifest = json_decode((string) file_get_contents($this->project.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+            $manifest['extra']['symple']['auto-setup'] = $autoSetup;
+            file_put_contents($this->project.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
+        }
         mkdir($this->project.'/vendor/minspec/symple', 0777, true);
         mkdir($this->project.'/vendor/symfony/ai-mate/bin', 0777, true);
         file_put_contents($this->project.'/vendor/symfony/ai-mate/bin/mate', "#!/usr/bin/env php\n<?php exit(0);\n");
@@ -142,8 +156,11 @@ final class DeveloperEnvironmentTest extends TestCase
         copy($this->project.'/vendor/symfony/ai-mate/bin/mate', $this->project.'/vendor/bin/mate');
         file_put_contents($this->project.'/AGENTS.md', "# Project instructions\n");
         file_put_contents($this->project.'/CLAUDE.md', "# Claude instructions\n");
-        // Intentionally do NOT pre-create mate/config.php or mate/extensions.php:
-        // default auto-setup: false must not run Mate init, write mate/, or edit AGENTS.md/composer.json.
+        if ($initialized) {
+            mkdir($this->project.'/mate');
+            file_put_contents($this->project.'/mate/config.php', "<?php return [];\n");
+            file_put_contents($this->project.'/mate/extensions.php', "<?php return [];\n");
+        }
         $before = $this->snapshot($this->project);
         $composerFile = getenv('COMPOSER');
         putenv('COMPOSER='.$this->project.'/composer.json');
@@ -151,12 +168,12 @@ final class DeveloperEnvironmentTest extends TestCase
             $composer = (new Factory())->createComposer(new NullIO(), $this->project.'/composer.json', true, null, true, true);
             $dispatcher = $composer->getEventDispatcher();
             $dispatcher->addSubscriber(new Plugin());
-            $dispatcher->dispatchScript(ScriptEvents::POST_AUTOLOAD_DUMP, true);
-            $dispatcher->dispatchScript(ScriptEvents::POST_INSTALL_CMD, true);
+            $dispatcher->dispatchScript(ScriptEvents::POST_AUTOLOAD_DUMP, $dev);
+            $dispatcher->dispatchScript($initialized ? ScriptEvents::POST_UPDATE_CMD : ScriptEvents::POST_INSTALL_CMD, $dev);
 
             self::assertSame($before, $this->snapshot($this->project));
-            self::assertFileDoesNotExist($this->project.'/mate/config.php');
-            self::assertFileDoesNotExist($this->project.'/mate/extensions.php');
+            self::assertSame($initialized, is_file($this->project.'/mate/config.php'));
+            self::assertSame($initialized, is_file($this->project.'/mate/extensions.php'));
             self::assertFileDoesNotExist($this->project.'/.symple/browser.mjs');
             self::assertFileDoesNotExist($this->project.'/mago.toml');
             self::assertFileDoesNotExist($this->project.'/application-executed');
@@ -167,11 +184,6 @@ final class DeveloperEnvironmentTest extends TestCase
 
     public function testComposerRetriesAnUnfinishedBootstrapAndPreservesAnExplicitDetach(): void
     {
-        // Opt into automatic setup via extra.symple.auto-setup: true.
-        $manifest = json_decode((string) file_get_contents($this->project.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
-        $manifest['extra']['symple']['auto-setup'] = true;
-        file_put_contents($this->project.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
-
         // A failed install can leave a populated vendor with no project integration.
         mkdir($this->project.'/vendor/minspec/symple', 0777, true);
         $this->writeInstalledPackages(['minspec/symple' => '0.2.0']);
@@ -194,6 +206,15 @@ final class DeveloperEnvironmentTest extends TestCase
             $completeInstall();
             self::assertFileExists($this->project.'/.symple/browser.mjs');
             self::assertFileExists($this->project.'/mago.toml');
+            self::assertFileDoesNotExist($this->project.'/application-executed');
+            self::assertSame("# Application guidance\n\nKeep this application's decisions.\n", file_get_contents($this->project.'/AGENTS.md'));
+            $binding = json_decode((string) file_get_contents($this->project.'/.symple/mcp.json'), true, 512, JSON_THROW_ON_ERROR);
+            $arguments = $binding['mcpServers']['symple-mago']['args'];
+            self::assertNotContains('--trust-project-code', $arguments);
+            self::assertNotContains('--write', $arguments);
+            $installed = $this->snapshot($this->project);
+            $completeInstall();
+            self::assertSame($installed, $this->snapshot($this->project));
             [$code, $result] = $this->invoke('detach', ['--apply' => true]);
             self::assertSame(0, $code, json_encode($result));
             $detached = $this->snapshot($this->project);

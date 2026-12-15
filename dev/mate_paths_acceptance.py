@@ -30,25 +30,23 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
     root.mkdir()
     config = {"vendor-dir": VENDOR, "bin-dir": BIN, "allow-plugins": {
         PACKAGE: True, "carthage-software/mago": True, "symfony/ai-mate-composer-plugin": True, "symfony/runtime": True}}
-    # Verify default auto-setup: false creates no vendor link, state dir, or Mate files on relocated install.
-    unopted = parent / "unopted"
-    unopted.mkdir()
-    unopted_manifest = {"name": "consumer/custom-paths-unopted", "type": "project", "config": config,
-                        "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
-    (unopted / "composer.json").write_text(json.dumps(unopted_manifest, indent=4) + "\n")
-    (unopted / "AGENTS.md").write_text("# Consumer-owned installation notes\n")
-    package = PACKAGE + ":" + candidate["package"]["version"]
-    run("composer.require-unopted", [*composer, "require", "--dev", package, *OPTIONS], unopted, timeout=600)
-    for forbidden in ("vendor", ".symple", "mate", "mago.toml"):
-        if os.path.lexists(unopted / forbidden):
-            raise RuntimeError(f"Default auto-setup: false unexpectedly created {forbidden} on relocated install")
-    if (unopted / "AGENTS.md").read_text() != "# Consumer-owned installation notes\n":
-        raise RuntimeError("Default auto-setup: false modified AGENTS.md on relocated install")
-
-    # Now exercise opt-in auto-setup: true with relocated vendor-dir and bin-dir.
+    # Opting out also prevents the compatibility link in a project with relocated dependencies.
+    manual = parent / "manual"
+    manual.mkdir()
     manifest = {"name": "consumer/custom-paths", "type": "project", "config": config,
-                "extra": {"symple": {"auto-setup": True}},
                 "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
+    opted_out = manifest | {"extra": {"symple": {"auto-setup": False}}}
+    (manual / "composer.json").write_text(json.dumps(opted_out, indent=4) + "\n")
+    (manual / "AGENTS.md").write_text("# Consumer-owned installation notes\n")
+    package = PACKAGE + ":" + candidate["package"]["version"]
+    run("composer.require-manual", [*composer, "require", "--dev", package, *OPTIONS], manual, timeout=600)
+    for forbidden in ("vendor", ".symple", "mate", "mago.toml"):
+        if os.path.lexists(manual / forbidden):
+            raise RuntimeError(f"Explicit auto-setup: false unexpectedly created {forbidden} on relocated install")
+    if (manual / "AGENTS.md").read_text() != "# Consumer-owned installation notes\n":
+        raise RuntimeError("Explicit auto-setup: false modified AGENTS.md on relocated install")
+
+    # Exercise the default with both vendor-dir and bin-dir relocated.
     (root / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
     instructions = root / "AGENTS.md"
     owned_text = "# Consumer-owned installation notes\n"
@@ -152,8 +150,9 @@ def check(parent: Path, candidate: dict, php: str, composer: list[str],
         raise RuntimeError("Removing the plugin left an owned compatibility link behind")
     production = locked_application("production")
     run("composer.install-no-dev", [*composer, "install", "--no-dev", *OPTIONS], production)
-    if os.path.lexists(production / "vendor"):
-        raise RuntimeError("A production install created a Mate compatibility link")
+    for forbidden in ("vendor", ".symple", "mate", "mago.toml", "AGENTS.md", "CLAUDE.md"):
+        if os.path.lexists(production / forbidden):
+            raise RuntimeError(f"A production install created development files at {forbidden}")
 
 
 def check_occupied_commands(locked_application: Callable, php: str, composer: list[str], check_application: Callable) -> None:

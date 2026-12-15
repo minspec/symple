@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 final class ConfigTest extends TestCase
 {
-    public function testDefaultsAreCollisionFreeAndAutoSetupIsOff(): void
+    public function testDefaultsAreCollisionFreeAndAutoSetupIsOn(): void
     {
         $config = Config::fromComposer([]);
         self::assertSame('.symple', $config->stateDir);
@@ -19,7 +19,8 @@ final class ConfigTest extends TestCase
         self::assertSame('packages/dev/symple', $config->profilerStem);
         self::assertSame('.symple/browser.mjs', $config->browserBridge);
         self::assertSame('var/symple/browser-diagnostics.json', $config->browserOutput);
-        self::assertFalse($config->autoSetup);
+        self::assertTrue($config->autoSetup);
+        self::assertSame((new Config())->toArray(), $config->toArray());
         foreach (Config::ALL_MODULES as $module) {
             self::assertTrue($config->moduleEnabled($module), $module);
         }
@@ -41,7 +42,7 @@ final class ConfigTest extends TestCase
                     'profiler-config' => 'packages/dev/custom_profiler',
                     'browser-bridge' => 'tests/e2e/browser.mjs',
                     'browser-output' => 'var/e2e/browser-diagnostics.json',
-                    'auto-setup' => true,
+                    'auto-setup' => false,
                     'modules' => [
                         'browser' => false,
                         'profiler' => false,
@@ -55,7 +56,7 @@ final class ConfigTest extends TestCase
         self::assertSame('packages/dev/custom_profiler', $config->profilerStem);
         self::assertSame('tests/e2e/browser.mjs', $config->browserBridge);
         self::assertSame('var/e2e/browser-diagnostics.json', $config->browserOutput);
-        self::assertTrue($config->autoSetup);
+        self::assertFalse($config->autoSetup);
         self::assertFalse($config->moduleEnabled('browser'));
         self::assertFalse($config->moduleEnabled('profiler'));
         self::assertTrue($config->moduleEnabled('mago'));
@@ -68,7 +69,7 @@ final class ConfigTest extends TestCase
             'profiler_config' => 'packages/dev/custom_profiler',
             'browser_bridge' => 'tests/e2e/browser.mjs',
             'browser_output' => 'var/e2e/browser-diagnostics.json',
-            'auto_setup' => true,
+            'auto_setup' => false,
             'modules' => [
                 'mago' => true,
                 'serena' => true,
@@ -89,6 +90,7 @@ final class ConfigTest extends TestCase
         self::assertSame('.custom/state/browser.mjs', $config->browserBridge);
         self::assertSame('.custom/state/mcp.json', $config->localMcpPath());
         self::assertSame('.custom/state/setup-ownership.json', $config->receiptPath());
+        self::assertTrue($config->autoSetup);
     }
 
     public static function invalidExtraConfigurations(): iterable
@@ -104,6 +106,7 @@ final class ConfigTest extends TestCase
         yield 'non-string server-name' => [['extra' => ['symple' => ['server-name' => 42]]]];
         yield 'non-boolean auto-setup string' => [['extra' => ['symple' => ['auto-setup' => 'true']]]];
         yield 'non-boolean auto-setup int' => [['extra' => ['symple' => ['auto-setup' => 1]]]];
+        yield 'non-boolean auto-setup null' => [['extra' => ['symple' => ['auto-setup' => null]]]];
         yield 'non-object modules' => [['extra' => ['symple' => ['modules' => 'mago']]]];
         yield 'unknown module name' => [['extra' => ['symple' => ['modules' => ['unknown' => true]]]]];
         yield 'non-boolean module value' => [['extra' => ['symple' => ['modules' => ['mago' => 'yes']]]]];

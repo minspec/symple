@@ -16,12 +16,13 @@ govern a consuming Symfony application's own work.
 
 ## Scope and boundaries
 
-- `minspec/symple` (`Minspec\Symple\`) is a generic, UXor-independent Composer development package
-  for Symfony applications. Keep it free of UXor kit or recipe dependencies.
+- `minspec/symple` (`Minspec\Symple\`) is a standalone Composer development plugin for Symfony
+  applications. Keep application-specific dependencies in the consumer harness.
 - Every managed path, provider option, MCP key, auto-setup mode, and module toggle stays configurable via
-  `extra.symple`. Default `auto-setup: false` must never write consuming project files until explicitly
-  applied or opted into; execution of application PHP requires `--trust-project-code`, and writes require
-  `--write` or `setup --apply`.
+  `extra.symple`. Development installs and updates configure Symple and initialize Mate by default.
+  Document the opt-out before installation. An explicit `auto-setup: false` must prevent automatic setup
+  and discovery by Symple. Manual setup writes require `setup --apply`. Provider execution of application PHP
+  requires `--trust-project-code` and source edits require `--write`.
 - Never hand-edit generated blocks in `OPERATIONS.md` or `docs/CONFIGURATION.md`; regenerate and verify via
   `composer run docs:generate` / `composer run docs:check`.
 - Keep pinned native provider packages (`carthage-software/mago`, `byte-kitsune/mago-symfony-wiring`) aligned

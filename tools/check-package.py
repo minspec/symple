@@ -596,6 +596,39 @@ def create_consumer_fixture(application: Path, revision: str) -> dict:
     return manifest
 
 
+@operation("consumer.manual-setup")
+def check_manual_setup(application: Path, manifest: dict, php: str) -> None:
+    """An explicit opt-out survives Composer installs before and after manual Mate initialization."""
+    import environment_acceptance as environment
+
+    application.mkdir()
+    manual = copy.deepcopy(manifest)
+    manual["extra"]["symple"] = {"auto-setup": False}
+    manual["require-dev"][PACKAGE_NAME] = "0.0.*"
+    (application / "composer.json").write_text(json.dumps(manual, indent=4) + "\n")
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        (application / name).write_text(f"# Project rules for {name}\n")
+    before = environment.snapshot(application)
+    install = [*composer_command(), "install", "--prefer-dist", "--no-interaction", "--no-progress"]
+    execute("composer.install-manual", install, application)
+    after = environment.snapshot(application)
+    del after["composer.lock"]
+    if after != before or any(os.path.lexists(application / path) for path in (".symple", "mate", "mago.toml")):
+        raise RuntimeError("Opting out of automatic setup changed project files during installation")
+    preview = environment.operation(application, php, "setup")
+    if preview["data"]["config"]["auto_setup"] is not False or preview["changes"]:
+        raise RuntimeError("The setup preview ignored the project's opt-out")
+    environment.operation(application, php, "setup", "--apply")
+    if not (application / ".symple/mcp.json").is_file() or not (application / "mago.toml").is_file():
+        raise RuntimeError("Opting out of automatic setup prevented an explicit setup")
+    execute("mate.init", [php, "vendor/bin/mate", "init", "--no-interaction"], application)
+    (application / "AGENTS.md").write_text("# Instructions maintained outside Mate\n")
+    before = environment.snapshot(application)
+    execute("composer.reinstall-manual", install, application)
+    if environment.snapshot(application) != before:
+        raise RuntimeError("Composer refreshed an initialized Mate project despite the explicit opt-out")
+
+
 @operation("consumer-lifecycle")
 def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: bool = False) -> None:
     import environment_acceptance as environment
@@ -612,6 +645,10 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     manifest["config"]["vendor-dir"] = "./vendor"
     manifest["autoload"]["psr-4"]["App\\"] = "./src/"
     del manifest["require-dev"][PACKAGE_NAME]
+    php = os.environ.get("PHP_BIN", "php")
+    manual = temporary / "manual"
+    check_manual_setup(manual, manifest, php)
+    discard_passed_scenario(manual)
     manifest["extra"]["ai-mate"]["skills"] = ["project-skills"]
     consumer_sources = write_consumer_skills(application)
     manifest_path.write_text(json.dumps(manifest, indent=4) + "\n")
@@ -627,22 +664,13 @@ def check_consumer(archive: Path, temporary: Path, revision: str, *, providers: 
     installed = application / "vendor" / PACKAGE_NAME
     if installed.is_symlink() or not installed.is_dir():
         raise RuntimeError("Independent consumer must install the archive, not a source symlink")
-    # Default auto-setup is false: installing the package must not write setup files,
-    # initialize Mate, or mutate AGENTS.md / CLAUDE.md.
-    for untouched in ("mago.toml", ".symple", "mate/config.php", "mate/extensions.php"):
-        if (application / untouched).exists():
-            raise RuntimeError(f"Default auto-setup: false must not write {untouched} on Composer install")
-    if instructions_path.read_text() != custom_instructions:
-        raise RuntimeError("Default auto-setup: false must not edit AGENTS.md on Composer install")
-    if (application / "CLAUDE.md").read_text() != "# Application conventions\n\nKeep the project's panel layout.\n":
-        raise RuntimeError("Default auto-setup: false must not edit CLAUDE.md on Composer install")
+    environment.check_automatic_setup(application, php)
+    if not (application / "CLAUDE.md").read_text().startswith("# Application conventions\n\nKeep the project's panel layout.\n"):
+        raise RuntimeError("Mate initialization replaced the consumer's existing CLAUDE.md instructions")
     check_mate_versions(application)
     execute("mago.help", ["vendor/bin/symple-mago", "--help"], application)
-    php = os.environ.get("PHP_BIN", "php")
     mate = [php, "vendor/bin/mate"]
-    # Explicit Mate initialization after default opt-in install.
-    execute("mate.init", [*mate, "init", "--no-interaction"], application)
-    execute("mate.discover", [*mate, "discover", "--composer", "--no-interaction"], application)
+    # Verify the first task before any explicit setup, Mate initialization or discovery.
     check_install_handoff(application, php, consumer_sources, old_marker)
     environment.setup(application, php)
     first_instructions = instructions_path.read_text()

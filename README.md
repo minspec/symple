@@ -10,9 +10,26 @@ controller and browser visit. The [operations guide](OPERATIONS.md) covers indiv
 
 ## Install
 
-Use PHP `>=8.4` and Composer `^2.8.2` in the application's runtime with Symfony 7.4 or 8.x.
-Run these commands from the root of a fresh Symfony Flex project. This sequence was tested
-on the Symfony 7.4 skeleton.
+Use PHP `>=8.4` and Composer `^2.8.2` with Symfony 7.4 or 8.x. Run Composer in the application's
+PHP runtime from the project root.
+
+**Before installing or upgrading to 0.2.1**, decide whether to use automatic setup. It is on by
+default for development installs and updates, including existing projects without a setting.
+Symple creates missing configuration such as `mago.toml` and `.symple/`, initializes Mate and runs
+discovery. Mate can update Composer metadata, skills, `AGENTS.md` and `CLAUDE.md`.
+
+**To opt out**, run this command first. Skip it for automatic setup.
+
+```sh
+composer config --json extra.symple.auto-setup false
+```
+
+Choose manual setup if you need a different Docker host path or want to
+[keep root instructions unchanged](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions).
+An existing `false` setting stays in effect. Opting out stops future Symple setup and discovery.
+It leaves existing files in place. Composer, Flex and other plugins can still make their own changes.
+
+### Install the development tools
 
 Flex can enable TwigBundle and MonologBundle in every environment. Install them as runtime requirements
 first so that production cache clearing can load both bundles. In an existing app, check `config/bundles.php`
@@ -32,26 +49,32 @@ composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symf
 
 <!-- END SYMPLE INSTALL -->
 
-### Inspect the application and preview setup
+### Verify the installation
 
-Review the Composer and Flex changes. Run these commands from the application's root in its PHP
-runtime. Confirm that `data.root` points to the intended checkout and review the files in the setup plan.
+Review the file changes. Confirm that `data.root` points to the intended checkout.
 
 ```sh
 vendor/bin/symple inspect --format=json
 vendor/bin/symple environment --format=json
-vendor/bin/symple setup --format=json
 ```
 
-Automatic setup is off by default. To register an MCP client, [choose the client](#configure-any-mcp-client-without-collisions)
-before applying setup. With native PHP, accept the default plan with
-`vendor/bin/symple setup --apply --format=json`. For **Symfony Docker**, first preview setup from
-the host so the MCP binding uses the checkout path your client can see. Add `--apply` to the same
-command after review. This example assumes the PHP service is named `php` and mounts the app at `/app`.
+With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly.
+You can skip manual setup and Mate initialization. Automatic setup does not save permission to
+execute project code in future Serena sessions.
+
+### Manual setup after opting out
+
+The CLI works with automatic setup disabled. To add configuration yourself, preview
+`vendor/bin/symple setup --format=json`. To register an MCP client, [choose the client](#configure-any-mcp-client-without-collisions)
+before applying setup. For **Symfony Docker**, preview from the host so the binding uses the
+path your client can see. This example assumes service `php` mounts the app at `/app`.
 
 ```sh
 docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-project-root="$PWD" --format=json
 ```
+
+Repeat the chosen preview with `--apply` after review. To re-enable automatic setup for future
+development installs and updates, run `composer config --json extra.symple.auto-setup true`.
 
 ### Check a trusted checkout
 
@@ -83,8 +106,9 @@ first use. For split checks, [prepare the images](OPERATIONS.md#prepare-the-prov
 | Verify a method | Run `vendor/bin/symple-mago --trust-project-code verify FILE CLASS/METHOD` on the Docker host for a [fresh Serena lookup](OPERATIONS.md#verify-a-php-method-in-the-project-provider). |
 | Diagnose a request | [Capture a page with Chromium](OPERATIONS.md#browser-diagnostics) and match the response to its Symfony profile. Use Node.js 20+ and npm or the packaged Docker browser. |
 
-### Optional Mate discovery
+### Manual Mate discovery
 
+Only initialize Mate yourself if you opted out and want to use Mate in a fresh project.
 If your project maintains its own root instructions, follow the
 [Mate setup for existing projects](https://minspec.github.io/symple/onboarding/#discover-mate-tools-without-changing-root-instructions)
 before initialization. For a fresh project that accepts the default managed instructions, run
@@ -97,8 +121,8 @@ vendor/bin/mate discover --composer
 vendor/bin/mate tools:call symple_project --format=json
 ```
 
-Review changes to `AGENTS.md`, `CLAUDE.md` and installed skills. Subsequent Composer installs
-can refresh discovery. Skip initialization if Mate is already configured. If initialization changed
+Review changes to `AGENTS.md`, `CLAUDE.md` and installed skills. Skip initialization if Mate
+is already configured. If initialization changed
 `composer.json`, review the changes, refresh the lock file and rerun preparation.
 
 ### Verify a clean production install
@@ -133,7 +157,7 @@ lists the defaults and provider settings.
             "profiler-config": "packages/dev/symple",
             "browser-bridge": ".symple/browser.mjs",
             "browser-output": "var/symple/browser-diagnostics.json",
-            "auto-setup": false,
+            "auto-setup": true,
             "modules": {
                 "mago": true,
                 "serena": true,

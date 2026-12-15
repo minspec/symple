@@ -2,6 +2,10 @@
 
 Follow the consuming Symfony application's instructions, authorized task and configured runtime.
 
+Before installation or upgrade, explain that the default development install configures Symple,
+initializes Mate and runs discovery. This can update project instructions and skills. To opt out,
+run `composer config --json extra.symple.auto-setup false` in the application first.
+
 Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profiler defaults,
 `mate-symple-build` for Serena/Mago source navigation and compiled Symfony wiring, and
 `mate-symple-verify` to diagnose failed requests using browser captures, Symfony profiles and logs.

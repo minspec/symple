@@ -16,7 +16,7 @@
     "badges": [
         "PHP 8.4+",
         "Symfony 7.4 / 8.x",
-        "Opt-in Setup",
+        "Automatic setup",
         "MIT License"
     ],
     "product_nav": [
@@ -34,9 +34,9 @@
     ],
     "install": {
         "heading": "Install in a fresh Symfony Flex application",
-        "intro": "From the project root, keep Twig and Monolog available in production. The commands allow beta releases for four Mate packages. Review both Composer plugins before proceeding. Approving Symple and the Mate Composer plugin lets them run code during installation.",
+        "intro": "Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
         "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
-        "followup": "Review the Composer and Flex changes. Run `vendor/bin/symple inspect --format=json` to confirm the checkout, then preview `vendor/bin/symple setup --format=json`. The install guide covers native PHP, Symfony Docker and optional Mate discovery."
+        "followup": "Review the changes and run `vendor/bin/symple inspect --format=json`. With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly. The install guide covers manual setup and Symfony Docker."
     },
     "at_a_glance": {
         "heading": "At a glance",
@@ -79,7 +79,7 @@
             "section": "Getting started",
             "file": "README.md",
             "title": "Install & overview",
-            "description": "Install minspec/symple, understand opt-in auto-setup, and explore the bundled binaries, Mate tools, and skills."
+            "description": "Choose automatic or manual setup before installing, verify the application and try the CLI and Mate tools."
         },
         "onboarding": {
             "section": "Getting started",

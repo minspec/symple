@@ -6,9 +6,26 @@ browser diagnostics, and cleanly detaching managed files if you later remove the
 
 ## Install and inspect the setup plan
 
-Start with the [installation guide](../README.md#install). Review the runtime bundles, scoped Mate
-beta requirements and both Composer plugin decisions with the application owner. Flex can update
-configuration even with Symple's automatic setup disabled. Check the clean production install.
+**Before installing or upgrading**, choose whether Symple should configure the project and
+initialize Mate automatically. Development installs and updates do this by default. Discovery
+can change project instructions and skills. To opt out, run
+`composer config --json extra.symple.auto-setup false` in the application first.
+
+For this walkthrough, choose manual setup if PHP runs in a container at a different path from
+the host or if you need to redirect Mate's instructions. From the host, set the option in the
+running PHP service **before** installing Symple.
+
+```sh
+docker compose exec -T php composer config --json extra.symple.auto-setup false
+```
+
+Follow the [installation guide](../README.md#install). Review the runtime bundles, scoped Mate
+beta requirements and both Composer plugin decisions with the application owner. Flex can still
+update configuration. Check the clean production install.
+
+With automatic setup, skip manual initialization. Call
+`vendor/bin/mate tools:call symple_project --format=json` and
+[confirm the checkout](#confirm-which-application-the-agent-sees).
 
 Run PHP and Composer in the application's runtime. The Docker examples run from the host checkout
 with a Compose service named `php`, working directory `/app` and a user that can write as the checkout
@@ -26,16 +43,16 @@ check that the plan includes the Playwright bridge, normally `.symple/browser.mj
 
 ## Discover Mate tools without changing root instructions
 
-Skip this section for standalone Symple commands. For Mate, choose where instructions should go
-**before initialization**. The following behavior was verified with Symfony AI Mate 1.0.0-BETA1.
+Use this section after opting out of automatic setup and before first initializing Mate.
+Skip it for standalone Symple commands. The following behavior was verified with Symfony AI Mate 1.0.0-BETA1.
 
 - `mate init -n` scaffolds `mate/` (including `config.php`, `.env`, `extensions.php` and
   `AGENT_INSTRUCTIONS.md`), adds missing Composer metadata and a development autoloader, and
   writes managed blocks in `AGENTS.md` and `CLAUDE.md` by default. `-n` accepts defaults.
 - `mate discover --composer` reconciles extensions, skills under `.agents/skills` and
   `.claude/skills`, and generated instructions. `--composer` selects compact output.
-  Once `mate/extensions.php` exists, the Mate Composer plugin can repeat discovery on install
-  or update, so restoring the two root files once leaves them open to later changes.
+  If automatic setup is enabled later, discovery can run again on a development install
+  or update. Redirect the output before initialization to keep root files unchanged.
 
 If those managed blocks are welcome, skip the redirection and run the initialization and discovery
 commands below. Otherwise, try this in a disposable checkout with your existing instructions first.

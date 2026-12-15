@@ -51,7 +51,8 @@ when upgrading either provider.
 
 ## Generated documentation
 
-The install block in `README.md` comes from `install.command` in `website/site.json`. Separate Composer
+The install block in `README.md` comes from `install.command` in `website/site.json`. Keep the automatic
+setup notice and the opt-out command above the installation steps in both places. Separate Composer
 commands with ` && ` so the website, copied README commands and fresh Flex test follow the same order.
 The command reference in `OPERATIONS.md` and the reference in `docs/CONFIGURATION.md` come from PHP
 configuration and command definitions. Regenerate and check all three together.
