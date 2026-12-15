@@ -106,7 +106,7 @@ upgrading Mate, as this override depends on the installed service definition.
 ## Confirm which application the agent sees
 
 Check the same checkout through the standalone CLI. With a custom `vendor-dir`, see the
-[Mate launcher instructions](../OPERATIONS.md#set-up-and-inspect-the-development-environment).
+[Mate launcher instructions](../OPERATIONS.md#custom-composer-directories).
 
 ```sh
 docker compose exec -T php vendor/bin/symple inspect --format=json
@@ -143,8 +143,33 @@ After reviewing the application, prepare compiled Symfony wiring for Serena or M
 docker compose exec -T php vendor/bin/symple prepare --project-root=/app --trust-project-code --format=json
 ```
 
-Read-only Mago static checks and Serena queries run without source write access unless `--write` is
-explicitly granted. Application code execution always requires explicit `--trust-project-code`.
+Repeat preparation after changing source, tests, configuration or dependencies. The Docker provider
+mounts the checkout read-only by default. Only add `--write` for an authorized edit.
+
+## Verify the checkout and a real method
+
+From the trusted **host** checkout, check that Docker and the application runtime can each run their
+part of the workflow. The host needs PHP capable of starting Symple. With native PHP, omit
+`--runtime=symfony-docker`.
+
+```sh
+vendor/bin/symple environment --runtime=symfony-docker --probe --trust-project-code --format=json
+```
+
+For Symfony Docker, read `data.runtimes.host` and `data.runtimes.application` separately. If either
+is incomplete, follow the [runtime checks](../OPERATIONS.md#split-the-checks-between-the-host-and-application-php).
+When a provider image is missing, run `vendor/bin/symple-mago pull` on the Docker host and retry.
+
+Check a real lookup in a fresh Serena session. Replace both arguments with a Git-tracked file and
+a method declared in it. Run this command from the same host checkout.
+
+```sh
+vendor/bin/symple-mago --trust-project-code verify src/Controller/DevelopmentController.php DevelopmentController/health
+```
+
+Expect exit 0 and `checks.symbol` set to `resolved`. For an incomplete lookup, follow the
+[verification guide](../OPERATIONS.md#verify-a-php-method-in-the-project-provider). If you also
+use an MCP client, check that its active session resolves the same method.
 
 ## Match a browser visit to a Symfony profile
 
@@ -202,8 +227,8 @@ use the native browser. Skip the first line when using HTTPS.
 
 ```sh
 export PROBE_ORIGIN="http://$(docker compose port php 8081)"
-vendor/bin/symple-browser "$PROBE_ORIGIN/_probe"
 capture=var/symple/browser-diagnostics.json
+vendor/bin/symple-browser --output "$capture" "$PROBE_ORIGIN/_probe"
 sha256sum "$capture"
 docker compose exec -T php sha256sum "$capture"
 ```
@@ -213,17 +238,26 @@ even when passing an explicit path. A missing file in PHP often means a mount hi
 
 ### Read the captured request
 
+Read the capture in application PHP. The standalone CLI exposes the result under `data`.
+
+```sh
+docker compose exec -T php vendor/bin/symple browser-diagnostics "$capture" --format=json
+```
+
+If you initialized Mate, its tool exposes the same result under `untrusted_data.data`.
+
 ```sh
 docker compose exec -T php vendor/bin/mate tools:call symple_browser_diagnostics \
     --path="$capture" --format=json
 ```
 
-Check `untrusted_data.data` for empty `pageErrors` and `requestFailures`, no dropped entries and
+Check the result for empty `pageErrors` and `requestFailures`, no dropped entries and
 a successful standalone `visit`. Select the exact `responses[]` row by URL, method, status and,
 when needed, request ID. An empty list means the capture has no same-origin response with an
 `X-Debug-Token`. Check profiler collection in the PHP process serving the request.
 
-Read that row's `profileUri` (replace `<token>` below). A later toolbar request can have the
+Use the response token to open the matching request in the application's Symfony profiler.
+With Mate, read that row's `profileUri` (replace `<token>` below). A later toolbar request can have the
 newest timestamp. On Mate 1.0.0-BETA1 the resource is under `[0].text.untrusted_data`. Check
 `token`, `url`, `method` and `status_code` against the capture's `token`, `url`, `method` and
 `status`. Follow the returned `collectors[].uri` for the request collector if present.

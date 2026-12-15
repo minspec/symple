@@ -18,4 +18,6 @@ Follow the consuming application's instructions, authorized task and runtime. Pr
    commits at the same path) is explicitly authorized.
 5. Run `vendor/bin/symple prepare --trust-project-code --format=json` in the application PHP runtime when
    compiled Symfony container wiring is needed for Mago/Serena.
-6. Confirm Serena connects and resolves a known symbol from this checkout before relying on it.
+6. On the Docker host, check a Git-tracked file and a method declared in it with
+   `vendor/bin/symple-mago --trust-project-code verify FILE CLASS/METHOD`. Expect exit 0 and
+   `checks.symbol` set to `resolved`. Check any existing client connection separately.

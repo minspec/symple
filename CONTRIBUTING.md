@@ -36,7 +36,9 @@ composer install
 | `scripts/` | Attribution checker (`check_attribution.py`) and release planner (`release-plan.sh`) | No (`export-ignore`) |
 | `website/` | Static GitHub Pages documentation generator, shared theme, and SEO/AEO exports | No (`export-ignore`) |
 
-Keep `minspec/symple` completely independent of UXor recipes and demo code.
+Keep the package usable on its own in a Symfony application. Put application fixtures and acceptance checks in
+`dev/`. The GitHub language chart excludes the development harness, tests, CI and release tools, and website.
+Shipped provider scripts under `resources/` still count.
 
 ## Exact provider pins
 

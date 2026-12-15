@@ -24,3 +24,12 @@
 /tools export-ignore
 /vendor export-ignore
 /website export-ignore
+
+# Count the shipped tools in GitHub's language chart. Keep CI, test
+# applications, release tooling and the separate documentation site out.
+/.github/** -linguist-detectable
+/dev/** -linguist-detectable
+/scripts/** -linguist-detectable
+/tests/** -linguist-detectable
+/tools/** -linguist-detectable
+/website/** -linguist-detectable
