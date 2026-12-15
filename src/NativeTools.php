@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
-use Symfony\Component\Process\Process;
-
 /** Native metadata discovery boots project PHP and requires caller acknowledgement. */
 final class NativeTools
 {
@@ -44,6 +42,7 @@ final class NativeTools
                 'root' => $root,
                 'kind' => $kind,
                 'entry_point' => $script,
+                'reason' => 'missing_entry_point',
                 'suggested_action' => 'Install/configure the native tool in this application and invoke symple in the same PHP environment.',
             ];
         }
@@ -54,31 +53,20 @@ final class NativeTools
             array_unshift($arguments, 'mate');
         }
         $argv = [PHP_BINARY, $root.'/'.$script, ...$arguments];
-        $process = new Process($argv, $root, timeout: 30);
-        $process->disableOutput();
         $stdout = '';
-        $overflow = false;
-        $process->run(static function (string $type, string $data) use (&$stdout, &$overflow): void {
-            if (Process::OUT !== $type) {
-                return;
-            }
-            $remaining = 1024 * 1024 - strlen($stdout);
-            if (strlen($data) > $remaining) {
-                $overflow = true;
-            }
-            $stdout .= substr($data, 0, max(0, $remaining));
-        });
-        $evidence = [
-            'argv' => $argv,
-            'exit_code' => $process->getExitCode(),
-            'output_truncated' => $overflow,
+        $evidence = ProbeCommand::run($argv, $root, $stdout) + [
             'trust_project_code' => true,
             'project_code_executed' => true,
         ];
-        if (!$process->isSuccessful() || $overflow) {
+        if ('completed' !== $evidence['status']) {
             return [
                 'status' => 'incomplete',
-                'summary' => 'Native metadata discovery failed or exceeded its output bound.',
+                'reason' => $evidence['reason'],
+                'summary' => $evidence['summary'] ?? match ($evidence['reason']) {
+                    'timeout' => 'Native metadata discovery timed out.',
+                    'output_limit' => 'Native metadata exceeded its output bound.',
+                    default => 'Native metadata discovery failed.',
+                },
                 'kind' => $kind,
                 'evidence' => $evidence,
                 'suggested_action' => 'Run the recorded native metadata command in the project environment and diagnose it there.',
@@ -86,11 +74,11 @@ final class NativeTools
         }
         try {
             $decoded = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($decoded)) {
+                throw new \JsonException();
+            }
         } catch (\JsonException) {
-            return ['status' => 'incomplete', 'summary' => 'Native metadata was not valid JSON.', 'kind' => $kind, 'evidence' => $evidence];
-        }
-        if (!is_array($decoded)) {
-            throw new \RuntimeException('Native metadata must be a JSON object.');
+            return ['status' => 'incomplete', 'reason' => 'invalid_response', 'summary' => 'Native metadata was not valid JSON.', 'kind' => $kind, 'evidence' => $evidence];
         }
         if ('' !== $name) {
             return ['status' => 'completed', 'kind' => $kind, 'name' => $name, 'definition' => $decoded, 'evidence' => $evidence];

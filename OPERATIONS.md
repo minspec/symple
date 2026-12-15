@@ -51,6 +51,54 @@ The separate `--save-project-trust` option inserts the launcher's `--trust-proje
 
 The corresponding Mate tools are `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_tools`, and `symple_browser_diagnostics`.
 
+### Split the checks between the host and application PHP
+
+Use `--runtime=native` (the default) when the same environment runs application PHP and the
+provider launchers. If only the host can run Docker and only the PHP container can boot Mate,
+run this from a **trusted checkout on the host** with the application's Compose service running.
+
+```sh
+vendor/bin/symple environment --runtime=symfony-docker --probe --trust-project-code --format=json
+```
+
+The command uses the host's Compose project and context, the service's configured user and the
+same Composer binary directory in both mounts. Override the defaults with `--compose-service=php`
+and `--application-root=/app`. Check that both roots refer to this checkout. Host PHP must be able
+to start Symple. If Composer's platform check prevents that, use a compatible host installation
+of Symple with `--project-root="$PWD"`. Keep the Docker socket on the host.
+
+- `data.runtimes.host` checks the local project binding, provider versions and browser launcher.
+  It reports the project's Playwright Test manifest separately. A missing manifest is normal when
+  using only the standalone browser. `https_port` comes from `docker compose port` for port 443
+  and is null when unavailable. A version or help command cannot verify a live session or page.
+- `data.runtimes.application` reports the Compose invocation, PHP version, installed dependencies,
+  Maker and Mate discovery, enabled debug and profiler checks, and Symfony wiring freshness.
+  Run Composer, Mate, Symfony console and `symple prepare` in this runtime.
+  If Compose is asked to run PHP but no valid report comes back, Symple conservatively sets
+  `project_code_executed` to `true`. Project code may already have run during startup. A missing
+  Docker executable or stopped service leaves the application flag `false`.
+- Without `--probe`, the combined command inspects host files and previews the application invocation.
+  No Compose command runs. With probes, exit 2 preserves evidence from the working side when
+  the other side is incomplete. Inspect each failed probe's `reason` and `summary` and retry
+  its recorded command in that runtime. Configuration and preparation findings remain separate
+  from entry point results.
+
+To retry either side independently, use the following from the host. Each returns its own
+`data.probes`. Mate's `symple_environment` accepts `runtime`, `composeService` and `applicationRoot`
+alongside `probe` and `trustProjectCode`. Select `application` for Mate running in a PHP container.
+
+```sh
+vendor/bin/symple environment --runtime=host --probe --trust-project-code --format=json
+docker compose exec -T php vendor/bin/symple environment --runtime=application --probe --trust-project-code --format=json
+```
+
+For `image_unavailable`, [prewarm the providers](#prepare-the-providers-on-the-docker-host)
+on the host and retry. Split probes check the local image first. For `service_unavailable`,
+check `docker compose ps`. For `php_version_mismatch`, compare the reported versions with
+`mate.php_version` in `mate/config.php` and run discovery with the project's PHP interpreter.
+If the local binding is missing or differs, preview setup with the original client, server name
+and host path before making changes.
+
 ### Custom Composer directories
 
 With a project-local custom `vendor-dir`, invoke `symple mate` in Composer's configured binary directory. Mate 1.0 Beta1 resolves extension files under `<application>/vendor`; during a development install, `symple` creates a tracked relative `vendor` compatibility link only when `extra.symple.auto-setup` is `true` and the path is unused, preserving any pre-existing directory, file, or foreign symlink. With the default `auto-setup: false`, no `vendor` link is created automatically: standalone `<bin-dir>/symple` commands work without it, while Mate requires either creating a relative `vendor` symlink pointing to the configured `vendor-dir` before running `<bin-dir>/symple mate init` and `<bin-dir>/symple mate discover --composer` or opting into `extra.symple.auto-setup: true`. `symple detach --apply` and Composer plugin uninstall remove only an identifiable `symple`-created compatibility link.
@@ -196,6 +244,9 @@ Inspect development capabilities and optionally probe native entry points.
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 - `[--trust-project-code]` — Acknowledge execution of this trusted application and its native tools
 - `[--probe]` — Run native entry-point probes; requires --trust-project-code
+- `[--runtime RUNTIME]` — native, host, application, or symfony-docker
+- `[--compose-service COMPOSE-SERVICE]` — PHP service for symfony-docker
+- `[--application-root APPLICATION-ROOT]` — Absolute project path inside the Compose service
 
 ### `inspect`
 

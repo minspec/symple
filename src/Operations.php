@@ -65,6 +65,9 @@ final class Operations
                     $root,
                     true === ($arguments['probe'] ?? false),
                     true === ($arguments['trust_project_code'] ?? false),
+                    (string) ($arguments['runtime'] ?? 'native'),
+                    (string) ($arguments['compose_service'] ?? 'php'),
+                    (string) ($arguments['application_root'] ?? '/app'),
                 ),
                 'prepare' => $this->preparation->prepare($root, true === ($arguments['trust_project_code'] ?? false)),
                 'tools' => $this->nativeTools->discover(
