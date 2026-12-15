@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Clarified how to preserve root instructions during Mate discovery and match browser and Turbo
+  requests to their Symfony profiles in Docker.
 - Documented and tested a fresh Symfony Flex install with runtime Twig and Monolog bundles, scoped
   Mate beta requirements and a clean production install without development dependencies.
 
