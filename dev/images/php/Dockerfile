@@ -1,4 +1,4 @@
-FROM composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS composer
+FROM composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f AS composer
 FROM dunglas/frankenphp:1.14.1-php8.5.13-trixie@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
