@@ -32,6 +32,13 @@ EXIT_INVOCATION = 11
 EXIT_OPERATIONAL = 12
 
 
+def _strip_leading_dot_slash(path: str) -> str:
+    normalized = path.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
 def normalize_relative_path(workspace_root: Path, relative_path: str) -> tuple[str, Path]:
     if not isinstance(relative_path, str) or not relative_path or relative_path.startswith("/") or "\\" in relative_path:
         raise ValueError(f"Expected a workspace-relative POSIX path, got: {relative_path!r}")
@@ -248,7 +255,7 @@ class SymfonyDiagnosticsProvider:
                 item_path = item.get("workspacePath") or item.get("path")
                 if not isinstance(item_path, str):
                     continue
-                if item_path.replace("\\", "/").lstrip("./") != normalized:
+                if _strip_leading_dot_slash(item_path) != normalized:
                     continue
                 rng = item.get("range")
                 if not isinstance(rng, dict) or not isinstance(rng.get("start"), dict) or not isinstance(rng.get("end"), dict):

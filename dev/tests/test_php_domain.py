@@ -199,6 +199,42 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual("not_applicable", by_provider["mago"].state)
         self.assertEqual("ready", by_provider["symfony"].state)
 
+    def test_dot_prefixed_diagnostic_paths_preserve_leading_dots(self):
+        self.make_symfony_workspace()
+        hidden_dir = self.root / ".custom"
+        hidden_dir.mkdir(parents=True, exist_ok=True)
+        twig = hidden_dir / "probe.html.twig"
+        twig.write_text("<a href=\"{{ path('app_missing_route') }}\">probe</a>\n", encoding="utf-8")
+        provider = SymfonyDiagnosticsProvider(binary="/fake/symfony-lsp")
+        for reported_path in (".custom/probe.html.twig", "./.custom/probe.html.twig", "././.custom/probe.html.twig"):
+            sf_diag = {
+                "project": ".",
+                "path": reported_path,
+                "workspacePath": reported_path,
+                "range": {"start": {"line": 0, "character": 18}, "end": {"line": 0, "character": 35}},
+                "severity": "error",
+                "code": "route.not_found",
+                "source": "symfony",
+                "message": 'Route "app_missing_route" does not exist.',
+            }
+            with self.subTest(reported_path=reported_path), \
+                 patch.object(provider, "_resolve_binary", return_value="/fake/symfony-lsp"), \
+                 patch("symple_php_domain.symfony.subprocess.run", return_value=subprocess.CompletedProcess(
+                     [], 10, symfony_json_payload(diagnostics=[sf_diag]), ""
+                 )):
+                report = compose_file_diagnostics(
+                    self.root,
+                    ".custom/probe.html.twig",
+                    mago_supplier=None,
+                    symfony_provider=provider,
+                    trust_project_code=True,
+                    require_complete=True,
+                )
+            self.assertTrue(report.complete)
+            self.assertEqual(1, len(report.diagnostics))
+            self.assertEqual(".custom/probe.html.twig", report.diagnostics[0].path)
+            self.assertEqual("route.not_found", report.diagnostics[0].code)
+
     def test_unavailable_symfony_provider_fails_closed_in_symfony_workspace(self):
         self.make_symfony_workspace()
         (self.root / "src/Controller/ProbeController.php").write_text("<?php\n")
