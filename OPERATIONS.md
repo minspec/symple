@@ -156,7 +156,7 @@ vendor/bin/symple-mago --trust-project-code verify src/Controller/DevelopmentCon
 ```
 
 The host needs Git and Docker. The provider image supplies the MCP client. Verification uses
-a read-only checkout and temporary provider state. It inspects Symple's project binding without
+an isolated checkout mount and temporary provider state. It inspects Symple's project binding without
 running saved commands, changing client configuration or saving trust. A first run can build the image.
 
 After host checks, the provider returns JSON. Exit 0 requires `checks.symbol` to be `resolved`
@@ -177,16 +177,16 @@ An existing connection that resolves the same method can keep running.
 
 ## Inspect and change source
 
-`vendor/bin/symple-mago` mounts the checkout read-only by default. Application commands require `--trust-project-code`; mutating operations separately require `--write` before the command. Pass `--config FILE` (or set `SYMPLE_MAGO_CONFIG`) when using a non-default Mago configuration path.
+`vendor/bin/symple-mago` mounts the checkout writable for formatting, fixing, analysis and Serena editing. Application commands require `--trust-project-code`. Pass `--config FILE` (or set `SYMPLE_MAGO_CONFIG`) when using a non-default Mago configuration path.
 
 ```sh
 vendor/bin/symple-mago --trust-project-code check
 vendor/bin/symple-mago --trust-project-code analyze --reporting-format json
 vendor/bin/symple-mago --trust-project-code lint --reporting-format json src/
 vendor/bin/symple-mago --trust-project-code twig:lint templates/
-vendor/bin/symple-mago --trust-project-code --write format src/
-vendor/bin/symple-mago --trust-project-code --write fix src/
-vendor/bin/symple-mago --trust-project-code --write twig:fmt templates/
+vendor/bin/symple-mago --trust-project-code format src/
+vendor/bin/symple-mago --trust-project-code fix src/
+vendor/bin/symple-mago --trust-project-code twig:fmt templates/
 vendor/bin/symple-mago --trust-project-code serena
 ```
 

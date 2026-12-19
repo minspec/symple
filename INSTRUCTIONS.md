@@ -23,7 +23,6 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
   Setup preserves existing application files and sibling MCP server definitions.
 - `symple prepare`, `symple tools`, `symple environment --probe`, and `symple-mago`
   application commands require `--trust-project-code` because they execute application PHP or configured extensions.
-- `--write` on `symple-mago` separately permits checkout file edits; the default bind mount is read-only.
 - `--save-project-trust` adds `--trust-project-code` to newly generated Serena bindings and covers future
   checkouts at that path; use it only with explicit authorization.
 - Run `vendor/bin/symple-browser URL` for a quick headless visit. Read the printed artifact with

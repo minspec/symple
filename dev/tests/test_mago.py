@@ -97,7 +97,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
             self.assertEqual(1, len(calls), calls)
         return calls[-1]
 
-    def assert_container(self, args, *, writable=False):
+    def assert_container(self, args):
         self.assertEqual("run", args[0])
         options = []
         for arg in args:
@@ -108,7 +108,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertEqual(expected_groups, {value for option, value in pairs if option == "--group-add"})
         self.assertIn(("--pull", "never"), pairs)
         self.assertIn(("--network", "none"), pairs)
-        self.assertIn("--read-only", options)
+        self.assertNotIn("--read-only", options)
         self.assertIn(("--cap-drop", "ALL"), pairs)
         self.assertIn(("--security-opt", "no-new-privileges"), pairs)
         self.assertTrue(any(option in ("-w", "--workdir") and value == "/app" for option, value in pairs), args)
@@ -118,9 +118,9 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
                 if ("type=bind" in fields
                     and fields.intersection((f"source={self.project}", f"src={self.project}"))
                     and fields.intersection(("dst=/app", "target=/app", "destination=/app"))):
-                    self.assertEqual(not writable, bool(fields.intersection(("ro", "readonly"))))
+                    self.assertFalse(fields.intersection(("ro", "readonly")), value)
                     return
-        self.fail(f"No correctly scoped application mount at /app in {args}")
+        self.fail(f"No correctly scoped writable application mount at /app in {args}")
 
     def test_project_commands_require_execution_trust_before_any_docker_invocation(self):
         commands = ("check", "format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint", "serena")
@@ -181,7 +181,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
                          call["args"][call["args"].index(DIGEST) + 1:])
         self.assertEqual((WRAPPER.parents[1] / "resources/mago/serena/verify.py").read_text(), call["stdin"])
 
-    def test_explicit_trust_does_not_grant_source_write_access(self):
+    def test_explicit_trust_mounts_writable_workspace_for_analysis_and_serena(self):
         for arguments in (("analyze", "src/Example.php"), ("serena",)):
             with self.subTest(arguments=arguments):
                 result = self.invoke("--trust-project-code", *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
@@ -274,8 +274,8 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertIn(["pull", IMAGE], calls)
         self.assertEqual("run", calls[-1][0])
 
-    def test_single_checks_use_the_selected_image_and_preserve_native_arguments(self):
-        for command in ("format", "lint", "analyze", "guard", "cst", "twig:fmt", "twig:lint"):
+    def test_single_commands_use_the_selected_image_and_preserve_native_arguments(self):
+        for command in ("format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint"):
             with self.subTest(command=command):
                 native = ["test files/example.php"]
                 if command in ("lint", "analyze"):
@@ -285,10 +285,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
                 self.assertEqual(0, result.returncode, result.stderr)
                 args = self.docker_call()["args"]
                 self.assert_container(args[:args.index(IMAGE)])
-                self.assertIn(command, args[args.index(IMAGE) + 1:])
-                self.assertEqual(native, args[-len(native):])
-                if command in ("format", "twig:fmt"):
-                    self.assertIn("--check", args[args.index(IMAGE) + 1:])
+                self.assertEqual(["mago", command, *native], args[args.index(IMAGE) + 1:])
 
     def test_custom_mago_config_option_and_env_are_validated_and_forwarded(self):
         custom = self.project / "tools/mago.toml"
@@ -390,47 +387,32 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
             self.assertRegex(help_text, rf"\b{command}\b")
         self.assertFalse(self.log.exists())
 
-    def test_mutating_native_modes_require_write_before_starting_docker(self):
+    def test_native_editing_and_preview_modes_forward_directly_without_write_flag(self):
         for arguments in [
-            ("fix",), ("lint", "--fix"), ("analyze", "--fix"),
-            ("guard", "--generate-baseline"), ("lint", "--remove-outdated-baseline-entries"),
-            ("analyze", "--backup-baseline"), ("format", "--staged"), ("twig:lint", "--fix"),
-        ]:
-            with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", *arguments)
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn("--write", result.stderr)
-                self.assertFalse(self.log.exists())
-
-    def test_write_mode_is_explicit_and_preserves_native_arguments(self):
-        for arguments in [
-            ("format", "src/Example.php"), ("lint", "--fix", "src/Example.php"),
-            ("analyze", "--fix", "src/Example.php"), ("guard", "--generate-baseline"),
-            ("fix", "src/Example.php"), ("twig:fmt", "templates/example.html.twig"),
+            ("format", "src/Example.php"),
+            ("format", "--check", "src/Example.php"),
+            ("format", "--diff", "src/Example.php"),
+            ("format", "--staged"),
+            ("lint", "--fix", "src/Example.php"),
+            ("lint", "--fix", "--dry-run", "src/Example.php"),
+            ("lint", "--remove-outdated-baseline-entries"),
+            ("analyze", "--fix", "src/Example.php"),
+            ("analyze", "--backup-baseline"),
+            ("guard", "--generate-baseline"),
+            ("fix", "src/Example.php"),
+            ("twig:fmt", "templates/example.html.twig"),
+            ("twig:fmt", "--dry-run", "templates/example.html.twig"),
             ("twig:lint", "--fix", "templates/example.html.twig"),
         ]:
             with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", "--write", "--project-root", str(self.project), *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
-                self.assertEqual(0, result.returncode, result.stderr)
-                call = self.docker_call()["args"]
-                self.assert_container(call[:call.index(IMAGE)], writable=True)
-                self.assertEqual(["mago", *arguments], call[call.index(IMAGE) + 1:])
-
-    def test_read_only_previews_are_forwarded_without_conflicting_check_flag(self):
-        for arguments in [
-            ("format", "--diff", "src/Example.php"),
-            ("twig:fmt", "--dry-run", "templates/example.html.twig"),
-            ("lint", "--fix", "--dry-run", "src/Example.php"),
-        ]:
-            with self.subTest(arguments=arguments):
-                result = self.invoke("--trust-project-code", *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
+                result = self.invoke("--trust-project-code", "--project-root", str(self.project), *arguments, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
                 call = self.docker_call()["args"]
                 self.assert_container(call[:call.index(IMAGE)])
                 self.assertEqual(["mago", *arguments], call[call.index(IMAGE) + 1:])
 
-    def test_write_is_not_accepted_for_provider_management_or_read_only_aggregate(self):
-        for command in ("pull", "image", "version", "check", "cst"):
+    def test_removed_write_flag_is_rejected_before_docker(self):
+        for command in ("pull", "image", "version", "check", "cst", "format", "fix", "serena"):
             with self.subTest(command=command):
                 result = self.invoke("--trust-project-code", "--write", command)
                 self.assertNotEqual(0, result.returncode)
@@ -465,11 +447,8 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         alias.symlink_to(self.project, target_is_directory=True)
         self.invoke("--trust-project-code", "--project-root", str(alias), "serena", SYMPLE_MAGO_IMAGE=IMAGE)
         self.assertEqual(original, self.state_volume(self.docker_call()["args"]))
-        self.invoke("--trust-project-code", "--project-root", str(self.project), "--write", "serena", SYMPLE_MAGO_IMAGE=IMAGE)
-        writable = self.docker_call()["args"]
-        self.assertEqual(original, self.state_volume(writable))
-        self.assert_container(writable[:writable.index(DIGEST)], writable=True)
-        self.assertEqual(["python", "/opt/provider/start.py", "--trust-project-code", "--write"], writable[writable.index(DIGEST) + 1:])
+        self.assert_container(first[:first.index(DIGEST)])
+        self.assertEqual(["python", "/opt/provider/start.py", "--trust-project-code"], first[first.index(DIGEST) + 1:])
 
         changed_image = "sha256:" + "b" * 64
         self.invoke("--trust-project-code", "serena", SYMPLE_MAGO_IMAGE=IMAGE, DOCKER_IMAGE_ID=changed_image)

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "symple-serena-backend"
+version = "0.1.0"
+description = "Registered Serena language backend for Symple's Mago provider"
+requires-python = "==3.12.*"
+license = "MIT"
+dependencies = ["serena-agent"]
+
+[project.entry-points."serena.language_backend_registration"]
+symple-mago = "symple_serena_backend:register"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/symple_serena_backend"]

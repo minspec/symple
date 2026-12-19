@@ -3,20 +3,20 @@ set -eu
 
 usage() {
     cat <<'HELP'
-Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] [--write] <command> [arguments]
+Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] <command> [arguments]
 
   pull [cli|serena]     Prewarm both providers, or just the selected one
   image [cli|serena]    Print the selected image reference (defaults to cli)
   version [cli|serena]  Print the installed Mago version (defaults to cli)
   check                Check PHP formatting, lint, then analysis
-  format [args]        Check PHP formatting; --write allows formatting files
-  lint [args]          Run PHP lint; --write allows native --fix
-  analyze [args]       Run PHP analysis; --write allows native --fix
+  format [args]        Format PHP files (pass --check or --diff to preview)
+  lint [args]          Run PHP lint (pass --fix to apply native fixes)
+  analyze [args]       Run PHP analysis (pass --fix to apply native fixes)
   guard [args]         Check the application's configured architecture rules
   cst [args]           Inspect the native PHP concrete syntax tree
-  fix [args]           Apply native PHP fixes and formatting; requires --write
-  twig:fmt [args]       Check Twig formatting; --write allows formatting files
-  twig:lint [args]      Run native Twig lint; --write allows native --fix
+  fix [args]           Apply native PHP fixes and formatting
+  twig:fmt [args]       Format Twig templates (pass --check or --diff to preview)
+  twig:lint [args]      Run native Twig lint (pass --fix to apply native fixes)
   serena               Start Serena over MCP stdio with the Mago language server
   verify FILE CLASS/METHOD
                        Verify prepared Symfony wiring and a Git-tracked PHP method in a fresh Serena session
@@ -25,7 +25,7 @@ Run from the Composer application root or select it with --project-root.
 Options for symple-mago go before the command; native Mago arguments go after it.
 --config (or SYMPLE_MAGO_CONFIG) selects a non-default Mago config filename (default: mago.toml).
 Application commands require --trust-project-code because configured Mago extensions can execute
-application PHP and its Composer autoloader. --write separately grants write access.
+application PHP and its Composer autoloader.
 SYMPLE_MAGO_IMAGE selects a compatible custom image for both CLI and Serena.
 HELP
 }
@@ -43,7 +43,6 @@ sha256_stdin() {
 
 root=.
 mago_config=${SYMPLE_MAGO_CONFIG:-mago.toml}
-write=false
 trust_project_code=false
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -57,22 +56,15 @@ while [ "$#" -gt 0 ]; do
             mago_config=$2
             shift 2
             ;;
-        --write) write=true; shift ;;
         --trust-project-code) trust_project_code=true; shift ;;
         *) break ;;
     esac
 done
 
 command=${1:-}
-if [ "$write" = true ]; then
-    case "$command" in
-        format|lint|analyze|guard|fix|twig:fmt|twig:lint|serena) ;;
-        *) echo '--write requires a formatting, fixing, analysis or Serena command.' >&2; exit 2 ;;
-    esac
-fi
 
 cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.61.0-php8.6.0}
-serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-8}
+serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-9}
 
 prepare_provider() {
     if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then
@@ -156,32 +148,6 @@ if [ "$command" = verify ]; then
     fi
 fi
 
-preview=false
-format_output=false
-native_fix=false
-baseline_write=false
-staged=false
-for argument do
-    case "$argument" in
-        --) break ;;
-        --dry-run|--diff|-d) preview=true; format_output=true ;;
-        --check|-c|--stdin-input|-i) format_output=true ;;
-        --fix|--fix=*) native_fix=true ;;
-        --generate-baseline|--remove-outdated-baseline-entries|--backup-baseline) baseline_write=true ;;
-        --staged|-s) staged=true ;;
-    esac
-done
-if [ "$write" = false ]; then
-    requires_write=false
-    if [ "$command" = fix ] || [ "$baseline_write" = true ]; then requires_write=true; fi
-    if [ "$native_fix" = true ] && [ "$preview" = false ]; then requires_write=true; fi
-    case "$command:$staged" in format:true|twig:fmt:true) requires_write=true ;; esac
-    if [ "$requires_write" = true ]; then
-        echo 'This operation writes application files. Put --write before the command to enable it.' >&2
-        exit 2
-    fi
-fi
-
 case "$command" in
     check)
         if [ "$mago_config" = mago.toml ]; then
@@ -211,18 +177,7 @@ case "$command" in
             ' _ "$mago_config"
         fi
         ;;
-    format|twig:fmt)
-        if [ "$write" = false ] && [ "$format_output" = false ]; then
-            set -- "$command" --check "$@"
-        else
-            set -- "$command" "$@"
-        fi
-        if [ "$mago_config" != mago.toml ]; then
-            set -- --config "$mago_config" "$@"
-        fi
-        set -- mago "$@"
-        ;;
-    lint|analyze|guard|cst|fix|twig:lint)
+    format|twig:fmt|lint|analyze|guard|cst|fix|twig:lint)
         set -- "$command" "$@"
         if [ "$mago_config" != mago.toml ]; then
             set -- --config "$mago_config" "$@"
@@ -251,7 +206,6 @@ case "$command" in
             set -- python -I - --trust-project-code "$root" "$mago_config" "$@"
         else
             set -- python /opt/provider/start.py --trust-project-code
-            if [ "$write" = true ]; then set -- "$@" --write; fi
         fi
         ;;
 esac
@@ -263,7 +217,6 @@ esac
 
 source_field=$(printf '%s' "src=$root" | sed 's/"/""/g')
 mount="type=bind,\"$source_field\",dst=/app"
-if [ "$write" = false ]; then mount="$mount,readonly"; fi
 primary_group=$(id -g)
 set -- -- "$image" "$@"
 if [ "$command" = serena ]; then
@@ -278,7 +231,7 @@ for group in $(id -G); do
         set -- --group-add "$group" "$@"
     fi
 done
-exec docker run --rm --init -i --pull=never --network none --read-only \
+exec docker run --rm --init -i --pull=never --network none \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$primary_group" \
     --mount "$mount" --workdir /app --tmpfs /tmp:mode=1777 \
     --env HOME=/state --env XDG_CACHE_HOME=/state/cache --env SERENA_HOME=/state/serena \
