@@ -15,7 +15,18 @@ if str(DOMAIN_SRC) not in sys.path:
     sys.path.insert(0, str(DOMAIN_SRC))
 
 import symple_php_domain
-from symple_php_domain.diagnostics import compose_file_diagnostics
+from symple_php_domain.container import resolve_service_binding
+from symple_php_domain.diagnostics import (
+    compose_file_diagnostics,
+    is_symfony_config_path,
+    is_symfony_supported_path,
+)
+from symple_php_domain.graph import (
+    graph_summary,
+    resolve_graph_node,
+    search_graph_nodes,
+    traverse_graph,
+)
 from symple_php_domain.models import Diagnostic, IncompleteAnalysisError, Position, Range
 from symple_php_domain.positions import codepoint_to_utf16, convert_range_utf16_to_codepoint, utf16_to_codepoint
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider, is_symfony_workspace
@@ -359,6 +370,219 @@ class PhpDomainTest(unittest.TestCase):
                 trust_project_code=False,
                 require_complete=True,
             )
+
+    def test_project_diagnostics_combines_php_twig_yaml_and_rejects_escaping_targets(self):
+        self.make_symfony_workspace()
+        (self.root / "config/packages").mkdir(parents=True, exist_ok=True)
+        ctrl = self.root / "src/Controller/ProbeController.php"
+        ctrl_line = "        $url = '🚀' . $this->generateUrl('app_missing_route');"
+        ctrl.write_text("<?php\n" + ctrl_line + "\n", encoding="utf-8")
+        twig = self.root / "templates/probe.html.twig"
+        twig.write_text("<a href=\"{{ path('app_missing_route') }}\">🚀</a>\n", encoding="utf-8")
+        yaml_cfg = self.root / "config/packages/probe.yaml"
+        yaml_cfg.write_text("services:\n    app.probe:\n        arguments: ['%missing_param%']\n", encoding="utf-8")
+        dot_twig = self.root / ".custom/probe.html.twig"
+        dot_twig.parent.mkdir(parents=True, exist_ok=True)
+        dot_twig.write_text("<a href=\"{{ path('app_missing_route') }}\">dot</a>\n", encoding="utf-8")
+
+        self.assertTrue(is_symfony_config_path("config/packages/probe.yaml"))
+        self.assertTrue(is_symfony_config_path("config/services.xml"))
+        self.assertTrue(is_symfony_supported_path("config/services.yml"))
+        self.assertFalse(is_symfony_supported_path("README.md"))
+
+        start_cp = ctrl_line.index("app_missing_route")
+        end_cp = start_cp + len("app_missing_route")
+        start_u16 = codepoint_to_utf16(ctrl.read_text(encoding="utf-8"), 1, start_cp)
+        end_u16 = codepoint_to_utf16(ctrl.read_text(encoding="utf-8"), 1, end_cp)
+
+        diags = [
+            {
+                "workspacePath": "src/Controller/ProbeController.php",
+                "range": {"start": {"line": 1, "character": start_u16}, "end": {"line": 1, "character": end_u16}},
+                "severity": "error",
+                "code": "route.not_found",
+                "source": "symfony",
+                "message": "Missing route in PHP",
+            },
+            {
+                "workspacePath": "templates/probe.html.twig",
+                "range": {"start": {"line": 0, "character": 18}, "end": {"line": 0, "character": 35}},
+                "severity": "error",
+                "code": "route.not_found",
+                "source": "symfony",
+                "message": "Missing route in Twig",
+            },
+            {
+                "workspacePath": "config/packages/probe.yaml",
+                "range": {"start": {"line": 2, "character": 21}, "end": {"line": 2, "character": 36}},
+                "severity": "error",
+                "code": "parameter.not_found",
+                "source": "symfony",
+                "message": "Missing parameter in YAML",
+            },
+            {
+                "workspacePath": "./.custom/probe.html.twig",
+                "range": {"start": {"line": 0, "character": 18}, "end": {"line": 0, "character": 35}},
+                "severity": "error",
+                "code": "route.not_found",
+                "source": "symfony",
+                "message": "Missing route in dot-prefixed Twig",
+            },
+        ]
+        provider = SymfonyDiagnosticsProvider(binary="/fake/symfony-lsp")
+        for bad_target in ("../outside.php", "/etc/passwd", "src\\Controller\\ProbeController.php", "src/../etc/passwd"):
+            with self.subTest(bad_target=bad_target), self.assertRaises(ValueError):
+                provider.check_project(self.root, [bad_target], trust_project_code=True)
+
+        with patch.object(provider, "_resolve_binary", return_value="/fake/symfony-lsp"), \
+             patch("symple_php_domain.symfony.subprocess.run", return_value=subprocess.CompletedProcess(
+                 [], 10, symfony_json_payload(diagnostics=diags), ""
+             )):
+            report = provider.check_project(
+                self.root,
+                ["src/Controller", "templates/*.twig", "config/packages/probe.yaml", "./.custom/probe.html.twig"],
+                trust_project_code=True,
+                require_complete=True,
+            )
+
+        self.assertTrue(report.complete)
+        self.assertEqual(4, len(report.diagnostics))
+        by_path = {d.path: d for d in report.diagnostics}
+        self.assertEqual(start_cp, by_path["src/Controller/ProbeController.php"].range.start.character)
+        self.assertEqual("parameter.not_found", by_path["config/packages/probe.yaml"].code)
+        self.assertEqual("route.not_found", by_path[".custom/probe.html.twig"].code)
+
+    def test_resolve_service_binding_handles_aliases_consumers_cycles_and_freshness(self):
+        self.make_symfony_workspace()
+        ref_dir = self.root / ".symple/mago"
+        ref_dir.mkdir(parents=True)
+        (ref_dir / "container-reference.dev.json").write_text(json.dumps({
+            "schema_version": "3",
+            "environment": "dev",
+            "scope": "compiled_container_autowiring",
+            "definitions": {
+                "App\\Consumer": {"class": "App\\Consumer", "arguments": ["App\\Contract"], "tags": []},
+                "App\\LocalGateway": {
+                    "class": "App\\LocalGateway",
+                    "arguments": ["app.clock"],
+                    "tags": {"kernel.event_listener": [{"event": "kernel.request"}]},
+                },
+                "app.clock": {"class": "App\\SystemClock", "arguments": [], "tags": []},
+            },
+            "aliases": {
+                "App\\Contract": "App\\LocalGateway",
+                "App\\LegacyContract": "App\\Contract",
+                "App\\CycleA": "App\\CycleB",
+                "App\\CycleB": "App\\CycleA",
+            },
+            "source_sha256": "a" * 64,
+        }), encoding="utf-8")
+
+        # Freshness verified before and after read.
+        gen = "c" * 64
+        with patch("symple_php_domain.container.preparation_generation", side_effect=[gen, gen]):
+            report = resolve_service_binding(self.root, "\\App\\LegacyContract", trust_project_code=True)
+        self.assertTrue(report.found)
+        self.assertTrue(report.complete)
+        self.assertEqual(gen, report.preparation_generation)
+        self.assertEqual("App\\LocalGateway", report.service_id)
+        self.assertEqual("App\\LocalGateway", report.resolved_class)
+        self.assertEqual(("App\\LegacyContract", "App\\Contract", "App\\LocalGateway"), report.alias_chain)
+        self.assertEqual("app.clock", report.dependencies[0].service_id)
+        self.assertEqual("App\\SystemClock", report.dependencies[0].resolved_class)
+        self.assertEqual("App\\Consumer", report.consumers[0].service_id)
+        self.assertIn("kernel.event_listener", report.tags)
+
+        # Alias cycle terminates cleanly without recursion error.
+        cycle = resolve_service_binding(self.root, "App\\CycleA", generation_override=gen)
+        self.assertTrue(cycle.found)
+        self.assertIsNone(cycle.service_id)
+        self.assertEqual(("App\\CycleA", "App\\CycleB"), cycle.alias_chain)
+
+        # Unprepared fails closed.
+        with patch("symple_php_domain.container.preparation_generation", return_value=None):
+            with self.assertRaisesRegex(IncompleteAnalysisError, "not prepared"):
+                resolve_service_binding(self.root, "App\\Contract", trust_project_code=True)
+
+        # Mid-read generation change fails closed.
+        with patch("symple_php_domain.container.preparation_generation", side_effect=["a" * 64, "b" * 64]):
+            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+                resolve_service_binding(self.root, "App\\Contract", trust_project_code=True)
+
+    def test_symfony_graph_queries_nodes_neighbors_impact_and_fails_closed(self):
+        self.make_symfony_workspace()
+        graph_dir = self.root / ".symple/mago"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "symfony-graph.dev.json").write_text(json.dumps({
+            "schema_version": "1",
+            "environment": "dev",
+            "nodes": {
+                "service:App\\Consumer": {"id": "service:App\\Consumer", "kind": "service", "name": "App\\Consumer", "class": "App\\Consumer", "alias": False, "tags": {}},
+                "service:App\\Contract": {"id": "service:App\\Contract", "kind": "service", "name": "App\\Contract", "class": "App\\LocalGateway", "alias": True, "alias_target": "service:App\\LocalGateway", "tags": {}},
+                "service:App\\LocalGateway": {"id": "service:App\\LocalGateway", "kind": "service", "name": "App\\LocalGateway", "class": "App\\LocalGateway", "alias": False, "tags": {}},
+                "symbol:App\\LocalGateway": {"id": "symbol:App\\LocalGateway", "kind": "symbol", "name": "App\\LocalGateway"},
+                "route:app_home": {"id": "route:app_home", "kind": "route", "name": "app_home", "path": "/", "methods": ["GET"]},
+                "symbol:App\\Controller\\HomeController::index": {"id": "symbol:App\\Controller\\HomeController::index", "kind": "symbol", "name": "App\\Controller\\HomeController::index"},
+                "template:home.html.twig": {"id": "template:home.html.twig", "kind": "template", "name": "home.html.twig", "file": "templates/home.html.twig"},
+                "template:base.html.twig": {"id": "template:base.html.twig", "kind": "template", "name": "base.html.twig", "file": "templates/base.html.twig"},
+            },
+            "edges": [
+                {"from": "service:App\\Consumer", "to": "service:App\\Contract", "kind": "injects", "meta": {"position": 0}},
+                {"from": "service:App\\Contract", "to": "service:App\\LocalGateway", "kind": "aliases"},
+                {"from": "service:App\\LocalGateway", "to": "symbol:App\\LocalGateway", "kind": "implemented_by"},
+                {"from": "route:app_home", "to": "symbol:App\\Controller\\HomeController::index", "kind": "handled_by"},
+                {"from": "symbol:App\\Controller\\HomeController::index", "to": "template:home.html.twig", "kind": "renders"},
+                {"from": "template:home.html.twig", "to": "template:base.html.twig", "kind": "extends"},
+            ],
+            "sources": {"container": True, "router": True, "php_ast": True, "twig_ast": True},
+        }), encoding="utf-8")
+
+        gen = "d" * 64
+        with patch("symple_php_domain.graph.preparation_generation", side_effect=[gen, gen]):
+            summary = graph_summary(self.root, trust_project_code=True)
+        self.assertEqual(8, summary["total_nodes"])
+        self.assertEqual(6, summary["total_edges"])
+        self.assertEqual(gen, summary["preparation_generation"])
+
+        # Search by kind without scanning files.
+        templates = search_graph_nodes(self.root, kind="template", generation_override=gen)
+        self.assertEqual(["template:base.html.twig", "template:home.html.twig"], [n["id"] for n in templates["nodes"]])
+
+        # Resolve node by ID and bare name.
+        node_rep = resolve_graph_node(self.root, "app_home", generation_override=gen)
+        self.assertTrue(node_rep["found"])
+        self.assertEqual("route:app_home", node_rep["node"]["id"])
+        self.assertEqual("handled_by", node_rep["outgoing"][0]["kind"])
+
+        # Multi-hop forward neighbors: route -> controller -> home.html.twig -> base.html.twig.
+        fwd = traverse_graph(self.root, "route:app_home", direction="out", depth=3, generation_override=gen)
+        fwd_ids = {n["id"] for n in fwd["nodes"]}
+        self.assertEqual(
+            {"route:app_home", "symbol:App\\Controller\\HomeController::index", "template:home.html.twig", "template:base.html.twig"},
+            fwd_ids,
+        )
+
+        # Incoming blast-radius impact: symbol:App\LocalGateway -> service:LocalGateway -> service:Contract -> service:Consumer.
+        imp = traverse_graph(self.root, "symbol:App\\LocalGateway", action="impact", depth=3, generation_override=gen)
+        imp_ids = {n["id"] for n in imp["nodes"]}
+        self.assertEqual(
+            {"symbol:App\\LocalGateway", "service:App\\LocalGateway", "service:App\\Contract", "service:App\\Consumer"},
+            imp_ids,
+        )
+
+        # Fail closed when unprepared or when preparation changes mid-read.
+        with patch("symple_php_domain.graph.preparation_generation", return_value=None):
+            with self.assertRaisesRegex(IncompleteAnalysisError, "not prepared"):
+                graph_summary(self.root, trust_project_code=True)
+        with patch("symple_php_domain.graph.preparation_generation", side_effect=["a" * 64, "b" * 64]):
+            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+                resolve_graph_node(self.root, "route:app_home", trust_project_code=True)
+
+        # Input validation.
+        with self.assertRaises(ValueError):
+            search_graph_nodes(self.root, kind="bogus", generation_override=gen)
+        with self.assertRaises(ValueError):
+            traverse_graph(self.root, "route:app_home", depth=99, generation_override=gen)
 
 
 if __name__ == "__main__":

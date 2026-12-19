@@ -33,6 +33,7 @@ final class PreparationSnapshot
             'config' => $directory.'/config.toml',
             'worker' => $directory.'/worker.php',
             'reference' => $directory.'/container-reference.dev.json',
+            'graph' => $directory.'/symfony-graph.dev.json',
             'manifest' => $directory.'/preparation.json',
             'lock' => $directory.'/.prepare.lock',
         ];
@@ -133,15 +134,30 @@ final class PreparationSnapshot
             if (!hash_equals($manifest['reference_sha256'], $referenceHash)) {
                 return $this->refused('stale', 'The compiled Symfony reference is missing or has changed.');
             }
+            $graphHash = null;
+            if (array_key_exists('graph_sha256', $manifest)) {
+                if (!is_string($manifest['graph_sha256']) || !preg_match('/\A[a-f0-9]{64}\z/D', $manifest['graph_sha256'])) {
+                    return $this->refused('stale', 'The Symfony preparation manifest has an invalid graph hash.');
+                }
+                $graphHash = hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES));
+                if (!hash_equals($manifest['graph_sha256'], $graphHash)) {
+                    return $this->refused('stale', 'The compiled Symfony graph is missing or has changed.');
+                }
+            }
             $snapshot = $this->snapshot($root, $vendor, null, $layout['state_dir'], $layout['mago_config']);
             if (!hash_equals($manifest['inputs_sha256'], $snapshot['sha256'])) {
                 return $this->refused('stale', 'Application source, configuration or dependency metadata changed after Symfony preparation.');
             }
             if ($manifestBytes !== $this->readFile($root, $paths['manifest'], 1024 * 1024)
                 || $config !== $this->readFile($root, $paths['config'], 65536)
-                || !hash_equals($referenceHash, hash('sha256', $this->readFile($root, $paths['reference'], self::MAX_OUTPUT_BYTES)))) {
+                || !hash_equals($referenceHash, hash('sha256', $this->readFile($root, $paths['reference'], self::MAX_OUTPUT_BYTES)))
+                || (null !== $graphHash && !hash_equals($graphHash, hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES))))) {
                 return $this->refused('stale', 'Symfony preparation changed during verification.');
             }
+
+            $generationMaterial = null === $graphHash
+                ? $manifestBytes."\0".$referenceHash."\0".$snapshot['sha256']
+                : $manifestBytes."\0".$referenceHash."\0".$graphHash."\0".$snapshot['sha256'];
 
             return [
                 'state' => 'ready',
@@ -149,7 +165,7 @@ final class PreparationSnapshot
                 'fresh' => true,
                 'preparation_id' => $manifest['preparation_id'],
                 'prepared_at' => $manifest['prepared_at'] ?? null,
-                'generation' => hash('sha256', $manifestBytes."\0".$referenceHash."\0".$snapshot['sha256']),
+                'generation' => hash('sha256', $generationMaterial),
                 'source_files' => $snapshot['files'],
                 'summary' => 'Compiled Symfony facts match the tracked application inputs.',
             ];
@@ -222,7 +238,7 @@ PHP;
         return [
             $paths['config'] => self::NATIVE_CONFIG,
             $paths['worker'] => $renderedWorker,
-            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
+            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
         ];
     }
 
@@ -278,7 +294,7 @@ PHP;
         $paths = self::pathsFor($stateDir);
         $composer = $this->readJson($root, 'composer.json', 16 * 1024 * 1024);
         $inputs = [
-            'composer.json', 'composer.lock', 'bin/console', 'config', 'src', 'tests',
+            'composer.json', 'composer.lock', 'bin/console', 'config', 'src', 'templates', 'tests',
             $magoConfig, $paths['config'], $paths['worker'], $vendor.'/autoload.php',
             $vendor.'/composer', $vendor.'/carthage-software/mago/composer/src',
             $vendor.'/byte-kitsune/mago-symfony-wiring/src',

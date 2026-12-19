@@ -13,12 +13,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from typing import Any
+from typing import Any, Sequence
 
 from .freshness import require_project_trust
 from .models import (
     Diagnostic,
     IncompleteAnalysisError,
+    ProjectDiagnosticsReport,
     ProviderStatus,
     severity_from_name,
 )
@@ -47,6 +48,25 @@ def normalize_relative_path(workspace_root: Path, relative_path: str) -> tuple[s
     if not target.is_relative_to(root) or not target.is_file():
         raise ValueError(f"File does not exist inside workspace: {relative_path!r}")
     return target.relative_to(root).as_posix(), target
+
+
+def normalize_project_target(workspace_root: Path, target_spec: str) -> tuple[str, str]:
+    """Validate a workspace-relative file, directory, or glob target for `symfony-lsp check`."""
+    if not isinstance(target_spec, str) or not target_spec or target_spec.startswith("/") or "\\" in target_spec:
+        raise ValueError(f"Expected a workspace-relative POSIX path or glob, got: {target_spec!r}")
+    if "\x00" in target_spec:
+        raise ValueError(f"Invalid NUL byte in path target: {target_spec!r}")
+    cleaned = _strip_leading_dot_slash(target_spec)
+    segments = [segment for segment in cleaned.split("/") if segment]
+    if not segments or any(segment in (".", "..") for segment in segments):
+        raise ValueError(f"Path target must stay inside workspace: {target_spec!r}")
+    root = workspace_root.resolve()
+    if any(ch in cleaned for ch in "*?["):
+        return cleaned, cleaned
+    target = (root / cleaned).resolve()
+    if not target.is_relative_to(root) or not target.exists():
+        raise ValueError(f"Target path does not exist inside workspace: {target_spec!r}")
+    return target.relative_to(root).as_posix(), str(target)
 
 
 def is_symfony_workspace(workspace_root: Path) -> bool:
@@ -282,38 +302,253 @@ class SymfonyDiagnosticsProvider:
                     )
                 )
 
-        if proc.returncode == EXIT_INVOCATION:
-            reason = errors[0].get("message") if errors else "Symfony diagnostics rejected the invocation."
-            status = ProviderStatus(
-                provider="symfony",
-                state="incomplete",
-                complete=False,
-                mode=effective_mode,
-                version=version,
-                reason=str(reason),
-                errors=errors,
-            )
-            if require_complete:
-                raise IncompleteAnalysisError(f"Symfony diagnostics invocation failed (exit 11): {status.reason}", provider=status)
-            return tuple(diagnostics), status, content_sha256
+        status = self._evaluate_status(
+            payload,
+            proc.returncode,
+            source_only=source_only,
+            effective_mode=effective_mode,
+            version=version,
+            errors=errors,
+            payload_complete=payload_complete,
+        )
+        if require_complete and not status.complete:
+            raise IncompleteAnalysisError(status.reason or "Symfony diagnostics are incomplete.", provider=status)
+        return tuple(diagnostics), status, content_sha256
 
-        if proc.returncode == EXIT_OPERATIONAL or not payload_complete or proc.returncode not in (EXIT_SUCCESS, EXIT_DIAGNOSTICS):
-            reason = errors[0].get("message") if errors else f"Symfony diagnostics incomplete (exit {proc.returncode})."
+    def check_project(
+        self,
+        workspace_root: Path,
+        paths: Sequence[str] = (),
+        *,
+        trust_project_code: Any = False,
+        source_only: bool = False,
+        require_complete: bool = True,
+    ) -> ProjectDiagnosticsReport:
+        """Run full-stack Symfony diagnostics across the workspace or selected paths/globs."""
+        root = workspace_root.resolve()
+        normalized_paths: list[str] = []
+        cli_targets: list[str] = []
+        for spec in paths:
+            norm, cli_arg = normalize_project_target(root, spec)
+            normalized_paths.append(norm)
+            cli_targets.append(cli_arg)
+
+        if not is_symfony_workspace(root):
+            status = ProviderStatus(
+                provider="symfony",
+                state="not_applicable",
+                complete=True,
+                reason="No Symfony application detected in workspace.",
+            )
+            return ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=True,
+                providers=(status,),
+                diagnostics=(),
+            )
+
+        if not source_only:
+            require_project_trust(trust_project_code)
+
+        resolved = self._resolve_binary()
+        if resolved is None:
+            status = ProviderStatus(
+                provider="symfony",
+                state="unavailable",
+                complete=False,
+                mode="source-only" if source_only else "runtime",
+                reason="Symfony Language Tools binary (symfony-lsp) is unavailable.",
+            )
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(status,),
+                diagnostics=(),
+            )
+            if require_complete:
+                raise IncompleteAnalysisError(status.reason or "Symfony provider is unavailable.", report=report, provider=status)
+            return report
+
+        command = [
+            resolved,
+            "check",
+            "--format=json",
+            f"--workspace={root}",
+            *(["--source-only"] if source_only else []),
+            *cli_targets,
+        ]
+        try:
+            proc = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            status = ProviderStatus(
+                provider="symfony",
+                state="unavailable",
+                complete=False,
+                mode="source-only" if source_only else "runtime",
+                reason=f"Symfony diagnostics execution failed: {error}",
+            )
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(status,),
+                diagnostics=(),
+            )
+            if require_complete:
+                raise IncompleteAnalysisError(status.reason or "Symfony diagnostics execution failed.", report=report, provider=status) from None
+            return report
+
+        payload = self._parse_payload(proc.stdout, proc.returncode, source_only=source_only, require_complete=False)
+        if isinstance(payload, ProviderStatus):
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(payload,),
+                diagnostics=(),
+            )
+            if require_complete:
+                raise IncompleteAnalysisError(payload.reason or "Invalid Symfony diagnostics output.", report=report, provider=payload)
+            return report
+
+        version = payload.get("tool", {}).get("version") if isinstance(payload.get("tool"), dict) else None
+        errors_raw = payload.get("errors")
+        errors = tuple(item for item in errors_raw if isinstance(item, dict)) if isinstance(errors_raw, list) else ()
+        projects = payload.get("projects") if isinstance(payload.get("projects"), list) else []
+        project_complete = bool(projects) and all(isinstance(p, dict) and p.get("complete") is True for p in projects)
+        payload_complete = payload.get("complete") is True and project_complete
+        modes = {
+            p.get("analysis", {}).get("mode")
+            for p in projects
+            if isinstance(p, dict) and isinstance(p.get("analysis"), dict) and isinstance(p["analysis"].get("mode"), str)
+        }
+        effective_mode = "source-only" if source_only or modes == {"source-only"} else ("runtime" if "runtime" in modes else None)
+
+        coordinates = payload.get("coordinates") if isinstance(payload.get("coordinates"), dict) else {}
+        encoding = coordinates.get("characterEncoding", "utf-16")
+        if encoding != "utf-16":
             status = ProviderStatus(
                 provider="symfony",
                 state="incomplete",
                 complete=False,
                 mode=effective_mode,
                 version=version,
-                reason=str(reason),
+                reason=f"Unsupported Symfony diagnostic coordinate encoding: {encoding!r}",
                 errors=errors,
             )
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(status,),
+                diagnostics=(),
+            )
             if require_complete:
-                raise IncompleteAnalysisError(f"Symfony diagnostics incomplete (exit {proc.returncode}): {status.reason}", provider=status)
-            return tuple(diagnostics), status, content_sha256
+                raise IncompleteAnalysisError(status.reason or "Unsupported coordinate encoding.", report=report, provider=status)
+            return report
+
+        texts: dict[str, str] = {}
+        diagnostics: list[Diagnostic] = []
+        raw_diagnostics = payload.get("diagnostics")
+        if isinstance(raw_diagnostics, list):
+            for item in raw_diagnostics:
+                if not isinstance(item, dict):
+                    continue
+                item_path = item.get("workspacePath") or item.get("path")
+                if not isinstance(item_path, str):
+                    continue
+                rel = _strip_leading_dot_slash(item_path)
+                target = (root / rel).resolve()
+                if not target.is_relative_to(root) or not target.is_file():
+                    continue
+                norm_rel = target.relative_to(root).as_posix()
+                if norm_rel not in texts:
+                    texts[norm_rel] = target.read_text(encoding="utf-8")
+                rng = item.get("range")
+                if not isinstance(rng, dict) or not isinstance(rng.get("start"), dict) or not isinstance(rng.get("end"), dict):
+                    raise ValueError(f"Malformed Symfony diagnostic range: {item!r}")
+                converted_range = convert_range_utf16_to_codepoint(
+                    texts[norm_rel],
+                    rng["start"]["line"],
+                    rng["start"]["character"],
+                    rng["end"]["line"],
+                    rng["end"]["character"],
+                )
+                provenance = dict(item["provenance"]) if isinstance(item.get("provenance"), dict) else {}
+                if "baseline" in item:
+                    provenance["baseline"] = item["baseline"]
+                diagnostics.append(
+                    Diagnostic(
+                        path=norm_rel,
+                        range=converted_range,
+                        severity=severity_from_name(item.get("severity")),
+                        code=item.get("code"),
+                        source=str(item.get("source") or "symfony"),
+                        message=str(item.get("message") or ""),
+                        provenance=provenance,
+                    )
+                )
+
+        diagnostics.sort(key=lambda d: (d.path, d.range.start.line, d.range.start.character, d.source, str(d.code or ""), d.message))
+        status = self._evaluate_status(
+            payload,
+            proc.returncode,
+            source_only=source_only,
+            effective_mode=effective_mode,
+            version=version,
+            errors=errors,
+            payload_complete=payload_complete,
+        )
+        report = ProjectDiagnosticsReport(
+            paths=tuple(normalized_paths),
+            complete=status.complete,
+            providers=(status,),
+            diagnostics=tuple(diagnostics),
+        )
+        if require_complete and not status.complete:
+            raise IncompleteAnalysisError(status.reason or "Symfony diagnostics are incomplete.", report=report, provider=status)
+        return report
+
+    def _evaluate_status(
+        self,
+        payload: dict[str, Any],
+        returncode: int,
+        *,
+        source_only: bool,
+        effective_mode: str | None,
+        version: str | None,
+        errors: tuple[dict[str, Any], ...],
+        payload_complete: bool,
+    ) -> ProviderStatus:
+        if returncode == EXIT_INVOCATION:
+            reason = errors[0].get("message") if errors else "Symfony diagnostics rejected the invocation."
+            return ProviderStatus(
+                provider="symfony",
+                state="incomplete",
+                complete=False,
+                mode=effective_mode,
+                version=version,
+                reason=f"Symfony diagnostics invocation failed (exit 11): {reason}",
+                errors=errors,
+            )
+
+        if returncode == EXIT_OPERATIONAL or not payload_complete or returncode not in (EXIT_SUCCESS, EXIT_DIAGNOSTICS):
+            reason = errors[0].get("message") if errors else f"Symfony diagnostics incomplete (exit {returncode})."
+            return ProviderStatus(
+                provider="symfony",
+                state="incomplete",
+                complete=False,
+                mode=effective_mode,
+                version=version,
+                reason=f"Symfony diagnostics incomplete (exit {returncode}): {reason}",
+                errors=errors,
+            )
 
         if source_only or effective_mode == "source-only":
-            status = ProviderStatus(
+            return ProviderStatus(
                 provider="symfony",
                 state="source_only",
                 complete=False,
@@ -322,11 +557,8 @@ class SymfonyDiagnosticsProvider:
                 reason="Source-only Symfony analysis has reduced coverage without runtime indexing.",
                 errors=errors,
             )
-            if require_complete:
-                raise IncompleteAnalysisError(status.reason or "Source-only Symfony analysis is incomplete.", provider=status)
-            return tuple(diagnostics), status, content_sha256
 
-        status = ProviderStatus(
+        return ProviderStatus(
             provider="symfony",
             state="ready",
             complete=True,
@@ -334,7 +566,6 @@ class SymfonyDiagnosticsProvider:
             version=version,
             errors=errors,
         )
-        return tuple(diagnostics), status, content_sha256
 
     def _parse_payload(
         self,

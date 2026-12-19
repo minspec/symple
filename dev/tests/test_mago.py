@@ -123,7 +123,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.fail(f"No correctly scoped writable application mount at /app in {args}")
 
     def test_project_commands_require_execution_trust_before_any_docker_invocation(self):
-        commands = ("check", "format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint", "serena")
+        commands = ("check", "format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint", "symfony-check", "serena")
         for command in commands:
             with self.subTest(command=command):
                 result = self.invoke(command)
@@ -353,6 +353,18 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assert_container(call["args"])
         self.assertIn(DIGEST, call["args"])
         self.assertEqual(["python", "/opt/provider/start.py", "--trust-project-code"], call["args"][call["args"].index(DIGEST) + 1:])
+
+    def test_symfony_check_uses_serena_image_with_tmpfs_state_and_works_without_mago_config(self):
+        (self.project / "mago.toml").unlink()
+        result = self.invoke(
+            "--trust-project-code", "symfony-check", "--format=json", "templates/",
+            SYMPLE_MAGO_IMAGE=IMAGE, DOCKER_STATUS="10",
+        )
+        self.assertEqual(10, result.returncode, result.stderr)
+        call = self.docker_call()["args"]
+        self.assert_container(call[:call.index(DIGEST)])
+        self.assertIn("/state:mode=1777", call)
+        self.assertEqual(["symfony-lsp", "check", "--format=json", "templates/"], call[call.index(DIGEST) + 1:])
 
     def test_each_command_requires_the_project_configuration_before_docker(self):
         (self.project / "mago.toml").unlink()

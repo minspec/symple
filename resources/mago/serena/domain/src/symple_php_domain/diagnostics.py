@@ -17,6 +17,14 @@ def is_twig_path(relative_path: str) -> bool:
     return relative_path.lower().endswith(".twig")
 
 
+def is_symfony_config_path(relative_path: str) -> bool:
+    return relative_path.lower().endswith((".yaml", ".yml", ".xml"))
+
+
+def is_symfony_supported_path(relative_path: str) -> bool:
+    return is_php_path(relative_path) or is_twig_path(relative_path) or is_symfony_config_path(relative_path)
+
+
 def compose_file_diagnostics(
     workspace_root: Path,
     relative_path: str,

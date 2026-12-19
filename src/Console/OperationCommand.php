@@ -26,6 +26,8 @@ final class OperationCommand extends Command
             'detach' => 'Plan or detach managed integrations before removing minspec/symple.',
             'environment' => 'Inspect development capabilities and optionally probe native entry points.',
             'prepare' => 'Refresh sanitized compiled Symfony wiring for Mago/Serena.',
+            'resolve-service' => 'Resolve a Symfony service ID, interface alias, or class binding from fresh prepared container facts.',
+            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages).',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
         })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text')
@@ -58,6 +60,18 @@ final class OperationCommand extends Command
                 ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'List limit (1–50)', 20)
                 ->addOption('trust-project-code', null, InputOption::VALUE_NONE, 'Acknowledge booting this trusted checkout to discover native metadata');
         }
+        if ('resolve-service' === $this->operation) {
+            $this->addArgument('query', InputArgument::REQUIRED, 'Symfony service ID, interface FQCN, or class FQCN to resolve');
+        }
+        if ('graph' === $this->operation) {
+            $this->addArgument('action', InputArgument::OPTIONAL, 'summary, search, node, neighbors, or impact', 'summary')
+                ->addArgument('query', InputArgument::OPTIONAL, 'Semantic node ID (e.g. route:app_home, service:App\\Contract, template:base.html.twig) or search term', '')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, or message', '')
+                ->addOption('direction', null, InputOption::VALUE_REQUIRED, 'Traversal direction for neighbors: in, out, or both', 'both')
+                ->addOption('edge', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Optional edge kind filter (repeatable)', [])
+                ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)', '')
+                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result node limit (1–200)', 50);
+        }
         if ('browser-diagnostics' === $this->operation) {
             $this->addArgument('path', InputArgument::OPTIONAL, 'Project-relative path to browser-diagnostics.json (defaults to extra.symple.browser-output)', '');
         }
@@ -69,11 +83,20 @@ final class OperationCommand extends Command
         foreach ([
             'project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply',
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
-            'compose-service', 'application-root',
+            'compose-service', 'application-root', 'direction', 'depth',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
                 $arguments[str_replace('-', '_', $name)] = $input->getOption($name);
             }
+        }
+        if ($this->getDefinition()->hasOption('edge')) {
+            $arguments['edge_kinds'] = $input->getOption('edge');
+        }
+        if ($this->getDefinition()->hasArgument('action')) {
+            $arguments['action'] = (string) $input->getArgument('action');
+        }
+        if ($this->getDefinition()->hasArgument('query')) {
+            $arguments['query'] = (string) $input->getArgument('query');
         }
         if ($this->getDefinition()->hasArgument('path')) {
             $arguments['path'] = (string) $input->getArgument('path');
@@ -81,6 +104,9 @@ final class OperationCommand extends Command
         $format = $input->getOption('format');
         $invalid = !in_array($format, ['text', 'json'], true);
         if (isset($arguments['limit']) && false === filter_var($arguments['limit'], FILTER_VALIDATE_INT)) {
+            $invalid = true;
+        }
+        if (isset($arguments['depth']) && '' !== $arguments['depth'] && false === filter_var($arguments['depth'], FILTER_VALIDATE_INT)) {
             $invalid = true;
         }
         $result = $invalid

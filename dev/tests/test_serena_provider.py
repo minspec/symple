@@ -792,13 +792,26 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             "lsp.get_diagnostics_for_file",
             "lsp.get_diagnostics_for_symbol",
             "lsp.get_symbol_references",
+            "symfony.graph_summary",
+            "symfony.search_nodes",
+            "symfony.node",
+            "symfony.neighbors",
+            "symfony.impact",
+            "symfony.resolve_service",
             "symfony.get_file_diagnostics",
+            "symfony.diagnose_project",
             "symfony.check_status",
             "edit.delete_lines",
             "edit.insert_at_line",
             "edit.replace_lines",
         ):
             self.assertIn(api, config["included_apis"])
+        for forbidden_cursor_api in (
+            "symfony.resolve_at_position",
+            "symfony.references_at_position",
+            "symfony.hover_at_position",
+        ):
+            self.assertNotIn(forbidden_cursor_api, config["included_apis"])
         self.assertEqual("project_name: consumer-owned\n", settings.read_text())
         self.assertEqual(1, len(calls))
         launch_args = calls[0]["args"]

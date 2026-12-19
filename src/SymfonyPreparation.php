@@ -130,6 +130,31 @@ final class SymfonyPreparation
             ], $root, $root.'/'.$temporary.'/reference.json');
             $reference = $this->snapshot->readFile($root, $temporary.'/reference.json', PreparationSnapshot::MAX_OUTPUT_BYTES);
             (new ContainerReferenceLoader($root, $temporary.'/reference.json'))->load();
+            $containerData = json_decode($reference, true, 64, JSON_THROW_ON_ERROR);
+
+            $routes = $this->captureOptionalJson(
+                [PHP_BINARY, $root.'/bin/console', 'debug:router', '--env=dev', '--format=json', '--no-interaction', '--no-ansi'],
+                $root,
+                $root.'/'.$temporary.'/router.json',
+            );
+            $events = $this->captureOptionalJson(
+                [PHP_BINARY, $root.'/bin/console', 'debug:event-dispatcher', '--env=dev', '--format=json', '--no-interaction', '--no-ansi'],
+                $root,
+                $root.'/'.$temporary.'/events.json',
+            );
+            $messenger = $this->captureOptionalJson(
+                [PHP_BINARY, $root.'/bin/console', 'debug:messenger', '--env=dev', '--format=json', '--no-interaction', '--no-ansi'],
+                $root,
+                $root.'/'.$temporary.'/messenger.json',
+            );
+            $graph = PreparationSnapshot::json((new SymfonyGraphBuilder())->build(
+                $root,
+                is_array($containerData) ? $containerData : [],
+                $routes,
+                $events,
+                $messenger,
+            ));
+
             $after = $this->snapshot->snapshot($root, $vendor, $activeConfig, $stateDir, $magoConfig);
             if (!hash_equals($before['sha256'], $after['sha256'])
                 || $config !== $this->snapshot->readFile($root, $paths['config'], 65536)) {
@@ -148,11 +173,13 @@ final class SymfonyPreparation
                 'php_version' => PHP_VERSION,
                 'dependencies' => self::REQUIREMENTS,
                 'reference_sha256' => hash('sha256', $reference),
+                'graph_sha256' => hash('sha256', $graph),
                 'inputs_sha256' => $after['sha256'],
                 'input_files' => $after['files'],
                 'inputs_scope' => $result['inputs_scope'],
             ];
             $this->publish($root, $stateDir, $paths, $paths['reference'], $reference, $changes);
+            $this->publish($root, $stateDir, $paths, $paths['graph'], $graph, $changes);
             if ($config !== $activeConfig) {
                 $this->publish($root, $stateDir, $paths, $paths['config'], $activeConfig, $changes);
             }
@@ -197,7 +224,7 @@ final class SymfonyPreparation
             ]);
         } finally {
             if (null !== $temporary) {
-                foreach (['types.json', 'services.json', 'reference.json'] as $file) {
+                foreach (['types.json', 'services.json', 'reference.json', 'router.json', 'events.json', 'messenger.json'] as $file) {
                     $path = $root.'/'.$temporary.'/'.$file;
                     if (is_file($path) || is_link($path)) {
                         unlink($path);
@@ -247,6 +274,23 @@ final class SymfonyPreparation
                 $process->stop(0);
             }
             fclose($output);
+        }
+    }
+
+    /** @return array<string, mixed>|null */
+    private function captureOptionalJson(array $argv, string $root, string $destination): ?array
+    {
+        try {
+            $this->capture($argv, $root, $destination);
+            $bytes = file_get_contents($destination);
+            if (false === $bytes || '' === trim($bytes)) {
+                return null;
+            }
+            $decoded = json_decode($bytes, true, 128, JSON_THROW_ON_ERROR);
+
+            return is_array($decoded) ? $decoded : null;
+        } catch (\Throwable) {
+            return null;
         }
     }
 
@@ -309,10 +353,11 @@ final class SymfonyPreparation
                 'configuration' => $paths['config'],
                 'worker' => $paths['worker'],
                 'reference' => $paths['reference'],
+                'graph' => $paths['graph'],
                 'manifest' => $paths['manifest'],
             ],
             'inputs_scope' => [
-                'Application src/config/tests and Composer autoload paths, Composer metadata, SDK/wiring source, root Mago config, and owned Mago configuration.',
+                'Application src/config/templates/tests and Composer autoload paths, Composer metadata, SDK/wiring source, root Mago config, and owned Mago configuration.',
                 'Imported service or Mago configuration outside those tracked paths requires an explicit refresh after changes.',
                 'Environment variables, .env files and Symfony’s secrets directory are not inspected. Prepare again after runtime environment changes.',
                 'Compiled facts describe the dev container; profiles and logs remain historical observations.',

@@ -92,6 +92,49 @@ final class Capabilities
         ]));
     }
 
+    /** @param string $query Symfony service ID, interface FQCN, or concrete class FQCN to resolve. */
+    #[MateTool('symple_resolve_service', description: 'Resolve a Symfony service ID, interface alias, or class binding from freshness-verified compiled container facts without booting application PHP.')]
+    public function resolveService(string $query): string
+    {
+        return ResponseEncoder::encodeUntrusted($this->operations->run('resolve-service', [
+            'project_root' => $this->projectRoot,
+            'query' => $query,
+        ]));
+    }
+
+    /**
+     * @param string $action    Graph action: summary, search, node, neighbors, or impact (blast radius).
+     * @param string $query     Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig, symbol:App\Controller::index) or search substring.
+     * @param string $kind      Optional node kind filter: service, symbol, route, template, event, command, or message.
+     * @param string $direction Traversal direction for neighbors: in, out, or both.
+     * @param string $edgeKinds Optional comma-separated edge kinds (e.g. injects,aliases,handled_by,renders,extends,references_route,listens_to).
+     * @param int    $depth     Traversal depth (1-6; 0 uses action default: 1 for neighbors, 3 for impact).
+     * @param int    $limit     Maximum nodes returned (1-200).
+     */
+    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, PHP symbols, routes, templates, events, commands, messages) for definitions, neighbors, and blast-radius impact without regex scanning or cursor offsets.')]
+    public function graph(
+        string $action = 'summary',
+        string $query = '',
+        string $kind = '',
+        string $direction = 'both',
+        string $edgeKinds = '',
+        int $depth = 0,
+        int $limit = 50,
+    ): string {
+        $edges = '' === trim($edgeKinds) ? [] : array_values(array_filter(array_map('trim', explode(',', $edgeKinds)), static fn (string $v): bool => '' !== $v));
+
+        return ResponseEncoder::encodeUntrusted($this->operations->run('graph', [
+            'project_root' => $this->projectRoot,
+            'action' => $action,
+            'query' => $query,
+            'kind' => $kind,
+            'direction' => $direction,
+            'edge_kinds' => $edges,
+            'depth' => $depth > 0 ? $depth : '',
+            'limit' => $limit,
+        ]));
+    }
+
     /** @param string $path Optional path to browser-diagnostics.json relative to the bound project. */
     #[MateTool('symple_browser_diagnostics', description: 'Read a local browser diagnostics capture with page errors, failed requests, and exact Symfony profile URIs.')]
     public function browserDiagnostics(string $path = ''): string
