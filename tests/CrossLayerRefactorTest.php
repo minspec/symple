@@ -1,0 +1,379 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Minspec\Symple\Tests;
+
+use Minspec\Symple\Console\Application;
+use Minspec\Symple\Mate\Capabilities;
+use Minspec\Symple\Operations;
+use PHPUnit\Framework\TestCase;
+use Symfony\AI\Mate\Encoding\ResponseEncoder;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+
+final class CrossLayerRefactorTest extends TestCase
+{
+    private string $directory;
+    private string $root;
+    private Operations $operations;
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/symple-refactor-'.bin2hex(random_bytes(8));
+        $this->root = $this->directory.'/app';
+        mkdir($this->root, 0777, true);
+        $this->operations = Operations::create();
+        file_put_contents($this->root.'/composer.json', json_encode(['name' => 'acme/refactor'], JSON_THROW_ON_ERROR)."\n");
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem())->remove($this->directory);
+    }
+
+    public function testRenameRoutePreviewAndTransactionalApplyAcrossPhpTwigYamlAndMarkdown(): void
+    {
+        $this->writeFiles([
+            'src/Controller/OrderController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+final class OrderController extends AbstractController
+{
+    #[Route('/checkout', name: 'order_checkout')]
+    public function checkout(): Response
+    {
+        $url = $this->generateUrl('order_checkout');
+        return $this->redirectToRoute("order_checkout");
+    }
+}
+PHP,
+            'tests/OrderControllerTest.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Tests;
+final class OrderControllerTest
+{
+    public function run(object $router): string
+    {
+        return $router->generate('order_checkout');
+    }
+}
+PHP,
+            'templates/order/nav.html.twig' => <<<'TWIG'
+{# path('order_checkout') must never be rewritten inside comments #}
+<a href="{{ path('order_checkout') }}">Checkout</a>
+<a href="{{ url("order_checkout", {ref: 1}) }}">Full URL</a>
+{% if label == 'order_checkout' %}{{ path('order_checkout') }}{% endif %}
+TWIG,
+            'config/routes.yaml' => <<<'YAML'
+order_checkout:
+    path: /legacy-checkout
+    controller: App\Controller\OrderController::checkout
+YAML,
+            'README.md' => <<<'MD'
+# Orders
+
+Primary route `route:order_checkout` (also `order_checkout`) handles payment.
+Plain prose mentioning order_checkout stays untouched.
+
+```sh
+# fenced block stays untouched
+echo order_checkout
+```
+MD,
+        ]);
+
+        // 1. Dry-run preview leaves every file untouched.
+        $beforeController = (string) file_get_contents($this->root.'/src/Controller/OrderController.php');
+        $preview = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => false,
+        ]);
+        self::assertSame('completed', $preview['status']);
+        self::assertFalse($preview['data']['applied']);
+        self::assertTrue($preview['data']['preview']);
+        self::assertTrue($preview['data']['verified_syntax']);
+        self::assertSame([], $preview['changes']);
+        self::assertSame(5, $preview['data']['files_affected']);
+        self::assertSame(4, $preview['data']['edits_by_layer']['php']);
+        self::assertSame(3, $preview['data']['edits_by_layer']['twig']);
+        self::assertSame(1, $preview['data']['edits_by_layer']['yaml']);
+        self::assertSame(2, $preview['data']['edits_by_layer']['markdown']);
+        self::assertSame($beforeController, file_get_contents($this->root.'/src/Controller/OrderController.php'));
+
+        // 2. Apply transactionally via CLI & verify Mate parity.
+        $cli = new Application($this->operations);
+        $tester = new CommandTester($cli->find('refactor'));
+        $code = $tester->execute([
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            '--apply' => true,
+            '--format' => 'json',
+            '--project-root' => $this->root,
+        ]);
+        self::assertSame(0, $code);
+        $applied = json_decode($tester->getDisplay(), true, 64, JSON_THROW_ON_ERROR);
+        self::assertTrue($applied['data']['applied']);
+        self::assertCount(5, $applied['changes']);
+
+        // Verify exact AST-preserving mutations across all 4 languages!
+        $phpAfter = (string) file_get_contents($this->root.'/src/Controller/OrderController.php');
+        self::assertStringContainsString("name: 'billing_checkout'", $phpAfter);
+        self::assertStringContainsString("generateUrl('billing_checkout')", $phpAfter);
+        self::assertStringContainsString('redirectToRoute("billing_checkout")', $phpAfter);
+
+        $testAfter = (string) file_get_contents($this->root.'/tests/OrderControllerTest.php');
+        self::assertStringContainsString("generate('billing_checkout')", $testAfter);
+
+        $twigAfter = (string) file_get_contents($this->root.'/templates/order/nav.html.twig');
+        self::assertStringContainsString("{# path('order_checkout') must never be rewritten inside comments #}", $twigAfter);
+        self::assertStringContainsString("{{ path('billing_checkout') }}", $twigAfter);
+        self::assertStringContainsString('{{ url("billing_checkout", {ref: 1}) }}', $twigAfter);
+        self::assertStringContainsString("{% if label == 'order_checkout' %}{{ path('billing_checkout') }}{% endif %}", $twigAfter);
+
+        $yamlAfter = (string) file_get_contents($this->root.'/config/routes.yaml');
+        self::assertStringStartsWith("billing_checkout:\n", $yamlAfter);
+
+        $mdAfter = (string) file_get_contents($this->root.'/README.md');
+        self::assertStringContainsString('`route:billing_checkout`', $mdAfter);
+        self::assertStringContainsString('`billing_checkout`', $mdAfter);
+        self::assertStringContainsString('Plain prose mentioning order_checkout stays untouched.', $mdAfter);
+        self::assertStringContainsString("echo order_checkout\n", $mdAfter);
+    }
+
+    public function testRenameRouteRespectsClassLevelRoutePrefixAndRefusesIncompatiblePrefix(): void
+    {
+        $this->writeFiles([
+            'src/Controller/PrefixedController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Component\Routing\Attribute\Route;
+#[Route('/orders', name: 'order_')]
+final class PrefixedController
+{
+    #[Route('/create', name: 'create')]
+    public function create(): void {}
+}
+PHP,
+        ]);
+
+        // Incompatible prefix fails closed with explicit conflict and zero mutations.
+        $refused = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_create',
+            'to' => 'billing_create',
+            'apply' => true,
+        ]);
+        self::assertSame('incomplete', $refused['status']);
+        self::assertNotEmpty($refused['data']['conflicts']);
+        self::assertFalse($refused['data']['applied']);
+
+        // Compatible prefix rewrites ONLY the suffix cleanly.
+        $ok = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_create',
+            'to' => 'order_submit',
+            'apply' => true,
+        ]);
+        self::assertSame('completed', $ok['status']);
+        self::assertTrue($ok['data']['applied']);
+        $after = (string) file_get_contents($this->root.'/src/Controller/PrefixedController.php');
+        self::assertStringContainsString("name: 'order_'", $after);
+        self::assertStringContainsString("name: 'submit'", $after);
+    }
+
+    public function testRenameTemplateMovesFileAndUpdatesAllReferences(): void
+    {
+        $this->writeFiles([
+            'src/Controller/ShowController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Bridge\Twig\Attribute\Template;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+final class ShowController extends AbstractController
+{
+    #[Template('order/show.html.twig')]
+    public function show(): Response
+    {
+        return $this->render('order/show.html.twig');
+    }
+}
+PHP,
+            'templates/order/show.html.twig' => "{% extends 'base.html.twig' %}\n{% block body %}Order{% endblock %}\n",
+            'templates/order/page.html.twig' => "{% include 'order/show.html.twig' %}\n{% form_theme form 'order/show.html.twig' %}\n",
+            'config/packages/twig.yaml' => "twig:\n  form_themes:\n    - 'order/show.html.twig'\n",
+            'README.md' => "Template `template:order/show.html.twig` lives at `templates/order/show.html.twig`.\n",
+        ]);
+
+        $res = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-template',
+            'from' => 'order/show.html.twig',
+            'to' => 'billing/order_show.html.twig',
+            'apply' => true,
+        ]);
+        self::assertSame('completed', $res['status']);
+        self::assertTrue($res['data']['applied']);
+        self::assertFileDoesNotExist($this->root.'/templates/order/show.html.twig');
+        self::assertFileExists($this->root.'/templates/billing/order_show.html.twig');
+
+        self::assertStringContainsString("#[Template('billing/order_show.html.twig')]", (string) file_get_contents($this->root.'/src/Controller/ShowController.php'));
+        self::assertStringContainsString("render('billing/order_show.html.twig')", (string) file_get_contents($this->root.'/src/Controller/ShowController.php'));
+        self::assertStringContainsString("{% include 'billing/order_show.html.twig' %}", (string) file_get_contents($this->root.'/templates/order/page.html.twig'));
+        self::assertStringContainsString("{% form_theme form 'billing/order_show.html.twig' %}", (string) file_get_contents($this->root.'/templates/order/page.html.twig'));
+        self::assertStringContainsString("- 'billing/order_show.html.twig'", (string) file_get_contents($this->root.'/config/packages/twig.yaml'));
+        self::assertStringContainsString('`template:billing/order_show.html.twig`', (string) file_get_contents($this->root.'/README.md'));
+        self::assertStringContainsString('`templates/billing/order_show.html.twig`', (string) file_get_contents($this->root.'/README.md'));
+    }
+
+    public function testRenameParameterUpdatesPhpYamlAndMarkdownAndMateToolPreviewWorks(): void
+    {
+        $this->writeFiles([
+            'src/Service/LimitService.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Service;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+final class LimitService
+{
+    public function __construct(
+        #[Autowire(param: 'app.order_limit')]
+        private readonly int $limit,
+        #[Autowire('%app.order_limit%')]
+        private readonly int $mirror,
+    ) {}
+
+    public function read(object $controller): mixed
+    {
+        return $controller->getParameter('app.order_limit');
+    }
+}
+PHP,
+            'config/services.yaml' => <<<'YAML'
+parameters:
+  app.order_limit: 50
+services:
+  App\Service\LimitService:
+    arguments:
+      $limit: '%app.order_limit%'
+YAML,
+            'README.md' => "Configure `%app.order_limit%` via `parameter:app.order_limit`.\n",
+        ]);
+
+        // Mate symple_refactor preview returns structured untrusted_data.
+        $mate = new Capabilities($this->operations, $this->root);
+        $decoded = ResponseEncoder::decode($mate->refactor('rename-parameter', 'app.order_limit', 'billing.order_limit', false));
+        self::assertSame('completed', $decoded['untrusted_data']['status']);
+        self::assertFalse($decoded['untrusted_data']['data']['applied']);
+        self::assertSame(3, $decoded['untrusted_data']['data']['files_affected']);
+
+        // Apply via Operations.
+        $applied = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-parameter',
+            'from' => 'app.order_limit',
+            'to' => 'billing.order_limit',
+            'apply' => true,
+        ]);
+        self::assertSame('completed', $applied['status']);
+        self::assertTrue($applied['data']['applied']);
+
+        $phpAfter = (string) file_get_contents($this->root.'/src/Service/LimitService.php');
+        self::assertStringContainsString("param: 'billing.order_limit'", $phpAfter);
+        self::assertStringContainsString("'%billing.order_limit%'", $phpAfter);
+        self::assertStringContainsString("getParameter('billing.order_limit')", $phpAfter);
+
+        $yamlAfter = (string) file_get_contents($this->root.'/config/services.yaml');
+        self::assertStringContainsString("  billing.order_limit: 50", $yamlAfter);
+        self::assertStringContainsString("'%billing.order_limit%'", $yamlAfter);
+
+        $mdAfter = (string) file_get_contents($this->root.'/README.md');
+        self::assertStringContainsString('`%billing.order_limit%`', $mdAfter);
+        self::assertStringContainsString('`parameter:billing.order_limit`', $mdAfter);
+    }
+
+    public function testDynamicReferenceSafetyGateRefusesApplyUntilAcknowledged(): void
+    {
+        $this->writeFiles([
+            'src/Controller/DynamicController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Routing\Attribute\Route;
+final class DynamicController extends AbstractController
+{
+    #[Route('/checkout', name: 'order_checkout')]
+    public function go(string $target): string
+    {
+        return $this->generateUrl($target);
+    }
+}
+PHP,
+        ]);
+
+        // Preview surfaces the dynamic route warning.
+        $preview = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => false,
+        ]);
+        self::assertSame('completed', $preview['status']);
+        self::assertNotEmpty($preview['data']['dynamic_warnings']);
+
+        // Apply without acknowledge_dynamic refuses and modifies nothing!
+        $refused = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => true,
+            'acknowledge_dynamic' => false,
+        ]);
+        self::assertSame('incomplete', $refused['status']);
+        self::assertTrue($refused['data']['requires_dynamic_acknowledgement'] ?? false);
+        self::assertFalse($refused['data']['applied']);
+        self::assertStringContainsString("name: 'order_checkout'", (string) file_get_contents($this->root.'/src/Controller/DynamicController.php'));
+
+        // Apply with acknowledge_dynamic=true succeeds!
+        $applied = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => true,
+            'acknowledge_dynamic' => true,
+        ]);
+        self::assertSame('completed', $applied['status']);
+        self::assertTrue($applied['data']['applied']);
+        self::assertStringContainsString("name: 'billing_checkout'", (string) file_get_contents($this->root.'/src/Controller/DynamicController.php'));
+    }
+
+    /** @param array<string, string> $files */
+    private function writeFiles(array $files): void
+    {
+        foreach ($files as $rel => $content) {
+            $abs = $this->root.'/'.$rel;
+            if (!is_dir(dirname($abs))) {
+                mkdir(dirname($abs), 0777, true);
+            }
+            file_put_contents($abs, $content);
+        }
+    }
+}

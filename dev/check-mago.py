@@ -272,6 +272,9 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "'list', 'outline', 'read_section', 'search', 'check_links', 'references', 'replace_section', 'insert_section')),"
                 "'has_ast_facade': hasattr(s, 'ast') and all(hasattr(s.ast, m) for m in ("
                 "'php', 'twig', 'yaml', 'config_outline')),"
+                "'has_intel_facade': hasattr(s, 'intel') and all(hasattr(s.intel, m) for m in ("
+                "'briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', "
+                "'rename_route', 'rename_template', 'rename_parameter')),"
                 "'has_regex_search': hasattr(s.fs, 'search_for_pattern'),"
                 "'has_regex_bulk_replace': hasattr(s.edit, 'replace_in_files'),"
                 "})"
@@ -285,6 +288,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "has_symfony_facade": True,
                 "has_docs_facade": True,
                 "has_ast_facade": True,
+                "has_intel_facade": True,
                 "has_regex_search": False,
                 "has_regex_bulk_replace": False,
             }, identity_check
@@ -412,6 +416,40 @@ async def check_installed(launcher: Path, root: Path) -> None:
 
                 repl_yaml_ast = json.loads(await repl("json.dumps(s.ast.yaml(key_path='services.*'))"))
                 assert repl_yaml_ast["total"] >= 1, repl_yaml_ast
+
+                # Stage 5: Whole-Application Intelligence (`s.intel`), evolution ledger, pre-flight simulation,
+                # proactive anomaly detection, and AST-verified transactional cross-layer refactoring preview!
+                repl_briefing = json.loads(await repl("json.dumps(s.intel.briefing())"))
+                assert repl_briefing["complete"] is True and repl_briefing["ecosystem"]["symfony_version"], repl_briefing
+                assert repl_briefing["evolution"]["total_snapshots"] >= 1, repl_briefing
+
+                cli_briefing_raw = subprocess.run(
+                    [php, "vendor/bin/symple", "intel", "briefing", "--format=json"],
+                    cwd=root, text=True, capture_output=True, timeout=60,
+                )
+                assert cli_briefing_raw.returncode == 0, (cli_briefing_raw.returncode, cli_briefing_raw.stdout, cli_briefing_raw.stderr)
+                cli_briefing = json.loads(cli_briefing_raw.stdout)["data"]
+
+                mate_briefing_raw = subprocess.run(
+                    [php, "vendor/bin/mate", "tools:call", "symple_intel", "--action=briefing", "--format=json"],
+                    cwd=root, text=True, capture_output=True, timeout=60,
+                )
+                assert mate_briefing_raw.returncode == 0, (mate_briefing_raw.returncode, mate_briefing_raw.stdout, mate_briefing_raw.stderr)
+                mate_briefing = json.loads(mate_briefing_raw.stdout)["untrusted_data"]["data"]
+                for key in ("preparation_generation", "ecosystem", "topology", "domains", "keystones"):
+                    assert repl_briefing[key] == cli_briefing[key] == mate_briefing[key], (key, repl_briefing, cli_briefing, mate_briefing)
+
+                repl_trace = json.loads(await repl("json.dumps(s.intel.trace('route:development_home'))"))
+                assert repl_trace["found"] is True and "template" in repl_trace["layers"], repl_trace
+                assert any(r["file"] == "docs/ROUTES.md" for r in repl_trace["doc_references"]), repl_trace
+
+                repl_sim = json.loads(await repl("json.dumps(s.intel.simulate('templates/base.html.twig'))"))
+                assert "template:base.html.twig" in repl_sim["seed_nodes"] and repl_sim["impacted_count"] >= 3, repl_sim
+                assert any(r["file"] == "docs/ROUTES.md" for r in repl_sim["affected_docs"]), repl_sim
+
+                repl_refactor = json.loads(await repl("json.dumps(s.intel.rename_route('development_home', 'development_landing', apply=False))"))
+                assert repl_refactor["applied"] is False and repl_refactor["preview"] is True and repl_refactor["verified_syntax"] is True, repl_refactor
+                assert repl_refactor["edits_by_layer"]["php"] >= 1 and repl_refactor["edits_by_layer"]["markdown"] >= 1, repl_refactor
             finally:
                 if sample_doc.exists():
                     sample_doc.unlink()
@@ -462,6 +500,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
             (root / composite_twig).write_text(composite_twig_source, encoding="utf-8")
             await asyncio.to_thread(prepare)
             await repl("s.lsp.restart_language_server()")
+
+            # Stage 5 live anomaly detection catches the broken route reference across PHP & Twig without being asked!
+            broken_anomalies = json.loads(await repl("json.dumps(s.intel.anomalies(category='broken_reference'))"))
+            assert any("app_symple_missing_route" in str(a.get("target", "")) for a in broken_anomalies["anomalies"]), broken_anomalies
 
             combined_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})"))
             combined_issues = flatten_diagnostics(combined_grouped, composite_controller)
@@ -585,6 +627,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
             (root / composite_controller).unlink(missing_ok=True)
             (root / composite_twig).unlink(missing_ok=True)
             await asyncio.to_thread(prepare)
+
+            # Confirm the evolution ledger recorded multiple structural snapshots & deltas automatically across preparations.
+            repl_evolution = json.loads(await repl("json.dumps(s.intel.evolution())"))
+            assert repl_evolution["total_snapshots"] >= 2 and repl_evolution["latest_delta"] is not None, repl_evolution
 
         verify_method()
         assert binding.read_bytes() == before_binding, "Verification changed the saved binding"

@@ -34,6 +34,8 @@ final class PreparationSnapshot
             'worker' => $directory.'/worker.php',
             'reference' => $directory.'/container-reference.dev.json',
             'graph' => $directory.'/symfony-graph.dev.json',
+            'evolution' => $directory.'/evolution-ledger.jsonl',
+            'invariants' => $directory.'/invariants.json',
             'manifest' => $directory.'/preparation.json',
             'lock' => $directory.'/.prepare.lock',
         ];
@@ -238,7 +240,7 @@ PHP;
         return [
             $paths['config'] => self::NATIVE_CONFIG,
             $paths['worker'] => $renderedWorker,
-            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
+            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/evolution-ledger.jsonl\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
         ];
     }
 

@@ -33,10 +33,19 @@ from symple_php_domain.docs import (
     search_docs,
 )
 from symple_php_domain.graph import (
+    VALID_KINDS,
     graph_summary,
     resolve_graph_node,
     search_graph_nodes,
     traverse_graph,
+)
+from symple_php_domain.intelligence import (
+    intel_anomalies,
+    intel_briefing,
+    intel_evolution,
+    intel_simulate,
+    intel_trace,
+    refactor_cross_layer,
 )
 from symple_php_domain.models import Diagnostic, IncompleteAnalysisError, Position, Range
 from symple_php_domain.positions import codepoint_to_utf16, convert_range_utf16_to_codepoint, utf16_to_codepoint
@@ -771,6 +780,58 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual(1, yaml_hits["total"])
         self.assertEqual("framework.messenger.routing.App\\Message\\OrderPlaced", yaml_hits["matches"][0]["key_path"])
         self.assertEqual(0, query_yaml_ast(self.root, value="hidden_value")["total"])
+
+    def test_twenty_graph_kinds_and_intelligence_bridge_trust_and_validation(self):
+        self.assertEqual(20, len(VALID_KINDS))
+        for kind in ("translation", "stimulus", "workflow", "firewall", "env_var", "test"):
+            self.assertIn(kind, VALID_KINDS)
+
+        # Trust boundary enforced before invoking PHP CLI subprocess.
+        with self.assertRaises(RuntimeError):
+            intel_briefing(self.root, trust_project_code=False)
+        with self.assertRaises(RuntimeError):
+            refactor_cross_layer(self.root, "rename-route", "a", "b", trust_project_code=False)
+
+        # Input validation fails fast before invoking subprocess.
+        with self.assertRaises(ValueError):
+            intel_anomalies(self.root, limit=999, trust_project_code=True)
+        with self.assertRaises(ValueError):
+            intel_trace(self.root, "   ", trust_project_code=True)
+        with self.assertRaises(ValueError):
+            intel_simulate(self.root, [], trust_project_code=True)
+        with self.assertRaises(ValueError):
+            intel_evolution(self.root, limit=0, trust_project_code=True)
+
+        # Subprocess envelope parsing handles exit code 2 (incomplete) cleanly for invariants/refactor.
+        fake_bin = self.root / "bin/symple"
+        fake_bin.parent.mkdir(parents=True, exist_ok=True)
+        fake_bin.write_text("#!/usr/bin/env php\n", encoding="utf-8")
+        fake_payload = {
+            "operation": "refactor",
+            "status": "incomplete",
+            "summary": "Dynamic warning",
+            "data": {
+                "status": "incomplete",
+                "applied": False,
+                "requires_dynamic_acknowledgement": True,
+                "dynamic_warnings": [{"kind": "references_route", "file": "src/A.php", "line": 10}],
+            },
+        }
+        with patch("symple_php_domain.intelligence.subprocess.run") as run_mock:
+            run_mock.return_value = subprocess.CompletedProcess(
+                ["php"], 2, json.dumps(fake_payload), ""
+            )
+            res = refactor_cross_layer(
+                self.root,
+                "rename-route",
+                "app_old",
+                "app_new",
+                apply=True,
+                trust_project_code=True,
+                php_binary="/usr/bin/php",
+            )
+        self.assertTrue(res["requires_dynamic_acknowledgement"])
+        self.assertFalse(res["applied"])
 
 
 if __name__ == "__main__":

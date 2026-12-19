@@ -330,13 +330,13 @@ Inspect development capabilities and optionally probe native entry points.
 
 ### `graph`
 
-Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references.
+Traverse Symple’s 20-kind compiled Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters, translations, stimulus, workflows, firewalls, env_vars, tests) with live doc cross-references.
 
 - `[<action>]` — summary, search, node, neighbors, or impact
 - `[<query>]` — Semantic node ID (e.g. route:app_home, service:App\Contract, entity:App\Entity\Order, template:base.html.twig) or search term
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
-- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter
+- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, parameter, translation, stimulus, workflow, firewall, env_var, or test
 - `[--direction DIRECTION]` — Traversal direction for neighbors: in, out, or both
 - `[--edge EDGE]` — Optional edge kind filter (repeatable)
 - `[--depth DEPTH]` — Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)
@@ -349,6 +349,21 @@ Inspect the selected application metadata and extra.symple configuration.
 
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+
+### `intel`
+
+Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, temporal evolution ledger, and invariant gates.
+
+- `[<action>]` — briefing, anomalies, domains, trace, simulate, evolution, or invariants
+- `[<query>]` — Target semantic node ID or file path (for trace or simulate)
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--targets TARGETS]` — Comma-separated semantic node IDs or project-relative file paths for simulate
+- `[--severity SEVERITY]` — Filter anomalies by severity: high, medium, or low
+- `[--category CATEGORY]` — Filter anomalies by category (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle)
+- `[--depth DEPTH]` — Traversal depth (1–6; defaults to 6 for trace, 3 for simulate)
+- `[--limit LIMIT]` — Result limit (1–200 for anomalies; 1–100 for evolution)
+- `[--check]` — Enforce architectural invariants (exit code 2 / status=incomplete when violations exist)
 
 ### `mate`
 
@@ -363,6 +378,18 @@ Refresh sanitized compiled Symfony wiring for Mago/Serena.
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 - `[--trust-project-code]` — Acknowledge execution of this trusted application and its native tools
+
+### `refactor`
+
+Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter).
+
+- `<action>` — rename-route, rename-template, or rename-parameter
+- `<from>` — Existing route name, logical template path, or parameter name
+- `<to>` — New route name, logical template path, or parameter name
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--apply]` — Execute the AST-verified transactional refactor on disk (defaults to dry-run preview)
+- `[--acknowledge-dynamic]` — Permit apply even when dynamic expressions exist in the semantic graph or AST
 
 ### `resolve-service`
 

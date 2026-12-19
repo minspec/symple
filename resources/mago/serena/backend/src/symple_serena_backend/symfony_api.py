@@ -52,7 +52,7 @@ class SymfonyApi(FacadeApi):
         Search compiled Symfony graph nodes by kind and substring without scanning files.
 
         :param query: optional substring filter against node ID, name, class, route path, or file.
-        :param kind: optional node kind: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter.
+        :param kind: optional node kind: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, parameter, translation, stimulus, workflow, firewall, env_var, or test.
         :param limit: maximum nodes returned (1-200).
         :return: structured node search result with preparation_generation.
         """

@@ -71,8 +71,10 @@ MATE_TOOLS = (
     "symple_docs",
     "symple_environment",
     "symple_graph",
+    "symple_intel",
     "symple_prepare",
     "symple_project",
+    "symple_refactor",
     "symple_resolve_service",
     "symple_setup",
     "symple_tools",
@@ -461,6 +463,17 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
             properties = schema["input_schema"].get("properties", {})
             if properties.get("language", {}).get("type") != "string":
                 raise RuntimeError("symple_ast must expose a string language parameter")
+        if name == "symple_intel":
+            properties = schema["input_schema"].get("properties", {})
+            if properties.get("action", {}).get("type") != "string" or properties.get("targets", {}).get("type") != "string":
+                raise RuntimeError("symple_intel must expose string action and targets parameters")
+        if name == "symple_refactor":
+            properties = schema["input_schema"].get("properties", {})
+            required = set(schema["input_schema"].get("required", []))
+            if (properties.get("action", {}).get("type") != "string"
+                    or properties.get("apply", {}).get("type") != "boolean"
+                    or not {"action", "from", "to"}.issubset(required)):
+                raise RuntimeError("symple_refactor must require action/from/to strings and expose an optional boolean apply")
     setup = call("symple_setup", "setup")
     if (setup["data"]["mode"] != "plan" or setup["data"]["mcp_binding"]["requested_saved_project_trust"]
             or setup["changes"] or setup["data"]["executions"]):
@@ -483,6 +496,15 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
     ast_yaml = call("symple_ast", "ast", "--language=yaml")
     if ast_yaml["status"] != "completed" or ast_yaml["data"]["files_scanned"] < 1:
         raise RuntimeError("Mate's symple_ast must query Symfony YAML config live before preparation")
+    intel = call("symple_intel", "intel", "--action=briefing")
+    if intel["status"] != "incomplete" or intel["data"]["complete"] is not False:
+        raise RuntimeError("Mate's symple_intel briefing must report incomplete before preparation")
+    evolution = call("symple_intel", "intel", "--action=evolution")
+    if evolution["status"] != "completed" or evolution["data"]["total_snapshots"] != 0:
+        raise RuntimeError("Mate's symple_intel evolution must succeed cleanly with 0 snapshots before preparation")
+    refactor = call("symple_refactor", "refactor", "--action=rename-route", "--from=development_home", "--to=development_landing")
+    if refactor["status"] != "completed" or refactor["data"]["applied"] is not False or refactor["data"]["preview"] is not True:
+        raise RuntimeError("Mate's symple_refactor must default to an AST-verified dry-run preview without modifying disk")
 
 
 def check_mate_application(application: Path, mate: list[str], vendor: str, binaries: str) -> None:

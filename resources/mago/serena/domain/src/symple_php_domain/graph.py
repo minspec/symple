@@ -21,23 +21,30 @@ from .models import IncompleteAnalysisError
 VALID_KINDS: frozenset[str] = frozenset({
     "service", "symbol", "route", "template", "event", "command", "message", "attribute",
     "entity", "permission", "form", "component", "config", "parameter",
+    "translation", "stimulus", "workflow", "firewall", "env_var", "test",
 })
 VALID_DIRECTIONS: frozenset[str] = frozenset({"in", "out", "both"})
 _KIND_PRIORITY: dict[str, int] = {
     "route": 0,
     "template": 1,
     "component": 2,
-    "event": 3,
-    "command": 4,
-    "message": 5,
-    "entity": 6,
-    "form": 7,
-    "permission": 8,
-    "config": 9,
-    "parameter": 10,
-    "attribute": 11,
-    "service": 12,
-    "symbol": 13,
+    "stimulus": 3,
+    "event": 4,
+    "command": 5,
+    "message": 6,
+    "workflow": 7,
+    "entity": 8,
+    "form": 9,
+    "permission": 10,
+    "firewall": 11,
+    "translation": 12,
+    "config": 13,
+    "parameter": 14,
+    "env_var": 15,
+    "attribute": 16,
+    "service": 17,
+    "symbol": 18,
+    "test": 19,
 }
 
 
