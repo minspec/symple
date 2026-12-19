@@ -50,6 +50,7 @@ Every directory, filename, MCP server key, module toggle, and automatic bootstra
 | `browser-bridge` | `.symple/browser.mjs` | Project-relative Playwright diagnostic bridge module |
 | `browser-output` | `var/symple/browser-diagnostics.json` | Default project-relative output path for headless browser diagnostics |
 | `auto-setup` | `true` | Configure the project and initialize and discover Mate on development installs and updates. Set to false for manual setup. |
+| `allow-regex-search` | `false` | Keep Serena regex search/bulk-replace APIs (`fs.search_for_pattern`, `edit.replace_in_files`) disabled by default in favor of graph, AST, and docs facades; set to true to re-enable them. |
 | `modules` | `mago, serena, browser, profiler, debug, maker, monolog` | Map of module names to booleans (all enabled by default) |
 
 ## Setup defaults
@@ -92,7 +93,7 @@ The launcher uses these local image tags by default. Set `SYMPLE_MAGO_IMAGE` on 
 | Provider | Default image |
 | --- | --- |
 | Mago CLI | `symple-mago-cli:1.61.0-php8.6.0` |
-| Serena | `symple-mago-serena:1.61.0-46f5dca-11` |
+| Serena | `symple-mago-serena:1.61.0-46f5dca-12` |
 
 Run `vendor/bin/symple-mago image cli` or `vendor/bin/symple-mago image serena` to see the selection on your host.
 See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.

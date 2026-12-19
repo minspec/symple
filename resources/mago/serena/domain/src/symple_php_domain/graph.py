@@ -13,21 +13,31 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .container import configured_state_dir
+from .docs import doc_references_for_targets
 from .freshness import preparation_generation
 from .models import IncompleteAnalysisError
 
 
-VALID_KINDS: frozenset[str] = frozenset({"service", "symbol", "route", "template", "event", "command", "message", "attribute"})
+VALID_KINDS: frozenset[str] = frozenset({
+    "service", "symbol", "route", "template", "event", "command", "message", "attribute",
+    "entity", "permission", "form", "component", "config", "parameter",
+})
 VALID_DIRECTIONS: frozenset[str] = frozenset({"in", "out", "both"})
 _KIND_PRIORITY: dict[str, int] = {
     "route": 0,
     "template": 1,
-    "event": 2,
-    "command": 3,
-    "message": 4,
-    "attribute": 5,
-    "service": 6,
-    "symbol": 7,
+    "component": 2,
+    "event": 3,
+    "command": 4,
+    "message": 5,
+    "entity": 6,
+    "form": 7,
+    "permission": 8,
+    "config": 9,
+    "parameter": 10,
+    "attribute": 11,
+    "service": 12,
+    "symbol": 13,
 }
 
 
@@ -260,6 +270,7 @@ def resolve_graph_node(
     query: str,
     *,
     kind: str | None = None,
+    include_docs: bool = True,
     trust_project_code: Any = False,
     state_dir: str | None = None,
     php_binary: str | None = None,
@@ -287,6 +298,7 @@ def resolve_graph_node(
             "graph_complete": graph_complete,
             "incomplete_files_count": len(incomplete_files),
             "dynamic_edges": [],
+            "doc_references": [],
             "preparation_generation": generation,
             "node": None,
             "outgoing": [],
@@ -297,6 +309,7 @@ def resolve_graph_node(
     outgoing = [dict(edge) for edge in edges if edge.get("from") == resolved_id]
     incoming = [dict(edge) for edge in edges if edge.get("to") == resolved_id]
     node_dynamic = [dict(d) for d in dynamic_edges if d.get("from") == resolved_id]
+    doc_refs = doc_references_for_targets(workspace_root, (resolved_id,)) if include_docs else []
     return {
         "action": "node",
         "query": query.strip(),
@@ -305,6 +318,7 @@ def resolve_graph_node(
         "graph_complete": graph_complete,
         "incomplete_files_count": len(incomplete_files),
         "dynamic_edges": node_dynamic,
+        "doc_references": doc_refs,
         "preparation_generation": generation,
         "node": dict(nodes[resolved_id]),
         "outgoing": outgoing,
@@ -324,6 +338,7 @@ def traverse_graph(
     edge_kinds: Sequence[str] = (),
     depth: int | None = None,
     limit: int = 50,
+    include_docs: bool = True,
     trust_project_code: Any = False,
     state_dir: str | None = None,
     php_binary: str | None = None,
@@ -367,6 +382,7 @@ def traverse_graph(
             "graph_complete": graph_complete,
             "incomplete_files_count": len(incomplete_files),
             "dynamic_edges": [],
+            "doc_references": [],
             "preparation_generation": generation,
             "root": None,
             "nodes": [],
@@ -422,6 +438,7 @@ def traverse_graph(
     relevant_dynamic_kinds = {
         "route": {"references_route"},
         "template": {"renders", "extends", "includes", "imports", "uses_template"},
+        "component": {"uses_component"},
         "event": {"dispatches_event"},
         "message": {"dispatches_message"},
     }.get(root_kind, set())
@@ -430,6 +447,7 @@ def traverse_graph(
         for d in dynamic_edges
         if d.get("from") in visited or (eff_direction == "in" and d.get("kind") in relevant_dynamic_kinds)
     ]
+    doc_refs = doc_references_for_targets(workspace_root, sorted(visited)) if include_docs else []
     return {
         "action": action,
         "query": query.strip(),
@@ -441,6 +459,7 @@ def traverse_graph(
         "graph_complete": graph_complete,
         "incomplete_files_count": len(incomplete_files),
         "dynamic_edges": relevant_dynamic,
+        "doc_references": doc_refs,
         "preparation_generation": generation,
         "root": dict(nodes[root_id]),
         "nodes": result_nodes,

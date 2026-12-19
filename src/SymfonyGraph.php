@@ -13,25 +13,38 @@ use Minspec\Symple\Preparation\PreparationSnapshot;
 final class SymfonyGraph
 {
     public const VALID_ACTIONS = ['summary', 'search', 'node', 'neighbors', 'impact'];
-    public const VALID_KINDS = ['service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute'];
+    public const VALID_KINDS = [
+        'service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute',
+        'entity', 'permission', 'form', 'component', 'config', 'parameter',
+    ];
     public const VALID_DIRECTIONS = ['in', 'out', 'both'];
 
     private const KIND_PRIORITY = [
         'route' => 0,
         'template' => 1,
-        'event' => 2,
-        'command' => 3,
-        'message' => 4,
-        'attribute' => 5,
-        'service' => 6,
-        'symbol' => 7,
+        'component' => 2,
+        'event' => 3,
+        'command' => 4,
+        'message' => 5,
+        'entity' => 6,
+        'form' => 7,
+        'permission' => 8,
+        'config' => 9,
+        'parameter' => 10,
+        'attribute' => 11,
+        'service' => 12,
+        'symbol' => 13,
     ];
 
     private readonly PreparationSnapshot $snapshot;
+    private readonly DocsIndex $docsIndex;
 
-    public function __construct(private readonly ProjectInspector $inspector = new ProjectInspector())
-    {
+    public function __construct(
+        private readonly ProjectInspector $inspector = new ProjectInspector(),
+        ?DocsIndex $docsIndex = null,
+    ) {
         $this->snapshot = new PreparationSnapshot();
+        $this->docsIndex = $docsIndex ?? new DocsIndex($inspector);
     }
 
     /**
@@ -48,6 +61,7 @@ final class SymfonyGraph
         array $edgeKinds = [],
         ?int $depth = null,
         int $limit = 50,
+        bool $includeDocs = true,
     ): array {
         $action = strtolower(trim($action));
         if (!in_array($action, self::VALID_ACTIONS, true)) {
@@ -134,8 +148,9 @@ final class SymfonyGraph
         return match ($action) {
             'summary' => $this->summaryResult($nodes, $edges, $sources, $generation, $graphComplete, $incompleteFiles, $dynamicEdges),
             'search' => $this->searchResult($nodes, $sources, $generation, $normalizedQuery, $kind, $limit, $graphComplete, $incompleteFiles, $dynamicEdges),
-            'node' => $this->nodeResult($nodes, $edges, $sources, $generation, $normalizedQuery, $kind, $graphComplete, $incompleteFiles, $dynamicEdges),
+            'node' => $this->nodeResult($root, $nodes, $edges, $sources, $generation, $normalizedQuery, $kind, $graphComplete, $incompleteFiles, $dynamicEdges, $includeDocs),
             'neighbors', 'impact' => $this->traverseResult(
+                $root,
                 $action,
                 $nodes,
                 $edges,
@@ -150,6 +165,7 @@ final class SymfonyGraph
                 $graphComplete,
                 $incompleteFiles,
                 $dynamicEdges,
+                $includeDocs,
             ),
         };
     }
@@ -286,6 +302,7 @@ final class SymfonyGraph
      * @return array<string, mixed>
      */
     private function nodeResult(
+        string $root,
         array $nodes,
         array $edges,
         array $sources,
@@ -295,6 +312,7 @@ final class SymfonyGraph
         bool $graphComplete,
         array $incompleteFiles,
         array $dynamicEdges,
+        bool $includeDocs,
     ): array {
         [$resolvedId, $relatedIds] = $this->resolveNodeId($nodes, $query, $kind);
         if (null === $resolvedId) {
@@ -308,6 +326,7 @@ final class SymfonyGraph
                 'graph_complete' => $graphComplete,
                 'incomplete_files_count' => count($incompleteFiles),
                 'dynamic_edges' => [],
+                'doc_references' => [],
                 'preparation_generation' => $generation,
                 'node' => null,
                 'outgoing' => [],
@@ -331,6 +350,7 @@ final class SymfonyGraph
             $dynamicEdges,
             static fn (array $d): bool => ($d['from'] ?? null) === $resolvedId,
         ));
+        $docRefs = $includeDocs ? $this->docsIndex->referencesForTargets($root, [$resolvedId]) : [];
 
         return [
             'status' => 'completed',
@@ -347,6 +367,7 @@ final class SymfonyGraph
             'graph_complete' => $graphComplete,
             'incomplete_files_count' => count($incompleteFiles),
             'dynamic_edges' => $nodeDynamic,
+            'doc_references' => $docRefs,
             'preparation_generation' => $generation,
             'node' => $this->normalizeNode($nodes[$resolvedId]),
             'outgoing' => $outgoing,
@@ -367,6 +388,7 @@ final class SymfonyGraph
      * @return array<string, mixed>
      */
     private function traverseResult(
+        string $root,
         string $action,
         array $nodes,
         array $edges,
@@ -381,6 +403,7 @@ final class SymfonyGraph
         bool $graphComplete,
         array $incompleteFiles,
         array $dynamicEdges,
+        bool $includeDocs,
     ): array {
         [$rootId, $relatedIds] = $this->resolveNodeId($nodes, $query, $kind);
         if (null === $rootId) {
@@ -397,6 +420,7 @@ final class SymfonyGraph
                 'graph_complete' => $graphComplete,
                 'incomplete_files_count' => count($incompleteFiles),
                 'dynamic_edges' => [],
+                'doc_references' => [],
                 'preparation_generation' => $generation,
                 'root' => null,
                 'nodes' => [],
@@ -477,6 +501,7 @@ final class SymfonyGraph
         $relevantDynamicKinds = match ($rootKind) {
             'route' => ['references_route' => true],
             'template' => ['renders' => true, 'extends' => true, 'includes' => true, 'imports' => true, 'uses_template' => true],
+            'component' => ['uses_component' => true],
             'event' => ['dispatches_event' => true],
             'message' => ['dispatches_message' => true],
             default => [],
@@ -486,6 +511,7 @@ final class SymfonyGraph
             static fn (array $d): bool => isset($visited[(string) ($d['from'] ?? '')])
                 || ('in' === $direction && isset($relevantDynamicKinds[(string) ($d['kind'] ?? '')])),
         ));
+        $docRefs = $includeDocs ? $this->docsIndex->referencesForTargets($root, array_keys($visited)) : [];
 
         return [
             'status' => 'completed',
@@ -508,6 +534,7 @@ final class SymfonyGraph
             'graph_complete' => $graphComplete,
             'incomplete_files_count' => count($incompleteFiles),
             'dynamic_edges' => $relevantDynamic,
+            'doc_references' => $docRefs,
             'preparation_generation' => $generation,
             'root' => $this->normalizeNode($nodes[$rootId]),
             'nodes' => $resultNodes,

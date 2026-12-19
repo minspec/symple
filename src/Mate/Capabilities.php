@@ -103,15 +103,16 @@ final class Capabilities
     }
 
     /**
-     * @param string $action    Graph action: summary, search, node, neighbors, or impact (blast radius).
-     * @param string $query     Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig, symbol:App\Controller::index) or search substring.
-     * @param string $kind      Optional node kind filter: service, symbol, route, template, event, command, message, or attribute.
-     * @param string $direction Traversal direction for neighbors: in, out, or both.
-     * @param string $edgeKinds Optional comma-separated edge kinds (e.g. injects,aliases,calls,handled_by,renders,extends,references_route,listens_to,has_attribute).
-     * @param int    $depth     Traversal depth (1-6; 0 uses action default: 1 for neighbors, 3 for impact).
-     * @param int    $limit     Maximum nodes returned (1-200).
+     * @param string $action      Graph action: summary, search, node, neighbors, or impact (blast radius).
+     * @param string $query       Semantic node ID (e.g. route:app_home, service:App\Contract, entity:App\Entity\Order, template:base.html.twig, config:config/packages/framework.yaml#framework) or search substring.
+     * @param string $kind        Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter.
+     * @param string $direction   Traversal direction for neighbors: in, out, or both.
+     * @param string $edgeKinds   Optional comma-separated edge kinds (e.g. injects,aliases,calls,handled_by,renders,extends,references_route,listens_to,has_attribute,relates_to,requires_permission,uses_form,uses_component,configures).
+     * @param int    $depth       Traversal depth (1-6; 0 uses action default: 1 for neighbors, 3 for impact).
+     * @param int    $limit       Maximum nodes returned (1-200).
+     * @param bool   $includeDocs Include live Markdown documentation cross-references on node/neighbors/impact results.
      */
-    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, PHP symbols, routes, templates, events, commands, messages, attributes) for definitions, neighbors, and blast-radius impact without regex scanning or cursor offsets.')]
+    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references, without regex scanning or cursor offsets.')]
     public function graph(
         string $action = 'summary',
         string $query = '',
@@ -120,6 +121,7 @@ final class Capabilities
         string $edgeKinds = '',
         int $depth = 0,
         int $limit = 50,
+        bool $includeDocs = true,
     ): string {
         $edges = '' === trim($edgeKinds) ? [] : array_values(array_filter(array_map('trim', explode(',', $edgeKinds)), static fn (string $v): bool => '' !== $v));
 
@@ -131,6 +133,100 @@ final class Capabilities
             'direction' => $direction,
             'edge_kinds' => $edges,
             'depth' => 0 === $depth ? '' : $depth,
+            'limit' => $limit,
+            'include_docs' => $includeDocs,
+        ]));
+    }
+
+    /**
+     * @param string $action             Docs action: list, outline, section, search, links, references, replace-section, or insert-section.
+     * @param string $path               Project-relative Markdown path (e.g. README.md or docs/CONFIGURATION.md).
+     * @param string $query              Search query, semantic target, or heading/slug.
+     * @param string $heading            Heading title or slug for section, replace-section, or insert-section.
+     * @param string $after              Anchor heading/slug after which insert-section inserts.
+     * @param string $body               Markdown body content for replace-section or insert-section.
+     * @param int    $level              Heading level (1-6; 0 inherits anchor level or defaults to 2) for insert-section.
+     * @param bool   $includeSubsections Include child subsections for section or replace-section.
+     * @param bool   $brokenOnly         Return only broken internal links/anchors for links action.
+     * @param int    $limit              Maximum matches returned (1-200).
+     */
+    #[MateTool('symple_docs', description: 'Navigate, search, verify links/anchors, find semantic references, and edit project Markdown documentation by heading AST without regex.')]
+    public function docs(
+        string $action = 'list',
+        string $path = '',
+        string $query = '',
+        string $heading = '',
+        string $after = '',
+        string $body = '',
+        int $level = 0,
+        bool $includeSubsections = false,
+        bool $brokenOnly = false,
+        int $limit = 30,
+    ): string {
+        $effectiveInclude = in_array(strtolower(trim($action)), ['section', 'read-section'], true)
+            ? true
+            : $includeSubsections;
+
+        return ResponseEncoder::encodeUntrusted($this->operations->run('docs', [
+            'project_root' => $this->projectRoot,
+            'action' => $action,
+            'path' => $path,
+            'query' => $query,
+            'heading' => $heading,
+            'after' => $after,
+            'body' => $body,
+            'level' => $level > 0 ? $level : '',
+            'include_subsections' => $effectiveInclude,
+            'broken_only' => $brokenOnly,
+            'limit' => $limit,
+        ]));
+    }
+
+    /**
+     * @param string $language     Target AST language: php, twig, or yaml.
+     * @param string $kind         AST node kind filter (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable).
+     * @param string $name         Symbol, callee, block, function, or YAML key substring filter.
+     * @param string $attribute    PHP attribute FQCN or short name filter.
+     * @param string $extends      PHP parent class/interface filter.
+     * @param string $implements   PHP implemented interface filter.
+     * @param string $usesTrait    PHP trait usage filter.
+     * @param string $calls        PHP method/static call name filter.
+     * @param string $instantiates PHP `new Class` instantiation filter.
+     * @param string $keyPath      YAML dot-path filter (supports * segment wildcards).
+     * @param string $value        YAML value substring filter.
+     * @param string $path         Project-relative file or directory scope.
+     * @param int    $limit        Maximum matches returned (1-200).
+     */
+    #[MateTool('symple_ast', description: 'Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\\Node), and YAML config trees without regex.')]
+    public function ast(
+        string $language = 'php',
+        string $kind = '',
+        string $name = '',
+        string $attribute = '',
+        string $extends = '',
+        string $implements = '',
+        string $usesTrait = '',
+        string $calls = '',
+        string $instantiates = '',
+        string $keyPath = '',
+        string $value = '',
+        string $path = '',
+        int $limit = 50,
+    ): string {
+        return ResponseEncoder::encodeUntrusted($this->operations->run('ast', [
+            'project_root' => $this->projectRoot,
+            'language' => $language,
+            'kind' => $kind,
+            'name' => $name,
+            'attribute' => $attribute,
+            'extends' => $extends,
+            'implements' => $implements,
+            'uses_trait' => $usesTrait,
+            'calls' => $calls,
+            'instantiates' => $instantiates,
+            'key_path' => $keyPath,
+            'value' => $value,
+            'path' => $path,
             'limit' => $limit,
         ]));
     }

@@ -12,16 +12,21 @@ import tomllib
 import serena.repl.api.lsp_api as serena_lsp_api
 import serena_mago.server
 import symple_php_domain
+import symple_php_domain.ast_query
+import symple_php_domain.config_ast
 import symple_php_domain.container
 import symple_php_domain.diagnostics
+import symple_php_domain.docs
 import symple_php_domain.freshness
 import symple_php_domain.graph
 import symple_php_domain.models
 import symple_php_domain.positions
 import symple_php_domain.symfony
 import symple_serena_backend
+import symple_serena_backend.ast_api
 import symple_serena_backend.backend
 import symple_serena_backend.composite_ls
+import symple_serena_backend.docs_api
 import symple_serena_backend.freshness
 import symple_serena_backend.lsp_api
 import symple_serena_backend.symfony_api
@@ -83,8 +88,11 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
         Path(module.__file__).name: digest(Path(module.__file__).resolve())
         for module in (
             symple_php_domain,
+            symple_php_domain.ast_query,
+            symple_php_domain.config_ast,
             symple_php_domain.container,
             symple_php_domain.diagnostics,
+            symple_php_domain.docs,
             symple_php_domain.freshness,
             symple_php_domain.graph,
             symple_php_domain.models,
@@ -96,8 +104,10 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
         Path(module.__file__).name: digest(Path(module.__file__).resolve())
         for module in (
             symple_serena_backend,
+            symple_serena_backend.ast_api,
             symple_serena_backend.backend,
             symple_serena_backend.composite_ls,
+            symple_serena_backend.docs_api,
             symple_serena_backend.freshness,
             symple_serena_backend.lsp_api,
             symple_serena_backend.symfony_api,

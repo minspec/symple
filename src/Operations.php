@@ -11,6 +11,8 @@ final class Operations
     private readonly SymfonyPreparation $preparation;
     private readonly ServiceResolver $serviceResolver;
     private readonly SymfonyGraph $symfonyGraph;
+    private readonly DocsIndex $docsIndex;
+    private readonly AstQuery $astQuery;
     private readonly EnvironmentSetup $environmentSetup;
     private readonly EnvironmentStatus $environmentStatus;
 
@@ -23,11 +25,15 @@ final class Operations
         ?EnvironmentStatus $environmentStatus = null,
         ?ServiceResolver $serviceResolver = null,
         ?SymfonyGraph $symfonyGraph = null,
+        ?DocsIndex $docsIndex = null,
+        ?AstQuery $astQuery = null,
     ) {
         $this->browserDiagnostics = $browserDiagnostics ?? new BrowserDiagnostics($inspector);
         $this->preparation = $preparation ?? new SymfonyPreparation($inspector);
         $this->serviceResolver = $serviceResolver ?? new ServiceResolver($inspector);
-        $this->symfonyGraph = $symfonyGraph ?? new SymfonyGraph($inspector);
+        $this->docsIndex = $docsIndex ?? new DocsIndex($inspector);
+        $this->astQuery = $astQuery ?? new AstQuery($inspector);
+        $this->symfonyGraph = $symfonyGraph ?? new SymfonyGraph($inspector, $this->docsIndex);
         $this->environmentSetup = $environmentSetup ?? new EnvironmentSetup($inspector, $this->preparation);
         $this->environmentStatus = $environmentStatus ?? new EnvironmentStatus($inspector, $this->preparation, $nativeTools);
     }
@@ -86,6 +92,17 @@ final class Operations
                     is_array($arguments['edge_kinds'] ?? null) ? array_values($arguments['edge_kinds']) : [],
                     isset($arguments['depth']) && '' !== $arguments['depth'] ? (int) $arguments['depth'] : null,
                     (int) ($arguments['limit'] ?? 50),
+                    !array_key_exists('include_docs', $arguments) || false !== $arguments['include_docs'],
+                ),
+                'docs' => $this->docsIndex->query(
+                    $root,
+                    (string) ($arguments['action'] ?? 'list'),
+                    $arguments,
+                ),
+                'ast' => $this->astQuery->query(
+                    $root,
+                    (string) ($arguments['language'] ?? 'php'),
+                    $arguments,
                 ),
                 'tools' => $this->nativeTools->discover(
                     $root,
@@ -95,7 +112,7 @@ final class Operations
                     true === ($arguments['trust_project_code'] ?? false),
                 ),
                 'browser-diagnostics' => $this->browserDiagnostics->read($root, (string) ($arguments['path'] ?? '')),
-                default => throw new \InvalidArgumentException('Unknown operation. Use inspect, setup, detach, environment, prepare, resolve-service, graph, tools, or browser-diagnostics.'),
+                default => throw new \InvalidArgumentException('Unknown operation. Use inspect, setup, detach, environment, prepare, resolve-service, graph, docs, ast, tools, or browser-diagnostics.'),
             };
             $result['status'] = $result['data']['status'] ?? 'completed';
             $result['changes'] = $result['data']['changes'] ?? [];

@@ -27,7 +27,9 @@ final class OperationCommand extends Command
             'environment' => 'Inspect development capabilities and optionally probe native entry points.',
             'prepare' => 'Refresh sanitized compiled Symfony wiring for Mago/Serena.',
             'resolve-service' => 'Resolve a Symfony service ID, interface alias, or class binding from fresh prepared container facts.',
-            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes).',
+            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references.',
+            'docs' => 'Navigate, search, verify links, find semantic references, and edit project Markdown docs by heading AST without regex.',
+            'ast' => 'Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\\Node), and YAML config trees without regex.',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
         })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text')
@@ -65,12 +67,40 @@ final class OperationCommand extends Command
         }
         if ('graph' === $this->operation) {
             $this->addArgument('action', InputArgument::OPTIONAL, 'summary, search, node, neighbors, or impact', 'summary')
-                ->addArgument('query', InputArgument::OPTIONAL, 'Semantic node ID (e.g. route:app_home, service:App\\Contract, template:base.html.twig) or search term', '')
-                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, message, or attribute', '')
+                ->addArgument('query', InputArgument::OPTIONAL, 'Semantic node ID (e.g. route:app_home, service:App\\Contract, entity:App\\Entity\\Order, template:base.html.twig) or search term', '')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter', '')
                 ->addOption('direction', null, InputOption::VALUE_REQUIRED, 'Traversal direction for neighbors: in, out, or both', 'both')
                 ->addOption('edge', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Optional edge kind filter (repeatable)', [])
                 ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)', '')
-                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result node limit (1–200)', 50);
+                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result node limit (1–200)', 50)
+                ->addOption('no-docs', null, InputOption::VALUE_NONE, 'Omit live Markdown doc cross-references on node/neighbors/impact results');
+        }
+        if ('docs' === $this->operation) {
+            $this->addArgument('action', InputArgument::OPTIONAL, 'list, outline, section, search, links, references, replace-section, or insert-section', 'list')
+                ->addArgument('query', InputArgument::OPTIONAL, 'Search query, semantic target, or heading/slug (when omitted, use --heading/--path)', '')
+                ->addOption('path', null, InputOption::VALUE_REQUIRED, 'Project-relative Markdown path (e.g. README.md or docs/CONFIGURATION.md)', '')
+                ->addOption('heading', null, InputOption::VALUE_REQUIRED, 'Heading title or slug for section, replace-section, or insert-section', '')
+                ->addOption('after', null, InputOption::VALUE_REQUIRED, 'Anchor heading/slug after which insert-section inserts (empty appends)', '')
+                ->addOption('body', null, InputOption::VALUE_REQUIRED, 'Markdown section body for replace-section or insert-section', '')
+                ->addOption('level', null, InputOption::VALUE_REQUIRED, 'Heading level (1–6) for insert-section', '')
+                ->addOption('include-subsections', null, InputOption::VALUE_NONE, 'Include child subsections when reading or replacing a section')
+                ->addOption('broken-only', null, InputOption::VALUE_NONE, 'Return only broken internal links and anchors for links action')
+                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 30);
+        }
+        if ('ast' === $this->operation) {
+            $this->addArgument('language', InputArgument::OPTIONAL, 'php, twig, or yaml', 'php')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable)', '')
+                ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Symbol, callee, block, function, or YAML key substring filter', '')
+                ->addOption('attribute', null, InputOption::VALUE_REQUIRED, 'PHP attribute FQCN or short name filter', '')
+                ->addOption('extends', null, InputOption::VALUE_REQUIRED, 'PHP parent class/interface filter', '')
+                ->addOption('implements', null, InputOption::VALUE_REQUIRED, 'PHP implemented interface filter', '')
+                ->addOption('uses-trait', null, InputOption::VALUE_REQUIRED, 'PHP trait usage filter', '')
+                ->addOption('calls', null, InputOption::VALUE_REQUIRED, 'PHP method/static call name filter', '')
+                ->addOption('instantiates', null, InputOption::VALUE_REQUIRED, 'PHP `new Class` instantiation filter', '')
+                ->addOption('key-path', null, InputOption::VALUE_REQUIRED, 'YAML dot-path filter (supports * segment wildcards, e.g. framework.messenger.*)', '')
+                ->addOption('value', null, InputOption::VALUE_REQUIRED, 'YAML value substring filter', '')
+                ->addOption('path', null, InputOption::VALUE_REQUIRED, 'Project-relative file or directory scope (defaults to src, templates, or config)', '')
+                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 50);
         }
         if ('browser-diagnostics' === $this->operation) {
             $this->addArgument('path', InputArgument::OPTIONAL, 'Project-relative path to browser-diagnostics.json (defaults to extra.symple.browser-output)', '');
@@ -83,10 +113,23 @@ final class OperationCommand extends Command
         foreach ([
             'project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply',
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
-            'compose-service', 'application-root', 'direction', 'depth',
+            'compose-service', 'application-root', 'direction', 'depth', 'path', 'heading', 'after', 'body',
+            'level', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
+            'key-path', 'value',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
                 $arguments[str_replace('-', '_', $name)] = $input->getOption($name);
+            }
+        }
+        if ($this->getDefinition()->hasOption('no-docs')) {
+            $arguments['include_docs'] = !$input->getOption('no-docs');
+        }
+        if ($this->getDefinition()->hasOption('include-subsections')) {
+            $actionArg = $this->getDefinition()->hasArgument('action') ? strtolower((string) $input->getArgument('action')) : '';
+            if ('section' === $actionArg || 'read-section' === $actionArg) {
+                $arguments['include_subsections'] = true;
+            } else {
+                $arguments['include_subsections'] = (bool) $input->getOption('include-subsections');
             }
         }
         if ($this->getDefinition()->hasOption('edge')) {
@@ -94,6 +137,9 @@ final class OperationCommand extends Command
         }
         if ($this->getDefinition()->hasArgument('action')) {
             $arguments['action'] = (string) $input->getArgument('action');
+        }
+        if ($this->getDefinition()->hasArgument('language')) {
+            $arguments['language'] = (string) $input->getArgument('language');
         }
         if ($this->getDefinition()->hasArgument('query')) {
             $arguments['query'] = (string) $input->getArgument('query');
@@ -107,6 +153,9 @@ final class OperationCommand extends Command
             $invalid = true;
         }
         if (isset($arguments['depth']) && '' !== $arguments['depth'] && false === filter_var($arguments['depth'], FILTER_VALIDATE_INT)) {
+            $invalid = true;
+        }
+        if (isset($arguments['level']) && '' !== $arguments['level'] && false === filter_var($arguments['level'], FILTER_VALIDATE_INT)) {
             $invalid = true;
         }
         $result = $invalid

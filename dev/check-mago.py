@@ -268,6 +268,12 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "'graph_summary', 'search_nodes', 'node', 'neighbors', 'impact', "
                 "'resolve_service', 'get_file_diagnostics', 'diagnose_project', 'check_status')) "
                 "and not any(hasattr(s.symfony, m) for m in ('resolve_at_position', 'references_at_position', 'hover_at_position')),"
+                "'has_docs_facade': hasattr(s, 'docs') and all(hasattr(s.docs, m) for m in ("
+                "'list', 'outline', 'read_section', 'search', 'check_links', 'references', 'replace_section', 'insert_section')),"
+                "'has_ast_facade': hasattr(s, 'ast') and all(hasattr(s.ast, m) for m in ("
+                "'php', 'twig', 'yaml', 'config_outline')),"
+                "'has_regex_search': hasattr(s.fs, 'search_for_pattern'),"
+                "'has_regex_bulk_replace': hasattr(s.edit, 'replace_in_files'),"
                 "})"
             ))
             assert identity_check == {
@@ -277,6 +283,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "has_symbol_diags": True,
                 "has_replace_lines": True,
                 "has_symfony_facade": True,
+                "has_docs_facade": True,
+                "has_ast_facade": True,
+                "has_regex_search": False,
+                "has_regex_bulk_replace": False,
             }, identity_check
             native_graph = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert interface.lower() in native_graph.get("signature", set()), native_graph
@@ -363,6 +373,52 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "symbol:App\\Controller\\DevelopmentController::index",
                 "route:development_home",
             } <= base_impact_ids, base_impact
+
+            # Stage 4: Zero-regex live Docs AST + cross-layer doc impact + Structural PHP/Twig/YAML AST queries!
+            sample_doc = root / "docs/ROUTES.md"
+            sample_doc.parent.mkdir(parents=True, exist_ok=True)
+            sample_doc.write_text(
+                "# Routes Guide\n\n## Home Entry\n\nRoute `route:development_home` renders `template:development.html.twig`.\n\nSee [Agents](../AGENTS.md).\n",
+                encoding="utf-8",
+            )
+            try:
+                docs_listed = json.loads(await repl("json.dumps(s.docs.list())"))
+                assert any(d["path"] == "docs/ROUTES.md" for d in docs_listed["documents"]), docs_listed
+                docs_search = json.loads(await repl("json.dumps(s.docs.search('route:development_home'))"))
+                assert docs_search["matches"][0]["path"] == "docs/ROUTES.md" and docs_search["matches"][0]["match_kind"] == "code_span_exact", docs_search
+                docs_links = json.loads(await repl("json.dumps(s.docs.check_links('docs/ROUTES.md', broken_only=True))"))
+                assert docs_links["broken_count"] == 0, docs_links
+                # Cross-layer impact on base.html.twig reaches docs/ROUTES.md live WITHOUT re-running prepare!
+                impact_with_docs = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
+                assert any(r["file"] == "docs/ROUTES.md" and r["slug"] == "home-entry" for r in impact_with_docs["doc_references"]), impact_with_docs
+                # AST section edit via s.docs.replace_section leaves PHP preparation completely fresh!
+                await repl("s.docs.replace_section('docs/ROUTES.md', 'home-entry', 'Updated: `route:development_home` is live.')")
+                assert "Updated: `route:development_home` is live." in sample_doc.read_text(encoding="utf-8")
+                still_fresh_node = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
+                assert still_fresh_node["found"] is True and still_fresh_node["preparation_generation"] == repl_route["preparation_generation"], still_fresh_node
+
+                # Structural AST queries across PHP, Twig, and YAML via Serena REPL + CLI + Mate!
+                repl_php_ast = json.loads(await repl("json.dumps(s.ast.php(kind='method', attribute='Route'))"))
+                assert any(m["name"] == "App\\Controller\\DevelopmentController::index" for m in repl_php_ast["matches"]), repl_php_ast
+                cli_php_ast_raw = subprocess.run(
+                    [php, "vendor/bin/symple", "ast", "php", "--kind=method", "--attribute=Route", "--format=json"],
+                    cwd=root, text=True, capture_output=True, timeout=60,
+                )
+                assert cli_php_ast_raw.returncode == 0, (cli_php_ast_raw.returncode, cli_php_ast_raw.stdout, cli_php_ast_raw.stderr)
+                assert json.loads(cli_php_ast_raw.stdout)["data"]["matches"] == repl_php_ast["matches"]
+
+                repl_twig_ast = json.loads(await repl("json.dumps(s.ast.twig(kind='extends'))"))
+                assert any(m["name"] == "base.html.twig" for m in repl_twig_ast["matches"]), repl_twig_ast
+
+                repl_yaml_ast = json.loads(await repl("json.dumps(s.ast.yaml(key_path='services.*'))"))
+                assert repl_yaml_ast["total"] >= 1, repl_yaml_ast
+            finally:
+                if sample_doc.exists():
+                    sample_doc.unlink()
+                try:
+                    sample_doc.parent.rmdir()
+                except OSError:
+                    pass
             observed = json.loads(await repl(f"s.lsp.find_symbol('RepairProbe', relative_path={source!r}, include_body=True)"))
             assert any("keep-project-value" in symbol.get("body", "") for symbol in observed), observed
             diagnostic_result = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({source!r})"))

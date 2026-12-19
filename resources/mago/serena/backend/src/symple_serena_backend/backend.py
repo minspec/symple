@@ -10,7 +10,9 @@ from serena.repl.api.lsp_api import LspApi
 from serena.repl.facade import Facade
 from solidlsp.ls_config import LanguageServerIdLike, LanguageServerRegistry
 
+from .ast_api import AstApi
 from .composite_ls import COMPOSITE_SERVER_KEY, SympleCompositeServer
+from .docs_api import DocsApi
 from .lsp_api import SympleLspApi
 from .symfony_api import SymfonyApi
 
@@ -49,6 +51,8 @@ class SympleMagoLanguageBackend(LSPLanguageBackend):
         return [
             Facade.from_api(SympleLspApi(agent), api_scope, stats),
             Facade.from_api(SymfonyApi(agent), api_scope, stats),
+            Facade.from_api(DocsApi(agent), api_scope, stats),
+            Facade.from_api(AstApi(agent), api_scope, stats),
         ]
 
 

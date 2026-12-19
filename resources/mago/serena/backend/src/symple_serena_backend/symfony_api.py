@@ -52,7 +52,7 @@ class SymfonyApi(FacadeApi):
         Search compiled Symfony graph nodes by kind and substring without scanning files.
 
         :param query: optional substring filter against node ID, name, class, route path, or file.
-        :param kind: optional node kind: service, symbol, route, template, event, command, message, or attribute.
+        :param kind: optional node kind: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter.
         :param limit: maximum nodes returned (1-200).
         :return: structured node search result with preparation_generation.
         """
@@ -66,22 +66,24 @@ class SymfonyApi(FacadeApi):
         )
 
     @facade_method(uses_project_server=True)
-    def node(self, query: str, kind: str = "") -> dict[str, Any]:
+    def node(self, query: str, kind: str = "", include_docs: bool = True) -> dict[str, Any]:
         """
-        Resolve a semantic node by ID or name and return its metadata plus direct incoming/outgoing edges.
+        Resolve a semantic node by ID or name and return its metadata, direct edges, and live doc references.
 
-        Examples: `route:app_home`, `service:App\\Contract`, `template:base.html.twig`,
-        `symbol:App\\Controller\\OrderController::create`, `event:kernel.response`, `command:app:import`.
+        Examples: `route:app_home`, `service:App\\Contract`, `entity:App\\Entity\\Order`,
+        `template:base.html.twig`, `config:config/packages/framework.yaml#framework`.
 
         :param query: semantic node ID (`<kind>:<name>`) or bare name/class.
-        :param kind: optional kind disambiguator (`service`, `symbol`, `route`, `template`, `event`, `command`, `message`, `attribute`).
-        :return: structured node report with incoming/outgoing typed edges.
+        :param kind: optional kind disambiguator.
+        :param include_docs: attach live Markdown doc sections mentioning this node (default True).
+        :return: structured node report with incoming/outgoing typed edges and doc references.
         """
         project = self._agent.get_active_project_or_raise()
         return resolve_graph_node(
             Path(project.project_root),
             query,
             kind=kind or None,
+            include_docs=include_docs,
             trust_project_code=is_project_code_authorized(),
         )
 
@@ -94,12 +96,13 @@ class SymfonyApi(FacadeApi):
         edge_kinds: list[str] | tuple[str, ...] = (),
         depth: int = 1,
         limit: int = 50,
+        include_docs: bool = True,
     ) -> dict[str, Any]:
         """
         Traverse a bounded multi-hop subgraph around a semantic node.
 
         Follow typed edges across layers (e.g. route -> controller -> rendered template -> parent template
-        -> linked routes) without cursor offsets or text search.
+        -> linked routes, or entity -> relations -> forms -> controllers) without cursor offsets or text search.
 
         :param query: root semantic node ID or name.
         :param kind: optional root node kind filter.
@@ -107,7 +110,8 @@ class SymfonyApi(FacadeApi):
         :param edge_kinds: optional edge kind filter (e.g. `["injects", "aliases", "handled_by", "renders"]`).
         :param depth: traversal hop depth (1-6).
         :param limit: maximum nodes returned (1-200).
-        :return: connected subgraph dictionary (`root`, `nodes`, `edges`).
+        :param include_docs: attach live Markdown doc sections mentioning visited nodes (default True).
+        :return: connected subgraph dictionary (`root`, `nodes`, `edges`, `doc_references`).
         """
         project = self._agent.get_active_project_or_raise()
         return traverse_graph(
@@ -119,6 +123,7 @@ class SymfonyApi(FacadeApi):
             edge_kinds=edge_kinds,
             depth=depth,
             limit=limit,
+            include_docs=include_docs,
             trust_project_code=is_project_code_authorized(),
         )
 
@@ -130,19 +135,22 @@ class SymfonyApi(FacadeApi):
         edge_kinds: list[str] | tuple[str, ...] = (),
         depth: int = 3,
         limit: int = 50,
+        include_docs: bool = True,
     ) -> dict[str, Any]:
         """
-        Compute incoming blast-radius impact for a service, PHP symbol, route, template, event, command, or message.
+        Compute incoming blast-radius impact across PHP, DI, routes, templates, entities, config, and live docs.
 
         Walks incoming dependency edges (injectors, aliases, callers, template inheritors, route references,
-        event listeners, message handlers) in one graph traversal.
+        event listeners, message handlers, entity relations, forms, permissions) and attaches Markdown doc
+        sections referencing any impacted node in one traversal.
 
         :param query: target semantic node ID or name.
         :param kind: optional target node kind filter.
         :param edge_kinds: optional edge kind filter.
         :param depth: traversal hop depth (1-6, default 3).
         :param limit: maximum nodes returned (1-200).
-        :return: incoming impact subgraph dictionary (`root`, `nodes`, `edges`).
+        :param include_docs: attach live Markdown doc sections referencing impacted nodes (default True).
+        :return: incoming impact subgraph dictionary (`root`, `nodes`, `edges`, `doc_references`).
         """
         project = self._agent.get_active_project_or_raise()
         return traverse_graph(
@@ -154,6 +162,7 @@ class SymfonyApi(FacadeApi):
             edge_kinds=edge_kinds,
             depth=depth,
             limit=limit,
+            include_docs=include_docs,
             trust_project_code=is_project_code_authorized(),
         )
 

@@ -263,6 +263,26 @@ Run `vendor/bin/symple <command> --help` for the installed version. Square brack
 
 <!-- BEGIN SYMPLE COMMAND REFERENCE -->
 
+### `ast`
+
+Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\Node), and YAML config trees without regex.
+
+- `[<language>]` — php, twig, or yaml
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--kind KIND]` — AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable)
+- `[--name NAME]` — Symbol, callee, block, function, or YAML key substring filter
+- `[--attribute ATTRIBUTE]` — PHP attribute FQCN or short name filter
+- `[--extends EXTENDS]` — PHP parent class/interface filter
+- `[--implements IMPLEMENTS]` — PHP implemented interface filter
+- `[--uses-trait USES-TRAIT]` — PHP trait usage filter
+- `[--calls CALLS]` — PHP method/static call name filter
+- `[--instantiates INSTANTIATES]` — PHP `new Class` instantiation filter
+- `[--key-path KEY-PATH]` — YAML dot-path filter (supports * segment wildcards, e.g. framework.messenger.*)
+- `[--value VALUE]` — YAML value substring filter
+- `[--path PATH]` — Project-relative file or directory scope (defaults to src, templates, or config)
+- `[--limit LIMIT]` — Result limit (1–200)
+
 ### `browser-diagnostics`
 
 Read a local browser-diagnostics.json capture with exact Symfony profile URIs.
@@ -279,6 +299,23 @@ Plan or detach managed integrations before removing minspec/symple.
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 - `[--apply]` — Apply the detachment plan after reviewing listed paths
 
+### `docs`
+
+Navigate, search, verify links, find semantic references, and edit project Markdown docs by heading AST without regex.
+
+- `[<action>]` — list, outline, section, search, links, references, replace-section, or insert-section
+- `[<query>]` — Search query, semantic target, or heading/slug (when omitted, use --heading/--path)
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--path PATH]` — Project-relative Markdown path (e.g. README.md or docs/CONFIGURATION.md)
+- `[--heading HEADING]` — Heading title or slug for section, replace-section, or insert-section
+- `[--after AFTER]` — Anchor heading/slug after which insert-section inserts (empty appends)
+- `[--body BODY]` — Markdown section body for replace-section or insert-section
+- `[--level LEVEL]` — Heading level (1–6) for insert-section
+- `[--include-subsections]` — Include child subsections when reading or replacing a section
+- `[--broken-only]` — Return only broken internal links and anchors for links action
+- `[--limit LIMIT]` — Result limit (1–200)
+
 ### `environment`
 
 Inspect development capabilities and optionally probe native entry points.
@@ -293,17 +330,18 @@ Inspect development capabilities and optionally probe native entry points.
 
 ### `graph`
 
-Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes).
+Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references.
 
 - `[<action>]` — summary, search, node, neighbors, or impact
-- `[<query>]` — Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig) or search term
+- `[<query>]` — Semantic node ID (e.g. route:app_home, service:App\Contract, entity:App\Entity\Order, template:base.html.twig) or search term
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
-- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, or attribute
+- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter
 - `[--direction DIRECTION]` — Traversal direction for neighbors: in, out, or both
 - `[--edge EDGE]` — Optional edge kind filter (repeatable)
 - `[--depth DEPTH]` — Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)
 - `[--limit LIMIT]` — Result node limit (1–200)
+- `[--no-docs]` — Omit live Markdown doc cross-references on node/neighbors/impact results
 
 ### `inspect`
 

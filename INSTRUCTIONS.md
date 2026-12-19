@@ -15,11 +15,15 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
 - Run PHP, Composer, Symfony Console and Mate in the application's actual PHP runtime.
 - In Symfony Docker, run `vendor/bin/symple environment --runtime=symfony-docker --format=json`
   on the host to preview both runtimes. Add `--probe --trust-project-code` for a trusted project.
-- Prefer graph-first navigation over regex text search or line/character-offset inspection: after
-  preparing Symfony facts in application PHP, traverse services, PHP symbols, routes, templates, events,
-  commands, and messages through `vendor/bin/symple graph <summary|search|node|neighbors|impact> [QUERY] --format=json`,
-  `vendor/bin/symple resolve-service QUERY --format=json`, Mate (`symple_graph`, `symple_resolve_service`),
-  or Serena (`s.symfony.*` and `s.lsp.get_symbol_references`).
+- Prefer graph-first, AST-backed navigation over regex text search or line/character-offset inspection:
+  - Symple's Serena REPL disables `fs.search_for_pattern` and `edit.replace_in_files` by default (opt back in
+    via `extra.symple.allow-regex-search: true`) and exposes `s.symfony.*`, `s.docs.*`, `s.ast.*`, and `s.lsp.*`.
+  - After preparing Symfony facts in application PHP, traverse services, PHP symbols, routes, templates, events,
+    commands, messages, attributes, entities, permissions, forms, components, config, parameters, and live doc
+    cross-references through `vendor/bin/symple graph <summary|search|node|neighbors|impact> [QUERY] --format=json`,
+    `vendor/bin/symple resolve-service QUERY --format=json`, `vendor/bin/symple docs <action> --format=json`,
+    `vendor/bin/symple ast <php|twig|yaml> --format=json`, Mate (`symple_graph`, `symple_docs`, `symple_ast`,
+    `symple_resolve_service`), or Serena (`s.symfony.*`, `s.docs.*`, `s.ast.*`, `s.lsp.get_symbol_references`).
 - Use `vendor/bin/symple-mago --trust-project-code symfony-check --format=json` for project-wide
   Symfony diagnostics, or `vendor/bin/symple-mago --trust-project-code verify FILE CLASS/METHOD` on the Docker host
   with a Git-tracked PHP file to confirm Serena (`s.lsp.*` and `s.symfony.*`) is healthy. Check for exit 0 and `checks.symbol` set to `resolved`.

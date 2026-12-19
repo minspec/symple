@@ -15,11 +15,22 @@ if str(DOMAIN_SRC) not in sys.path:
     sys.path.insert(0, str(DOMAIN_SRC))
 
 import symple_php_domain
-from symple_php_domain.container import resolve_service_binding
+from symple_php_domain.config_ast import config_outline, query_yaml_ast
+from symple_php_domain.container import allow_regex_search, resolve_service_binding
 from symple_php_domain.diagnostics import (
     compose_file_diagnostics,
     is_symfony_config_path,
     is_symfony_supported_path,
+)
+from symple_php_domain.docs import (
+    check_doc_links,
+    doc_outline,
+    doc_references,
+    insert_doc_section,
+    list_docs,
+    read_doc_section,
+    replace_doc_section,
+    search_docs,
 )
 from symple_php_domain.graph import (
     graph_summary,
@@ -641,6 +652,78 @@ class PhpDomainTest(unittest.TestCase):
         truncated = traverse_graph(self.root, "route:app_home", direction="out", depth=3, limit=2, generation_override=gen)
         self.assertTrue(truncated["truncated"])
         self.assertEqual(2, len(truncated["nodes"]))
+
+        # Cross-layer live Markdown doc references on impact without touching preparation.
+        (self.root / "docs").mkdir(exist_ok=True)
+        (self.root / "docs/ROUTES.md").write_text(
+            "# Routes\n\n## Home Entry\n\nRoute `route:app_home` renders `template:home.html.twig`.\n",
+            encoding="utf-8",
+        )
+        base_impact = traverse_graph(self.root, "template:base.html.twig", action="impact", depth=3, generation_override=gen)
+        self.assertEqual("docs/ROUTES.md", base_impact["doc_references"][0]["file"])
+        self.assertEqual("home-entry", base_impact["doc_references"][0]["slug"])
+
+    def test_docs_ast_and_yaml_config_ast_and_regex_toggle(self):
+        self.make_symfony_workspace()
+        self.assertFalse(allow_regex_search(self.root))
+        (self.root / "composer.json").write_text(
+            json.dumps({"name": "fixture/app", "extra": {"symple": {"allow-regex-search": True}}}),
+            encoding="utf-8",
+        )
+        self.assertTrue(allow_regex_search(self.root))
+
+        (self.root / "docs").mkdir(exist_ok=True)
+        (self.root / "README.md").write_text(
+            "# Demo\n\n## Guide\n\n```sh\n# not a heading\n```\n\nSee [Arch](docs/ARCH.md#flow) and [Bad](docs/ARCH.md#missing).\n\n### Sub\n\nKeep me.\n",
+            encoding="utf-8",
+        )
+        (self.root / "docs/ARCH.md").write_text(
+            "# Architecture\n\n## Flow\n\nUses `route:app_checkout` and `App\\Service\\Mailer`.\n",
+            encoding="utf-8",
+        )
+
+        listed = list_docs(self.root)
+        self.assertEqual(["README.md", "docs/ARCH.md"], [d["path"] for d in listed["documents"]])
+        outline = doc_outline(self.root, "README.md")
+        self.assertEqual(["demo", "guide", "sub"], [s["slug"] for s in outline["sections"]])
+
+        sec = read_doc_section(self.root, "README.md#guide", include_subsections=False)
+        self.assertTrue(sec["found"])
+        self.assertNotIn("Keep me.", sec["section"]["content"])
+
+        found = search_docs(self.root, "route:app_checkout")
+        self.assertEqual("code_span_exact", found["matches"][0]["match_kind"])
+        self.assertEqual("docs/ARCH.md", found["matches"][0]["path"])
+
+        broken = check_doc_links(self.root, broken_only=True)
+        self.assertEqual(1, broken["broken_count"])
+        self.assertEqual("docs/ARCH.md#missing", broken["links"][0]["target"])
+
+        refs = doc_references(self.root, "route:app_checkout")
+        self.assertEqual("docs/ARCH.md", refs["references"][0]["file"])
+
+        replace_doc_section(self.root, "README.md", "guide", "Replaced body.", include_subsections=False)
+        updated_readme = (self.root / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Replaced body.", updated_readme)
+        self.assertIn("### Sub", updated_readme)
+
+        insert_doc_section(self.root, "docs/ARCH.md", "Security", "Uses `#[IsGranted]`.", after_heading="flow")
+        self.assertEqual(["architecture", "flow", "security"], [s["slug"] for s in doc_outline(self.root, "docs/ARCH.md")["sections"]])
+
+        # YAML AST outline & wildcard dot-path query exclude config/secrets/.
+        (self.root / "config/packages").mkdir(parents=True, exist_ok=True)
+        (self.root / "config/secrets/dev").mkdir(parents=True, exist_ok=True)
+        (self.root / "config/packages/messenger.yaml").write_text(
+            "framework:\n  messenger:\n    routing:\n      App\\Message\\OrderPlaced: async\n",
+            encoding="utf-8",
+        )
+        (self.root / "config/secrets/dev/key.yaml").write_text("secret: hidden_value\n", encoding="utf-8")
+        yaml_outline = config_outline(self.root)
+        self.assertEqual(1, yaml_outline["files_scanned"])
+        yaml_hits = query_yaml_ast(self.root, key_path="framework.*.routing", value="async")
+        self.assertEqual(1, yaml_hits["total"])
+        self.assertEqual("framework.messenger.routing.App\\Message\\OrderPlaced", yaml_hits["matches"][0]["key_path"])
+        self.assertEqual(0, query_yaml_ast(self.root, value="hidden_value")["total"])
 
 
 if __name__ == "__main__":
