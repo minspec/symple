@@ -7,38 +7,52 @@ namespace Minspec\Symple;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\AttributeGroup;
+use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\Interface_;
+use PhpParser\Node\Stmt\Property;
 use PhpParser\Node\Stmt\Trait_;
+use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
+use Symfony\Component\Yaml\Yaml;
 use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
 use Twig\Loader\ArrayLoader;
 use Twig\Node\EmbedNode;
+use Twig\Node\Expression\ArrayExpression;
 use Twig\Node\Expression\ConstantExpression;
+use Twig\Node\Expression\FunctionExpression;
+use Twig\Node\Expression\Ternary\ConditionalTernary;
 use Twig\Node\ImportNode;
 use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node as TwigNode;
 use Twig\Source as TwigSource;
+use Twig\Token;
+use Twig\TokenParser\AbstractTokenParser;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 
 /**
  * Builds the sanitized Symfony semantic graph from compiled Symfony runtime
- * metadata and real PHP/Twig AST traversals (no regex source scraping).
+ * metadata, pure PHP/Twig AST traversals, and YAML config parsing (no regex
+ * source scraping). Records unparseable files and dynamic expressions explicitly
+ * so incomplete static coverage is never disguised as complete.
  */
 final class SymfonyGraphBuilder
 {
@@ -55,10 +69,42 @@ final class SymfonyGraphBuilder
     ];
 
     /** @internal */
-    public const ROUTE_METHODS = [
+    public const CONTROLLER_ROUTE_METHODS = [
         'generateUrl' => true,
         'redirectToRoute' => true,
-        'generate' => true,
+    ];
+
+    /** @internal */
+    public const CONTROLLER_BASES = [
+        'Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController' => true,
+    ];
+
+    /** @internal */
+    public const TWIG_TYPES = [
+        'Twig\\Environment' => true,
+    ];
+
+    /** @internal */
+    public const ROUTER_TYPES = [
+        'Symfony\\Component\\Routing\\RouterInterface' => true,
+        'Symfony\\Component\\Routing\\Generator\\UrlGeneratorInterface' => true,
+        'Symfony\\Component\\Routing\\Router' => true,
+        'Symfony\\Component\\Routing\\Generator\\UrlGenerator' => true,
+    ];
+
+    /** @internal */
+    public const EVENT_DISPATCHER_TYPES = [
+        'Psr\\EventDispatcher\\EventDispatcherInterface' => true,
+        'Symfony\\Contracts\\EventDispatcher\\EventDispatcherInterface' => true,
+        'Symfony\\Component\\EventDispatcher\\EventDispatcherInterface' => true,
+        'Symfony\\Component\\EventDispatcher\\EventDispatcher' => true,
+    ];
+
+    /** @internal */
+    public const MESSAGE_BUS_TYPES = [
+        'Symfony\\Component\\Messenger\\MessageBusInterface' => true,
+        'Symfony\\Component\\Messenger\\MessageBus' => true,
+        'Symfony\\Component\\Messenger\\RoutableMessageBus' => true,
     ];
 
     /** @internal */
@@ -82,6 +128,7 @@ final class SymfonyGraphBuilder
      * @param array<string, mixed>|null $routes
      * @param array<string, mixed>|null $events
      * @param array<string, mixed>|null $messenger
+     * @param array<string, mixed>|null $twigDebug
      *
      * @return array<string, mixed>
      */
@@ -91,6 +138,7 @@ final class SymfonyGraphBuilder
         ?array $routes = null,
         ?array $events = null,
         ?array $messenger = null,
+        ?array $twigDebug = null,
     ): array {
         $canonicalRoot = realpath($root);
         if (false === $canonicalRoot || !is_dir($canonicalRoot)) {
@@ -101,6 +149,10 @@ final class SymfonyGraphBuilder
         $nodes = [];
         /** @var array<string, array<string, mixed>> $edges */
         $edges = [];
+        /** @var list<array<string, mixed>> $incompleteFiles */
+        $incompleteFiles = [];
+        /** @var array<string, array<string, mixed>> $dynamicEdges */
+        $dynamicEdges = [];
 
         $addNode = static function (string $id, string $kind, string $name, array $fields = []) use (&$nodes): void {
             if (!isset($nodes[$id])) {
@@ -126,6 +178,16 @@ final class SymfonyGraphBuilder
             $edges[$signature] = $edge;
         };
 
+        $addIncomplete = static function (string $file, string $kind, string $reason) use (&$incompleteFiles): void {
+            $incompleteFiles[] = ['file' => $file, 'kind' => $kind, 'reason' => $reason];
+        };
+
+        $addDynamic = static function (string $from, string $kind, string $file, int $line) use (&$dynamicEdges): void {
+            $entry = ['from' => $from, 'kind' => $kind, 'file' => $file, 'line' => $line];
+            $sig = json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $dynamicEdges[$sig] = $entry;
+        };
+
         /** @var array<string, array<string, mixed>> $definitions */
         $definitions = is_array($containerReference['definitions'] ?? null) ? $containerReference['definitions'] : [];
         /** @var array<string, string> $aliases */
@@ -145,6 +207,21 @@ final class SymfonyGraphBuilder
 
             return isset($definitions[$current]) ? $current : null;
         };
+
+        /** @var array<string, string> $interfaceToConcreteClass */
+        $interfaceToConcreteClass = [];
+        foreach ($aliases as $aliasId => $targetId) {
+            if (!is_string($aliasId) || !is_string($targetId)) {
+                continue;
+            }
+            $resolvedId = $resolveAlias($aliasId);
+            $resolvedClass = null !== $resolvedId && is_string($definitions[$resolvedId]['class'] ?? null)
+                ? ltrim($definitions[$resolvedId]['class'], '\\')
+                : null;
+            if (null !== $resolvedClass && '' !== $resolvedClass && ltrim($aliasId, '\\') !== $resolvedClass) {
+                $interfaceToConcreteClass[ltrim($aliasId, '\\')] = $resolvedClass;
+            }
+        }
 
         // 1. Compiled DI Container graph.
         foreach ($definitions as $serviceId => $defn) {
@@ -215,6 +292,8 @@ final class SymfonyGraphBuilder
         }
 
         // 2. Compiled Router graph (optional for non-HTTP / pure CLI Symfony apps).
+        $knownRoutes = [];
+        $knownControllers = [];
         $knownEvents = [];
         $knownMessages = [];
         $routerCaptured = is_array($routes);
@@ -223,6 +302,7 @@ final class SymfonyGraphBuilder
                 if (!is_string($routeName) || '' === $routeName || !is_array($routeInfo)) {
                     continue;
                 }
+                $knownRoutes[$routeName] = true;
                 $methods = $this->splitRouteList($routeInfo['method'] ?? null);
                 $schemes = $this->splitRouteList($routeInfo['scheme'] ?? null);
                 $host = is_string($routeInfo['host'] ?? null) && 'ANY' !== $routeInfo['host'] && '' !== $routeInfo['host']
@@ -242,6 +322,8 @@ final class SymfonyGraphBuilder
                     'controller' => $controllerSymbol ?? $controllerRaw,
                 ]);
                 if (null !== $controllerSymbol) {
+                    $controllerClass = explode('::', $controllerSymbol, 2)[0];
+                    $knownControllers[$controllerClass] = true;
                     $symNodeId = 'symbol:'.$controllerSymbol;
                     $addNode($symNodeId, 'symbol', $controllerSymbol);
                     $addEdge($routeNodeId, $symNodeId, 'handled_by');
@@ -309,18 +391,40 @@ final class SymfonyGraphBuilder
             }
         }
 
-        // 5. Pure PHP AST extraction (nikic/php-parser + NameResolver).
+        // 5. Pure PHP AST extraction (two-pass: NameResolver then stack-based typed visitor).
         $phpAstCaptured = false;
         if (class_exists(ParserFactory::class)) {
             $phpAstCaptured = true;
-            $this->extractPhpAst($canonicalRoot, $addNode, $addEdge, $knownEvents, $knownMessages);
+            $this->extractPhpAst(
+                $canonicalRoot,
+                $nodes,
+                $addNode,
+                $addEdge,
+                $addIncomplete,
+                $addDynamic,
+                $knownRoutes,
+                $knownControllers,
+                $knownEvents,
+                $knownMessages,
+                $interfaceToConcreteClass,
+                $definitions,
+                $aliases,
+            );
         }
 
-        // 6. Pure Twig AST extraction (Twig\Environment + Twig\Node\Node traversal).
+        // 6. Pure Twig AST extraction (respecting debug:twig loader_paths + Symfony tags).
         $twigAstCaptured = false;
-        if (class_exists(TwigEnvironment::class) && is_dir($canonicalRoot.'/templates')) {
+        $twigRoots = $this->twigLoaderRoots($canonicalRoot, $twigDebug);
+        if (class_exists(TwigEnvironment::class) && [] !== $twigRoots) {
             $twigAstCaptured = true;
-            $this->extractTwigAst($canonicalRoot, $addNode, $addEdge);
+            $this->extractTwigAst($canonicalRoot, $twigRoots, $addNode, $addEdge, $addIncomplete, $addDynamic);
+        }
+
+        // 7. Parsed YAML config provenance (routes & services; no regex).
+        $yamlCaptured = false;
+        if (class_exists(Yaml::class) && is_dir($canonicalRoot.'/config')) {
+            $yamlCaptured = true;
+            $this->extractYamlConfig($canonicalRoot, $nodes, $addNode, $addIncomplete);
         }
 
         ksort($nodes, SORT_STRING);
@@ -329,12 +433,18 @@ final class SymfonyGraphBuilder
             return [$left['from'], $left['kind'], $left['to'], $left['meta']['line'] ?? -1, $left['meta']['position'] ?? -1]
                 <=> [$right['from'], $right['kind'], $right['to'], $right['meta']['line'] ?? -1, $right['meta']['position'] ?? -1];
         });
+        usort($incompleteFiles, static fn (array $a, array $b): int => [$a['file'], $a['kind']] <=> [$b['file'], $b['kind']]);
+        $sortedDynamic = array_values($dynamicEdges);
+        usort($sortedDynamic, static fn (array $a, array $b): int => [$a['from'], $a['kind'], $a['file'], $a['line']] <=> [$b['from'], $b['kind'], $b['file'], $b['line']]);
 
         return [
             'schema_version' => '1',
             'environment' => 'dev',
+            'graph_complete' => [] === $incompleteFiles,
             'nodes' => $nodes,
             'edges' => $sortedEdges,
+            'incomplete_files' => $incompleteFiles,
+            'dynamic_edges' => $sortedDynamic,
             'sources' => [
                 'container' => true,
                 'router' => $routerCaptured,
@@ -342,189 +452,421 @@ final class SymfonyGraphBuilder
                 'messenger' => $messengerCaptured,
                 'php_ast' => $phpAstCaptured,
                 'twig_ast' => $twigAstCaptured,
+                'yaml_config' => $yamlCaptured,
             ],
         ];
     }
 
     /**
+     * @param array<string, array<string, mixed>>                           $nodes
      * @param callable(string, string, string, array<string, mixed>=): void $addNode
      * @param callable(string, string, string, array<string, mixed>=): void $addEdge
+     * @param callable(string, string, string): void                        $addIncomplete
+     * @param callable(string, string, string, int): void                   $addDynamic
+     * @param array<string, true>                                           $knownRoutes
+     * @param array<string, true>                                           $knownControllers
      * @param array<string, true>                                           $knownEvents
      * @param array<string, true>                                           $knownMessages
+     * @param array<string, string>                                         $interfaceToConcreteClass
+     * @param array<string, array<string, mixed>>                           $definitions
+     * @param array<string, string>                                         $aliases
      */
     private function extractPhpAst(
         string $root,
+        array &$nodes,
         callable $addNode,
         callable $addEdge,
+        callable $addIncomplete,
+        callable $addDynamic,
+        array $knownRoutes,
+        array $knownControllers,
         array $knownEvents,
         array $knownMessages,
+        array $interfaceToConcreteClass,
+        array $definitions,
+        array $aliases,
     ): void {
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $sourceDirs = $this->phpSourceDirectories($root);
         $files = $this->collectFiles($root, $sourceDirs, '.php');
 
+        /** @var array<string, list<Node\Stmt>> $parsedAsts */
+        $parsedAsts = [];
+        /** @var array<string, true> $projectClasses */
+        $projectClasses = [];
+        /** @var array<string, array<string, true>> $projectClassMethods */
+        $projectClassMethods = [];
+        /** @var array<string, string> $classExtends */
+        $classExtends = [];
+
+        // Pass 1: parse, resolve all names to FQCN, and index project classes/methods/inheritance.
         foreach ($files as $relativePath => $absolutePath) {
             $code = file_get_contents($absolutePath);
             if (false === $code) {
+                $addIncomplete($relativePath, 'php', 'Unable to read PHP file.');
                 continue;
             }
             try {
                 $ast = $parser->parse($code);
-            } catch (\Throwable) {
+            } catch (\Throwable $error) {
+                $addIncomplete($relativePath, 'php', $error->getMessage());
                 continue;
             }
             if (null === $ast) {
                 continue;
             }
+            $resolver = new NodeTraverser();
+            $resolver->addVisitor(new NameResolver());
+            $resolvedAst = $resolver->traverse($ast);
+            $parsedAsts[$relativePath] = $resolvedAst;
 
-            $nameResolver = new NodeTraverser();
-            $nameResolver->addVisitor(new NameResolver());
-            $ast = $nameResolver->traverse($ast);
-
-            $traverser = new NodeTraverser();
-            $traverser->addVisitor(new class($relativePath, $addNode, $addEdge, $knownEvents, $knownMessages) extends NodeVisitorAbstract {
-                private ?string $currentClass = null;
-                private ?string $currentMethod = null;
+            $indexer = new NodeTraverser();
+            $indexer->addVisitor(new class($projectClasses, $projectClassMethods, $classExtends) extends NodeVisitorAbstract {
+                /** @var list<?string> */
+                private array $classStack = [];
 
                 /**
-                 * @param callable(string, string, string, array<string, mixed>=): void $addNode
-                 * @param callable(string, string, string, array<string, mixed>=): void $addEdge
-                 * @param array<string, true>                                           $knownEvents
-                 * @param array<string, true>                                           $knownMessages
+                 * @param array<string, true>                $projectClasses
+                 * @param array<string, array<string, true>> $projectClassMethods
+                 * @param array<string, string>              $classExtends
                  */
                 public function __construct(
-                    private readonly string $file,
-                    private $addNode,
-                    private $addEdge,
-                    private readonly array $knownEvents,
-                    private readonly array $knownMessages,
+                    private array &$projectClasses,
+                    private array &$projectClassMethods,
+                    private array &$classExtends,
                 ) {
                 }
 
                 public function enterNode(Node $node): null
                 {
-                    if ($node instanceof ClassLike && $node->namespacedName instanceof Name) {
-                        $fqcn = $node->namespacedName->toString();
-                        $this->currentClass = $fqcn;
-                        $kind = match (true) {
-                            $node instanceof Interface_ => 'interface',
-                            $node instanceof Trait_ => 'trait',
-                            $node instanceof Enum_ => 'enum',
-                            default => 'class',
-                        };
-                        $symId = 'symbol:'.$fqcn;
-                        ($this->addNode)($symId, 'symbol', $fqcn, [
-                            'symbol_kind' => $kind,
-                            'file' => $this->file,
-                            'start_line' => $node->getStartLine(),
-                            'end_line' => $node->getEndLine(),
-                        ]);
+                    if ($node instanceof ClassLike) {
+                        $fqcn = $node->namespacedName instanceof Name ? $node->namespacedName->toString() : null;
+                        $this->classStack[] = $fqcn;
+                        if (null !== $fqcn) {
+                            $this->projectClasses[$fqcn] = true;
+                            if ($node instanceof Class_ && $node->extends instanceof Name) {
+                                $this->classExtends[$fqcn] = $node->extends->toString();
+                            }
+                        }
+                    } elseif ($node instanceof ClassMethod) {
+                        $current = $this->classStack[count($this->classStack) - 1] ?? null;
+                        if (null !== $current) {
+                            $this->projectClassMethods[$current][$node->name->toString()] = true;
+                        }
+                    }
 
-                        if ($node instanceof Class_) {
-                            if ($node->extends instanceof Name) {
-                                $parent = $node->extends->toString();
-                                ($this->addNode)('symbol:'.$parent, 'symbol', $parent);
-                                ($this->addEdge)($symId, 'symbol:'.$parent, 'extends');
+                    return null;
+                }
+
+                public function leaveNode(Node $node): null
+                {
+                    if ($node instanceof ClassLike) {
+                        array_pop($this->classStack);
+                    }
+
+                    return null;
+                }
+            });
+            $indexer->traverse($resolvedAst);
+        }
+
+        // Precompute which project classes inherit AbstractController (even through multi-level base controllers).
+        $controllerClasses = $knownControllers;
+        foreach (array_keys($projectClasses) as $cls) {
+            $cur = $cls;
+            $seen = [$cur => true];
+            while (isset($classExtends[$cur])) {
+                $parent = $classExtends[$cur];
+                if (isset(self::CONTROLLER_BASES[$parent]) || isset($controllerClasses[$parent])) {
+                    $controllerClasses[$cls] = true;
+                    break;
+                }
+                if (isset($seen[$parent])) {
+                    break;
+                }
+                $seen[$parent] = true;
+                $cur = $parent;
+            }
+        }
+
+        // Pass 2: stack-based typed AST visitor emitting symbols, attributes, traits, typed calls, and framework edges.
+        foreach ($parsedAsts as $relativePath => $ast) {
+            $traverser = new NodeTraverser();
+            $traverser->addVisitor(new class(
+                $relativePath,
+                $addNode,
+                $addEdge,
+                $addDynamic,
+                $knownRoutes,
+                $controllerClasses,
+                $knownEvents,
+                $knownMessages,
+                $projectClasses,
+                $projectClassMethods,
+                $interfaceToConcreteClass,
+                $definitions,
+                $aliases,
+            ) extends NodeVisitorAbstract {
+                /** @var list<?string> */
+                private array $classStack = [];
+                /** @var list<?string> */
+                private array $methodStack = [];
+                /** @var list<string> */
+                private array $routePrefixStack = [];
+                /** @var list<array<string, string>> */
+                private array $propertyTypesStack = [];
+                /** @var list<array<string, string>> */
+                private array $localTypesStack = [];
+
+                /**
+                 * @param callable(string, string, string, array<string, mixed>=): void $addNode
+                 * @param callable(string, string, string, array<string, mixed>=): void $addEdge
+                 * @param callable(string, string, string, int): void                   $addDynamic
+                 * @param array<string, true>                                           $knownRoutes
+                 * @param array<string, true>                                           $controllerClasses
+                 * @param array<string, true>                                           $knownEvents
+                 * @param array<string, true>                                           $knownMessages
+                 * @param array<string, true>                                           $projectClasses
+                 * @param array<string, array<string, true>>                            $projectClassMethods
+                 * @param array<string, string>                                         $interfaceToConcreteClass
+                 * @param array<string, array<string, mixed>>                           $definitions
+                 * @param array<string, string>                                         $aliases
+                 */
+                public function __construct(
+                    private readonly string $file,
+                    private $addNode,
+                    private $addEdge,
+                    private $addDynamic,
+                    private readonly array $knownRoutes,
+                    private readonly array $controllerClasses,
+                    private readonly array $knownEvents,
+                    private readonly array $knownMessages,
+                    private readonly array $projectClasses,
+                    private readonly array $projectClassMethods,
+                    private readonly array $interfaceToConcreteClass,
+                    private readonly array $definitions,
+                    private readonly array $aliases,
+                ) {
+                }
+
+                public function enterNode(Node $node): null
+                {
+                    if ($node instanceof ClassLike) {
+                        $fqcn = $node->namespacedName instanceof Name ? $node->namespacedName->toString() : null;
+                        $this->classStack[] = $fqcn;
+                        $this->methodStack[] = null;
+                        $propTypes = $this->collectClassPropertyTypes($node);
+                        $this->propertyTypesStack[] = $propTypes;
+
+                        $routePrefix = '';
+                        if (null !== $fqcn) {
+                            $kind = match (true) {
+                                $node instanceof Interface_ => 'interface',
+                                $node instanceof Trait_ => 'trait',
+                                $node instanceof Enum_ => 'enum',
+                                default => 'class',
+                            };
+                            $symId = 'symbol:'.$fqcn;
+                            ($this->addNode)($symId, 'symbol', $fqcn, [
+                                'symbol_kind' => $kind,
+                                'file' => $this->file,
+                                'start_line' => $node->getStartLine(),
+                                'end_line' => $node->getEndLine(),
+                            ]);
+
+                            if ($node instanceof Class_) {
+                                if ($node->extends instanceof Name) {
+                                    $parent = $node->extends->toString();
+                                    ($this->addNode)('symbol:'.$parent, 'symbol', $parent);
+                                    ($this->addEdge)($symId, 'symbol:'.$parent, 'extends');
+                                }
+                                foreach ($node->implements as $iface) {
+                                    $ifaceName = $iface->toString();
+                                    ($this->addNode)('symbol:'.$ifaceName, 'symbol', $ifaceName);
+                                    ($this->addEdge)($symId, 'symbol:'.$ifaceName, 'implements');
+                                }
+                            } elseif ($node instanceof Interface_) {
+                                foreach ($node->extends as $parentIface) {
+                                    $parentName = $parentIface->toString();
+                                    ($this->addNode)('symbol:'.$parentName, 'symbol', $parentName);
+                                    ($this->addEdge)($symId, 'symbol:'.$parentName, 'extends');
+                                }
+                            } elseif ($node instanceof Enum_) {
+                                foreach ($node->implements as $iface) {
+                                    $ifaceName = $iface->toString();
+                                    ($this->addNode)('symbol:'.$ifaceName, 'symbol', $ifaceName);
+                                    ($this->addEdge)($symId, 'symbol:'.$ifaceName, 'implements');
+                                }
                             }
-                            foreach ($node->implements as $iface) {
-                                $ifaceName = $iface->toString();
-                                ($this->addNode)('symbol:'.$ifaceName, 'symbol', $ifaceName);
-                                ($this->addEdge)($symId, 'symbol:'.$ifaceName, 'implements');
+
+                            $isInvokable = isset($this->projectClassMethods[$fqcn]['__invoke']);
+                            if ($isInvokable) {
+                                ($this->addNode)('symbol:'.$fqcn.'::__invoke', 'symbol', $fqcn.'::__invoke');
+                                ($this->addEdge)($symId, 'symbol:'.$fqcn.'::__invoke', 'invokes');
                             }
-                        } elseif ($node instanceof Interface_) {
-                            foreach ($node->extends as $parentIface) {
-                                $parentName = $parentIface->toString();
-                                ($this->addNode)('symbol:'.$parentName, 'symbol', $parentName);
-                                ($this->addEdge)($symId, 'symbol:'.$parentName, 'extends');
-                            }
-                        } elseif ($node instanceof Enum_) {
-                            foreach ($node->implements as $iface) {
-                                $ifaceName = $iface->toString();
-                                ($this->addNode)('symbol:'.$ifaceName, 'symbol', $ifaceName);
-                                ($this->addEdge)($symId, 'symbol:'.$ifaceName, 'implements');
+
+                            $routePrefix = $this->inspectClassAttributes($node->attrGroups, $symId, $fqcn, $isInvokable);
+                        }
+                        $this->routePrefixStack[] = $routePrefix;
+
+                        return null;
+                    }
+
+                    if ($node instanceof TraitUse) {
+                        $currentClass = $this->currentClass();
+                        if (null !== $currentClass) {
+                            foreach ($node->traits as $trait) {
+                                $traitName = $trait->toString();
+                                ($this->addNode)('symbol:'.$traitName, 'symbol', $traitName);
+                                ($this->addEdge)('symbol:'.$currentClass, 'symbol:'.$traitName, 'uses_trait');
                             }
                         }
 
-                        $this->inspectAttributes($node->attrGroups, $symId);
+                        return null;
+                    }
+
+                    if ($node instanceof ClassMethod) {
+                        $currentClass = $this->currentClass();
+                        $methodName = null !== $currentClass ? $node->name->toString() : null;
+                        $this->methodStack[] = $methodName;
+                        $locals = [];
+                        foreach ($node->params as $param) {
+                            if ($param->var instanceof Variable && is_string($param->var->name)) {
+                                $type = $this->extractNamedType($param->type);
+                                if (null !== $type) {
+                                    $locals[$param->var->name] = $type;
+                                }
+                            }
+                        }
+                        $this->localTypesStack[] = $locals;
+
+                        if (null !== $currentClass && null !== $methodName) {
+                            $memberName = $currentClass.'::'.$methodName;
+                            $memberId = 'symbol:'.$memberName;
+                            ($this->addNode)($memberId, 'symbol', $memberName, [
+                                'symbol_kind' => 'method',
+                                'class' => $currentClass,
+                                'method' => $methodName,
+                                'file' => $this->file,
+                                'start_line' => $node->getStartLine(),
+                                'end_line' => $node->getEndLine(),
+                            ]);
+                            ($this->addEdge)($memberId, 'symbol:'.$currentClass, 'member_of');
+                            $this->inspectMethodAttributes($node->attrGroups, $memberId, $this->currentRoutePrefix());
+                        }
 
                         return null;
                     }
 
-                    if ($node instanceof ClassMethod && null !== $this->currentClass) {
-                        $methodName = $node->name->toString();
-                        $this->currentMethod = $methodName;
-                        $memberName = $this->currentClass.'::'.$methodName;
-                        $memberId = 'symbol:'.$memberName;
-                        ($this->addNode)($memberId, 'symbol', $memberName, [
-                            'symbol_kind' => 'method',
-                            'class' => $this->currentClass,
-                            'method' => $methodName,
-                            'file' => $this->file,
-                            'start_line' => $node->getStartLine(),
-                            'end_line' => $node->getEndLine(),
-                        ]);
-                        ($this->addEdge)($memberId, 'symbol:'.$this->currentClass, 'member_of');
-                        $this->inspectAttributes($node->attrGroups, $memberId);
+                    if ($node instanceof Assign && $node->var instanceof Variable && is_string($node->var->name)) {
+                        if ([] !== $this->localTypesStack && $node->expr instanceof New_ && $node->expr->class instanceof Name) {
+                            $this->localTypesStack[count($this->localTypesStack) - 1][$node->var->name] = $node->expr->class->toString();
+                        }
 
                         return null;
                     }
 
-                    if ($node instanceof MethodCall && null !== $this->currentClass && $node->name instanceof Identifier) {
-                        $ownerId = null !== $this->currentMethod
-                            ? 'symbol:'.$this->currentClass.'::'.$this->currentMethod
-                            : 'symbol:'.$this->currentClass;
+                    if ($node instanceof MethodCall && $node->name instanceof Identifier) {
+                        $currentClass = $this->currentClass();
+                        if (null === $currentClass) {
+                            return null;
+                        }
+                        $currentMethod = $this->currentMethod();
+                        $ownerId = null !== $currentMethod
+                            ? 'symbol:'.$currentClass.'::'.$currentMethod
+                            : 'symbol:'.$currentClass;
                         $method = $node->name->toString();
                         $args = array_values(array_filter($node->args, static fn (mixed $arg): bool => $arg instanceof Arg));
+                        $receiverType = $this->resolveReceiverType($node);
+
+                        // 1. Typed PHP method call edge bridged through compiled DI when target is a project/service type.
+                        if (null !== $receiverType
+                            && $receiverType !== $currentClass
+                            && (isset($this->projectClasses[$receiverType]) || isset($this->definitions[$receiverType]) || isset($this->aliases[$receiverType]))) {
+                            $targetMember = $receiverType.'::'.$method;
+                            ($this->addNode)('symbol:'.$targetMember, 'symbol', $targetMember);
+                            ($this->addEdge)($ownerId, 'symbol:'.$targetMember, 'calls', [
+                                'file' => $this->file,
+                                'line' => $node->getStartLine(),
+                            ]);
+                            $concreteClass = $this->interfaceToConcreteClass[$receiverType] ?? null;
+                            if (null !== $concreteClass && isset($this->projectClassMethods[$concreteClass][$method])) {
+                                $concreteMember = $concreteClass.'::'.$method;
+                                ($this->addNode)('symbol:'.$concreteMember, 'symbol', $concreteMember);
+                                ($this->addEdge)('symbol:'.$targetMember, 'symbol:'.$concreteMember, 'implemented_by');
+                            }
+                        }
+
                         if ([] === $args) {
                             return null;
                         }
 
-                        if (isset(SymfonyGraphBuilder::RENDER_METHODS[$method])) {
-                            $template = $this->stringArg($args, 0, 'view');
+                        // 2. Typed Twig / Controller render calls.
+                        if (isset(SymfonyGraphBuilder::RENDER_METHODS[$method]) && $this->isRenderReceiver($receiverType, $currentClass)) {
+                            $template = $this->literalArg($args, 0, 'view');
                             if (null !== $template && '' !== $template) {
-                                $tplId = 'template:'.$template;
-                                ($this->addNode)($tplId, 'template', $template);
-                                ($this->addEdge)($ownerId, $tplId, 'renders', [
+                                ($this->addNode)('template:'.$template, 'template', $template);
+                                ($this->addEdge)($ownerId, 'template:'.$template, 'renders', [
                                     'file' => $this->file,
                                     'line' => $node->getStartLine(),
                                 ]);
+                            } elseif ($this->hasArg($args, 0, 'view')) {
+                                ($this->addDynamic)($ownerId, 'renders', $this->file, $node->getStartLine());
                             }
-                        } elseif (isset(SymfonyGraphBuilder::ROUTE_METHODS[$method])) {
-                            $route = $this->stringArg($args, 0, 'route');
+
+                            return null;
+                        }
+
+                        // 3. Typed Controller / Router route-generation calls (prevents phantom routes on unrelated generate()).
+                        if ($this->isRouteGenerationCall($method, $receiverType, $currentClass)) {
+                            $route = $this->literalArg($args, 0, 'route') ?? $this->literalArg($args, 0, 'name');
                             if (null !== $route && '' !== $route) {
-                                $routeId = 'route:'.$route;
-                                ($this->addNode)($routeId, 'route', $route);
-                                ($this->addEdge)($ownerId, $routeId, 'references_route', [
+                                ($this->addNode)('route:'.$route, 'route', $route);
+                                ($this->addEdge)($ownerId, 'route:'.$route, 'references_route', [
                                     'file' => $this->file,
                                     'line' => $node->getStartLine(),
                                 ]);
+                            } elseif ($this->hasArg($args, 0, 'route') || $this->hasArg($args, 0, 'name')) {
+                                ($this->addDynamic)($ownerId, 'references_route', $this->file, $node->getStartLine());
                             }
-                        } elseif ('dispatch' === $method) {
-                            $eventName = $this->stringArg($args, 1, 'eventName');
+
+                            return null;
+                        }
+
+                        // 4. Typed Event Dispatcher / Message Bus dispatch calls (including variable-held objects).
+                        if ('dispatch' === $method) {
+                            $eventName = $this->literalArg($args, 1, 'eventName');
                             if (null !== $eventName && '' !== $eventName) {
                                 ($this->addNode)('event:'.$eventName, 'event', $eventName);
                                 ($this->addEdge)($ownerId, 'event:'.$eventName, 'dispatches_event', [
                                     'file' => $this->file,
                                     'line' => $node->getStartLine(),
                                 ]);
-                            } elseif ($args[0]->value instanceof New_ && $args[0]->value->class instanceof Name) {
-                                $dispatchedClass = $args[0]->value->class->toString();
-                                $receiverHint = $this->receiverName($node);
-                                if (isset($this->knownMessages[$dispatchedClass])
-                                    || (null !== $receiverHint && str_contains(strtolower($receiverHint), 'bus'))) {
-                                    ($this->addNode)('message:'.$dispatchedClass, 'message', $dispatchedClass);
-                                    ($this->addEdge)($ownerId, 'message:'.$dispatchedClass, 'dispatches_message', [
-                                        'file' => $this->file,
-                                        'line' => $node->getStartLine(),
-                                    ]);
-                                } elseif (isset($this->knownEvents[$dispatchedClass])
-                                    || (null !== $receiverHint && str_contains(strtolower($receiverHint), 'dispatch'))) {
-                                    ($this->addNode)('event:'.$dispatchedClass, 'event', $dispatchedClass);
-                                    ($this->addEdge)($ownerId, 'event:'.$dispatchedClass, 'dispatches_event', [
-                                        'file' => $this->file,
-                                        'line' => $node->getStartLine(),
-                                    ]);
+
+                                return null;
+                            }
+                            $payloadType = $this->extractDispatchedObjectType($args[0]->value);
+                            if (null === $payloadType) {
+                                if ($this->isEventDispatcherType($receiverType)) {
+                                    ($this->addDynamic)($ownerId, 'dispatches_event', $this->file, $node->getStartLine());
+                                } elseif ($this->isMessageBusType($receiverType)) {
+                                    ($this->addDynamic)($ownerId, 'dispatches_message', $this->file, $node->getStartLine());
                                 }
+
+                                return null;
+                            }
+                            if ($this->isMessageBusType($receiverType) || isset($this->knownMessages[$payloadType])) {
+                                ($this->addNode)('message:'.$payloadType, 'message', $payloadType);
+                                ($this->addEdge)($ownerId, 'message:'.$payloadType, 'dispatches_message', [
+                                    'file' => $this->file,
+                                    'line' => $node->getStartLine(),
+                                ]);
+                            } elseif ($this->isEventDispatcherType($receiverType) || isset($this->knownEvents[$payloadType])) {
+                                ($this->addNode)('event:'.$payloadType, 'event', $payloadType);
+                                ($this->addEdge)($ownerId, 'event:'.$payloadType, 'dispatches_event', [
+                                    'file' => $this->file,
+                                    'line' => $node->getStartLine(),
+                                ]);
                             }
                         }
                     }
@@ -535,42 +877,205 @@ final class SymfonyGraphBuilder
                 public function leaveNode(Node $node): null
                 {
                     if ($node instanceof ClassMethod) {
-                        $this->currentMethod = null;
+                        array_pop($this->methodStack);
+                        array_pop($this->localTypesStack);
                     } elseif ($node instanceof ClassLike) {
-                        $this->currentClass = null;
-                        $this->currentMethod = null;
+                        array_pop($this->classStack);
+                        array_pop($this->methodStack);
+                        array_pop($this->routePrefixStack);
+                        array_pop($this->propertyTypesStack);
                     }
 
                     return null;
                 }
 
-                /** @param list<AttributeGroup> $groups */
-                private function inspectAttributes(array $groups, string $ownerId): void
+                private function currentClass(): ?string
                 {
+                    return [] === $this->classStack ? null : $this->classStack[count($this->classStack) - 1];
+                }
+
+                private function currentMethod(): ?string
+                {
+                    return [] === $this->methodStack ? null : $this->methodStack[count($this->methodStack) - 1];
+                }
+
+                private function currentRoutePrefix(): string
+                {
+                    return [] === $this->routePrefixStack ? '' : $this->routePrefixStack[count($this->routePrefixStack) - 1];
+                }
+
+                /** @return array<string, string> */
+                private function collectClassPropertyTypes(ClassLike $class): array
+                {
+                    $types = [];
+                    foreach ($class->stmts as $stmt) {
+                        if ($stmt instanceof Property) {
+                            $type = $this->extractNamedType($stmt->type);
+                            if (null !== $type) {
+                                foreach ($stmt->props as $prop) {
+                                    $types[$prop->name->toString()] = $type;
+                                }
+                            }
+                        } elseif ($stmt instanceof ClassMethod && '__construct' === strtolower($stmt->name->toString())) {
+                            foreach ($stmt->params as $param) {
+                                if (0 !== $param->flags && $param->var instanceof Variable && is_string($param->var->name)) {
+                                    $type = $this->extractNamedType($param->type);
+                                    if (null !== $type) {
+                                        $types[$param->var->name] = $type;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    return $types;
+                }
+
+                private function extractNamedType(?Node $type): ?string
+                {
+                    if ($type instanceof NullableType) {
+                        $type = $type->type;
+                    }
+                    if ($type instanceof Name) {
+                        return ltrim($type->toString(), '\\');
+                    }
+
+                    return null;
+                }
+
+                private function resolveReceiverType(MethodCall $call): ?string
+                {
+                    if ($call->var instanceof Variable && is_string($call->var->name)) {
+                        if ('this' === $call->var->name) {
+                            return $this->currentClass();
+                        }
+                        $locals = [] === $this->localTypesStack ? [] : $this->localTypesStack[count($this->localTypesStack) - 1];
+
+                        return $locals[$call->var->name] ?? null;
+                    }
+                    if ($call->var instanceof PropertyFetch
+                        && $call->var->var instanceof Variable
+                        && 'this' === $call->var->var->name
+                        && $call->var->name instanceof Identifier) {
+                        $props = [] === $this->propertyTypesStack ? [] : $this->propertyTypesStack[count($this->propertyTypesStack) - 1];
+
+                        return $props[$call->var->name->toString()] ?? null;
+                    }
+
+                    return null;
+                }
+
+                private function extractDispatchedObjectType(Node\Expr $expr): ?string
+                {
+                    if ($expr instanceof New_ && $expr->class instanceof Name) {
+                        return ltrim($expr->class->toString(), '\\');
+                    }
+                    if ($expr instanceof Variable && is_string($expr->name)) {
+                        $locals = [] === $this->localTypesStack ? [] : $this->localTypesStack[count($this->localTypesStack) - 1];
+
+                        return $locals[$expr->name] ?? null;
+                    }
+
+                    return null;
+                }
+
+                private function isRenderReceiver(?string $receiverType, string $currentClass): bool
+                {
+                    if (null === $receiverType) {
+                        return false;
+                    }
+                    if (isset(SymfonyGraphBuilder::TWIG_TYPES[$receiverType])) {
+                        return true;
+                    }
+                    $concrete = $this->interfaceToConcreteClass[$receiverType] ?? $receiverType;
+                    if (isset(SymfonyGraphBuilder::TWIG_TYPES[$concrete])) {
+                        return true;
+                    }
+
+                    return $receiverType === $currentClass && isset($this->controllerClasses[$currentClass]);
+                }
+
+                private function isRouteGenerationCall(string $method, ?string $receiverType, string $currentClass): bool
+                {
+                    if (isset(SymfonyGraphBuilder::CONTROLLER_ROUTE_METHODS[$method])) {
+                        if ($receiverType === $currentClass && isset($this->controllerClasses[$currentClass])) {
+                            return true;
+                        }
+
+                        return null !== $receiverType && isset($this->controllerClasses[$receiverType]);
+                    }
+                    if ('generate' === $method && null !== $receiverType) {
+                        $concrete = $this->interfaceToConcreteClass[$receiverType] ?? $receiverType;
+
+                        return isset(SymfonyGraphBuilder::ROUTER_TYPES[$receiverType])
+                            || isset(SymfonyGraphBuilder::ROUTER_TYPES[$concrete]);
+                    }
+
+                    return false;
+                }
+
+                private function isEventDispatcherType(?string $receiverType): bool
+                {
+                    if (null === $receiverType) {
+                        return false;
+                    }
+                    $concrete = $this->interfaceToConcreteClass[$receiverType] ?? $receiverType;
+
+                    return isset(SymfonyGraphBuilder::EVENT_DISPATCHER_TYPES[$receiverType])
+                        || isset(SymfonyGraphBuilder::EVENT_DISPATCHER_TYPES[$concrete]);
+                }
+
+                private function isMessageBusType(?string $receiverType): bool
+                {
+                    if (null === $receiverType) {
+                        return false;
+                    }
+                    $concrete = $this->interfaceToConcreteClass[$receiverType] ?? $receiverType;
+
+                    return isset(SymfonyGraphBuilder::MESSAGE_BUS_TYPES[$receiverType])
+                        || isset(SymfonyGraphBuilder::MESSAGE_BUS_TYPES[$concrete]);
+                }
+
+                /** @param list<AttributeGroup> $groups */
+                private function inspectClassAttributes(array $groups, string $ownerId, string $fqcn, bool $isInvokable): string
+                {
+                    $routePrefix = '';
                     foreach ($groups as $group) {
                         foreach ($group->attrs as $attr) {
-                            $attrName = $attr->name->toString();
+                            $attrName = ltrim($attr->name->toString(), '\\');
+                            ($this->addNode)('attribute:'.$attrName, 'attribute', $attrName);
+                            ($this->addEdge)($ownerId, 'attribute:'.$attrName, 'has_attribute', [
+                                'file' => $this->file,
+                                'line' => $attr->getStartLine(),
+                            ]);
+
                             $args = $attr->args;
                             if (isset(SymfonyGraphBuilder::ROUTE_ATTRIBUTES[$attrName])) {
-                                $routeName = $this->stringArg($args, -1, 'name');
+                                $routeName = $this->literalArg($args, -1, 'name');
                                 if (null !== $routeName && '' !== $routeName) {
-                                    ($this->addNode)('route:'.$routeName, 'route', $routeName);
-                                    ($this->addEdge)($ownerId, 'route:'.$routeName, 'declares_route', [
-                                        'file' => $this->file,
-                                        'line' => $attr->getStartLine(),
-                                    ]);
+                                    if ($isInvokable) {
+                                        $targetOwner = 'symbol:'.$fqcn.'::__invoke';
+                                        ($this->addNode)('route:'.$routeName, 'route', $routeName);
+                                        ($this->addEdge)($targetOwner, 'route:'.$routeName, 'declares_route', [
+                                            'file' => $this->file,
+                                            'line' => $attr->getStartLine(),
+                                        ]);
+                                    } else {
+                                        $routePrefix = $routeName;
+                                    }
                                 }
                             } elseif (isset(SymfonyGraphBuilder::TEMPLATE_ATTRIBUTES[$attrName])) {
-                                $tpl = $this->stringArg($args, 0, 'template');
+                                $tpl = $this->literalArg($args, 0, 'template');
                                 if (null !== $tpl && '' !== $tpl) {
+                                    $targetOwner = $isInvokable ? 'symbol:'.$fqcn.'::__invoke' : $ownerId;
                                     ($this->addNode)('template:'.$tpl, 'template', $tpl);
-                                    ($this->addEdge)($ownerId, 'template:'.$tpl, 'renders', [
+                                    ($this->addEdge)($targetOwner, 'template:'.$tpl, 'renders', [
                                         'file' => $this->file,
                                         'line' => $attr->getStartLine(),
                                     ]);
                                 }
                             } elseif (isset(SymfonyGraphBuilder::COMMAND_ATTRIBUTES[$attrName])) {
-                                $cmd = $this->stringArg($args, 0, 'name');
+                                $cmd = $this->literalArg($args, 0, 'name');
                                 if (null !== $cmd && '' !== $cmd) {
                                     ($this->addNode)('command:'.$cmd, 'command', $cmd);
                                     ($this->addEdge)('command:'.$cmd, $ownerId, 'handled_by', [
@@ -581,32 +1086,84 @@ final class SymfonyGraphBuilder
                             }
                         }
                     }
+
+                    return $routePrefix;
+                }
+
+                /** @param list<AttributeGroup> $groups */
+                private function inspectMethodAttributes(array $groups, string $ownerId, string $routePrefix): void
+                {
+                    foreach ($groups as $group) {
+                        foreach ($group->attrs as $attr) {
+                            $attrName = ltrim($attr->name->toString(), '\\');
+                            ($this->addNode)('attribute:'.$attrName, 'attribute', $attrName);
+                            ($this->addEdge)($ownerId, 'attribute:'.$attrName, 'has_attribute', [
+                                'file' => $this->file,
+                                'line' => $attr->getStartLine(),
+                            ]);
+
+                            $args = $attr->args;
+                            if (isset(SymfonyGraphBuilder::ROUTE_ATTRIBUTES[$attrName])) {
+                                $routeName = $this->literalArg($args, -1, 'name');
+                                if (null !== $routeName && '' !== $routeName) {
+                                    $fullRoute = $routePrefix.$routeName;
+                                    ($this->addNode)('route:'.$fullRoute, 'route', $fullRoute);
+                                    ($this->addEdge)($ownerId, 'route:'.$fullRoute, 'declares_route', [
+                                        'file' => $this->file,
+                                        'line' => $attr->getStartLine(),
+                                    ]);
+                                }
+                            } elseif (isset(SymfonyGraphBuilder::TEMPLATE_ATTRIBUTES[$attrName])) {
+                                $tpl = $this->literalArg($args, 0, 'template');
+                                if (null !== $tpl && '' !== $tpl) {
+                                    ($this->addNode)('template:'.$tpl, 'template', $tpl);
+                                    ($this->addEdge)($ownerId, 'template:'.$tpl, 'renders', [
+                                        'file' => $this->file,
+                                        'line' => $attr->getStartLine(),
+                                    ]);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 /** @param list<Arg> $args */
-                private function stringArg(array $args, int $positionalIndex, string $named): ?string
+                private function hasArg(array $args, int $positionalIndex, string $named): bool
                 {
                     foreach ($args as $arg) {
-                        if ($arg->name instanceof Identifier && $arg->name->toString() === $named && $arg->value instanceof String_) {
-                            return $arg->value->value;
+                        if ($arg->name instanceof Identifier && $arg->name->toString() === $named) {
+                            return true;
                         }
                     }
-                    if ($positionalIndex >= 0 && isset($args[$positionalIndex])
-                        && null === $args[$positionalIndex]->name
-                        && $args[$positionalIndex]->value instanceof String_) {
-                        return $args[$positionalIndex]->value->value;
+
+                    return $positionalIndex >= 0 && isset($args[$positionalIndex]) && null === $args[$positionalIndex]->name;
+                }
+
+                /** @param list<Arg> $args */
+                private function literalArg(array $args, int $positionalIndex, string $named): ?string
+                {
+                    foreach ($args as $arg) {
+                        if ($arg->name instanceof Identifier && $arg->name->toString() === $named) {
+                            return $this->exprToLiteral($arg->value);
+                        }
+                    }
+                    if ($positionalIndex >= 0 && isset($args[$positionalIndex]) && null === $args[$positionalIndex]->name) {
+                        return $this->exprToLiteral($args[$positionalIndex]->value);
                     }
 
                     return null;
                 }
 
-                private function receiverName(MethodCall $call): ?string
+                private function exprToLiteral(Node\Expr $expr): ?string
                 {
-                    if ($call->var instanceof Variable && is_string($call->var->name)) {
-                        return $call->var->name;
+                    if ($expr instanceof String_) {
+                        return $expr->value;
                     }
-                    if ($call->var instanceof Node\Expr\PropertyFetch && $call->var->name instanceof Identifier) {
-                        return $call->var->name->toString();
+                    if ($expr instanceof ClassConstFetch && $expr->class instanceof Name && $expr->name instanceof Identifier) {
+                        $cls = ltrim($expr->class->toString(), '\\');
+                        $const = $expr->name->toString();
+
+                        return 'class' === strtolower($const) ? $cls : $cls.'::'.$const;
                     }
 
                     return null;
@@ -614,124 +1171,414 @@ final class SymfonyGraphBuilder
             });
             $traverser->traverse($ast);
         }
+
+        // Bridge invokable route targets: if a route handled_by points to `symbol:FooController` and `symbol:FooController::__invoke` exists,
+        // `symbol:FooController --invokes--> symbol:FooController::__invoke` was already added above, ensuring uninterrupted traversal.
+        unset($nodes);
     }
 
     /**
+     * @param array<string, mixed>|null $twigDebug
+     *
+     * @return list<array{prefix: string, dir: string}>
+     */
+    private function twigLoaderRoots(string $root, ?array $twigDebug): array
+    {
+        $roots = [];
+        if (is_array($twigDebug) && is_array($twigDebug['loader_paths'] ?? null)) {
+            foreach ($twigDebug['loader_paths'] as $namespace => $paths) {
+                if (!is_string($namespace) || str_starts_with($namespace, '@!') || !is_array($paths)) {
+                    continue;
+                }
+                $prefix = '(None)' === $namespace ? '' : $namespace.'/';
+                foreach ($paths as $dir) {
+                    if (!is_string($dir) || '' === $dir) {
+                        continue;
+                    }
+                    $norm = trim(str_replace('\\', '/', $dir), '/');
+                    while (str_starts_with($norm, './')) {
+                        $norm = substr($norm, 2);
+                    }
+                    if ('' === $norm || str_starts_with($norm, 'vendor/') || 'vendor' === $norm || str_contains($norm, '..')) {
+                        continue;
+                    }
+                    if (is_dir($root.'/'.$norm) && !is_link($root.'/'.$norm)) {
+                        $roots[$prefix.'|'.$norm] = ['prefix' => $prefix, 'dir' => $norm];
+                    }
+                }
+            }
+        }
+        if ([] === $roots && is_dir($root.'/templates') && !is_link($root.'/templates')) {
+            $roots['|templates'] = ['prefix' => '', 'dir' => 'templates'];
+        }
+        ksort($roots, SORT_STRING);
+
+        return array_values($roots);
+    }
+
+    /**
+     * @param list<array{prefix: string, dir: string}>                      $twigRoots
      * @param callable(string, string, string, array<string, mixed>=): void $addNode
      * @param callable(string, string, string, array<string, mixed>=): void $addEdge
+     * @param callable(string, string, string): void                        $addIncomplete
+     * @param callable(string, string, string, int): void                   $addDynamic
      */
-    private function extractTwigAst(string $root, callable $addNode, callable $addEdge): void
-    {
+    private function extractTwigAst(
+        string $root,
+        array $twigRoots,
+        callable $addNode,
+        callable $addEdge,
+        callable $addIncomplete,
+        callable $addDynamic,
+    ): void {
+        /** @var list<array{template: string, line: int}> $collectedFormThemes */
+        $collectedFormThemes = [];
+
         $twig = new TwigEnvironment(new ArrayLoader([]));
         $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
         $twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
 
-        $files = $this->collectFiles($root, ['templates'], '.twig');
-        foreach ($files as $relativePath => $absolutePath) {
-            $logicalName = str_starts_with($relativePath, 'templates/')
-                ? substr($relativePath, strlen('templates/'))
-                : $relativePath;
-            $templateId = 'template:'.$logicalName;
-            $code = file_get_contents($absolutePath);
-            if (false === $code) {
-                continue;
+        $makeBlockTag = static fn (string $tag): AbstractTokenParser => new class($tag) extends AbstractTokenParser {
+            public function __construct(private readonly string $tag)
+            {
             }
 
-            try {
-                $ast = $twig->parse($twig->tokenize(new TwigSource($code, $logicalName, $relativePath)));
-            } catch (TwigError) {
-                $addNode($templateId, 'template', $logicalName, [
-                    'file' => $relativePath,
-                    'parse_incomplete' => true,
-                ]);
-                continue;
+            public function parse(Token $token): TwigNode
+            {
+                $stream = $this->parser->getStream();
+                while (!$stream->test(Token::BLOCK_END_TYPE)) {
+                    $stream->next();
+                }
+                $stream->expect(Token::BLOCK_END_TYPE);
+                $body = $this->parser->subparse(fn (Token $t): bool => $t->test('end'.$this->tag), true);
+                while (!$stream->test(Token::BLOCK_END_TYPE)) {
+                    $stream->next();
+                }
+                $stream->expect(Token::BLOCK_END_TYPE);
+
+                return $body;
             }
 
-            $blocks = [];
-            if ($ast->hasNode('blocks')) {
-                foreach ($ast->getNode('blocks') as $blockName => $_) {
-                    if (is_string($blockName)) {
-                        $blocks[] = $blockName;
+            public function getTag(): string
+            {
+                return $this->tag;
+            }
+        };
+
+        $twig->addTokenParser($makeBlockTag('trans'));
+        $twig->addTokenParser($makeBlockTag('stopwatch'));
+        $twig->addTokenParser(new class($collectedFormThemes) extends AbstractTokenParser {
+            /** @param list<array{template: string, line: int}> $collected */
+            public function __construct(private array &$collected)
+            {
+            }
+
+            public function parse(Token $token): TwigNode
+            {
+                $stream = $this->parser->getStream();
+                $line = $token->getLine();
+                while (!$stream->test(Token::BLOCK_END_TYPE)) {
+                    $tok = $stream->next();
+                    if ($tok->test(Token::STRING_TYPE)) {
+                        $val = $tok->getValue();
+                        if (is_string($val) && '' !== $val) {
+                            $this->collected[] = ['template' => $val, 'line' => $line];
+                        }
                     }
                 }
-                sort($blocks, SORT_STRING);
+                $stream->expect(Token::BLOCK_END_TYPE);
+
+                return new TwigNode();
             }
 
-            $addNode($templateId, 'template', $logicalName, [
-                'file' => $relativePath,
-                'blocks' => $blocks,
-            ]);
+            public function getTag(): string
+            {
+                return 'form_theme';
+            }
+        });
+        $twig->addTokenParser(new class extends AbstractTokenParser {
+            public function parse(Token $token): TwigNode
+            {
+                $stream = $this->parser->getStream();
+                while (!$stream->test(Token::BLOCK_END_TYPE)) {
+                    $stream->next();
+                }
+                $stream->expect(Token::BLOCK_END_TYPE);
 
-            $walk = static function (TwigNode $node) use (&$walk, $templateId, $relativePath, $addNode, $addEdge): void {
-                if ($node instanceof ModuleNode && $node->hasNode('parent')) {
-                    $parent = $node->getNode('parent');
-                    if ($parent instanceof ConstantExpression && is_string($parent->getAttribute('value'))) {
-                        $parentName = $parent->getAttribute('value');
-                        $addNode('template:'.$parentName, 'template', $parentName);
-                        $addEdge($templateId, 'template:'.$parentName, 'extends', [
-                            'file' => $relativePath,
-                            'line' => $node->getTemplateLine(),
-                        ]);
-                    }
-                } elseif ($node instanceof EmbedNode && $node->hasAttribute('name') && is_string($node->getAttribute('name'))) {
-                    $target = $node->getAttribute('name');
-                    $addNode('template:'.$target, 'template', $target);
-                    $addEdge($templateId, 'template:'.$target, 'embeds', [
+                return new TwigNode();
+            }
+
+            public function getTag(): string
+            {
+                return 'trans_default_domain';
+            }
+        });
+
+        foreach ($twigRoots as $entry) {
+            $prefix = $entry['prefix'];
+            $dir = $entry['dir'];
+            $files = $this->collectFiles($root, [$dir], '.twig');
+            foreach ($files as $relativePath => $absolutePath) {
+                $dirPrefix = $dir.'/';
+                $inner = str_starts_with($relativePath, $dirPrefix)
+                    ? substr($relativePath, strlen($dirPrefix))
+                    : $relativePath;
+                $logicalName = $prefix.$inner;
+                $templateId = 'template:'.$logicalName;
+                $code = file_get_contents($absolutePath);
+                if (false === $code) {
+                    $addIncomplete($relativePath, 'twig', 'Unable to read Twig template.');
+                    continue;
+                }
+
+                $collectedFormThemes = [];
+                try {
+                    $ast = $twig->parse($twig->tokenize(new TwigSource($code, $logicalName, $relativePath)));
+                } catch (TwigError $error) {
+                    $addIncomplete($relativePath, 'twig', $error->getMessage());
+                    $addNode($templateId, 'template', $logicalName, [
                         'file' => $relativePath,
-                        'line' => $node->getTemplateLine(),
+                        'parse_incomplete' => true,
                     ]);
-                } elseif ($node instanceof IncludeNode && $node->hasNode('expr')) {
-                    $expr = $node->getNode('expr');
-                    if ($expr instanceof ConstantExpression && is_string($expr->getAttribute('value'))) {
-                        $target = $expr->getAttribute('value');
-                        $addNode('template:'.$target, 'template', $target);
-                        $addEdge($templateId, 'template:'.$target, 'includes', [
-                            'file' => $relativePath,
-                            'line' => $node->getTemplateLine(),
-                        ]);
+                    continue;
+                }
+
+                $blocks = [];
+                if ($ast->hasNode('blocks')) {
+                    foreach ($ast->getNode('blocks') as $blockName => $_) {
+                        if (is_string($blockName)) {
+                            $blocks[] = $blockName;
+                        }
                     }
-                } elseif ($node instanceof ImportNode && $node->hasNode('expr')) {
-                    $expr = $node->getNode('expr');
-                    if ($expr instanceof ConstantExpression && is_string($expr->getAttribute('value'))) {
-                        $target = $expr->getAttribute('value');
-                        $addNode('template:'.$target, 'template', $target);
-                        $addEdge($templateId, 'template:'.$target, 'imports', [
-                            'file' => $relativePath,
-                            'line' => $node->getTemplateLine(),
-                        ]);
-                    }
-                } elseif ($node instanceof \Twig\Node\Expression\FunctionExpression) {
-                    $fnName = $node->getAttribute('name');
-                    if (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source'], true) && $node->hasNode('arguments')) {
-                        foreach ($node->getNode('arguments') as $arg) {
-                            if ($arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) && '' !== $arg->getAttribute('value')) {
-                                $val = $arg->getAttribute('value');
-                                if ('path' === $fnName || 'url' === $fnName) {
-                                    $addNode('route:'.$val, 'route', $val);
-                                    $addEdge($templateId, 'route:'.$val, 'references_route', [
-                                        'file' => $relativePath,
-                                        'line' => $node->getTemplateLine(),
-                                    ]);
-                                } else {
-                                    $addNode('template:'.$val, 'template', $val);
-                                    $addEdge($templateId, 'template:'.$val, 'includes', [
-                                        'file' => $relativePath,
-                                        'line' => $node->getTemplateLine(),
-                                    ]);
-                                }
+                    sort($blocks, SORT_STRING);
+                }
+
+                $addNode($templateId, 'template', $logicalName, [
+                    'file' => $relativePath,
+                    'blocks' => $blocks,
+                ]);
+
+                foreach ($collectedFormThemes as $theme) {
+                    $addNode('template:'.$theme['template'], 'template', $theme['template']);
+                    $addEdge($templateId, 'template:'.$theme['template'], 'uses_form_theme', [
+                        'file' => $relativePath,
+                        'line' => $theme['line'],
+                    ]);
+                }
+
+                if ($ast->hasNode('traits')) {
+                    foreach ($ast->getNode('traits') as $traitNode) {
+                        if ($traitNode instanceof TwigNode && $traitNode->hasNode('template')) {
+                            $extracted = $this->extractTwigStrings($traitNode->getNode('template'));
+                            foreach ($extracted['literals'] as $target) {
+                                $addNode('template:'.$target, 'template', $target);
+                                $addEdge($templateId, 'template:'.$target, 'uses_template', [
+                                    'file' => $relativePath,
+                                    'line' => $traitNode->getTemplateLine(),
+                                ]);
                             }
-                            break;
+                            if ($extracted['dynamic']) {
+                                $addDynamic($templateId, 'uses_template', $relativePath, $traitNode->getTemplateLine());
+                            }
                         }
                     }
                 }
 
-                foreach ($node as $child) {
-                    if ($child instanceof TwigNode) {
-                        $walk($child);
+                $extractStrings = fn (TwigNode $expr): array => $this->extractTwigStrings($expr);
+                $walk = static function (TwigNode $node) use (&$walk, $templateId, $relativePath, $addNode, $addEdge, $addDynamic, $extractStrings): void {
+                    if ($node instanceof ModuleNode && $node->hasNode('parent')) {
+                        $extracted = $extractStrings($node->getNode('parent'));
+                        foreach ($extracted['literals'] as $parentName) {
+                            $addNode('template:'.$parentName, 'template', $parentName);
+                            $addEdge($templateId, 'template:'.$parentName, 'extends', [
+                                'file' => $relativePath,
+                                'line' => $node->getTemplateLine(),
+                            ]);
+                        }
+                        if ($extracted['dynamic']) {
+                            $addDynamic($templateId, 'extends', $relativePath, $node->getTemplateLine());
+                        }
+                    } elseif ($node instanceof EmbedNode && $node->hasAttribute('name') && is_string($node->getAttribute('name'))) {
+                        $target = $node->getAttribute('name');
+                        $addNode('template:'.$target, 'template', $target);
+                        $addEdge($templateId, 'template:'.$target, 'embeds', [
+                            'file' => $relativePath,
+                            'line' => $node->getTemplateLine(),
+                        ]);
+                    } elseif ($node instanceof IncludeNode && $node->hasNode('expr')) {
+                        $extracted = $extractStrings($node->getNode('expr'));
+                        foreach ($extracted['literals'] as $target) {
+                            $addNode('template:'.$target, 'template', $target);
+                            $addEdge($templateId, 'template:'.$target, 'includes', [
+                                'file' => $relativePath,
+                                'line' => $node->getTemplateLine(),
+                            ]);
+                        }
+                        if ($extracted['dynamic']) {
+                            $addDynamic($templateId, 'includes', $relativePath, $node->getTemplateLine());
+                        }
+                    } elseif ($node instanceof ImportNode && $node->hasNode('expr')) {
+                        $extracted = $extractStrings($node->getNode('expr'));
+                        foreach ($extracted['literals'] as $target) {
+                            $addNode('template:'.$target, 'template', $target);
+                            $addEdge($templateId, 'template:'.$target, 'imports', [
+                                'file' => $relativePath,
+                                'line' => $node->getTemplateLine(),
+                            ]);
+                        }
+                        if ($extracted['dynamic']) {
+                            $addDynamic($templateId, 'imports', $relativePath, $node->getTemplateLine());
+                        }
+                    } elseif ($node instanceof FunctionExpression) {
+                        $fnName = $node->getAttribute('name');
+                        if (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source'], true) && $node->hasNode('arguments')) {
+                            $targetArg = null;
+                            foreach ($node->getNode('arguments') as $argKey => $argNode) {
+                                if (('path' === $fnName || 'url' === $fnName) && 'name' === $argKey) {
+                                    $targetArg = $argNode;
+                                    break;
+                                }
+                                if (null === $targetArg) {
+                                    $targetArg = $argNode;
+                                }
+                            }
+                            if ($targetArg instanceof TwigNode) {
+                                $extracted = $extractStrings($targetArg);
+                                $isRoute = 'path' === $fnName || 'url' === $fnName;
+                                foreach ($extracted['literals'] as $val) {
+                                    if ($isRoute) {
+                                        $addNode('route:'.$val, 'route', $val);
+                                        $addEdge($templateId, 'route:'.$val, 'references_route', [
+                                            'file' => $relativePath,
+                                            'line' => $node->getTemplateLine(),
+                                        ]);
+                                    } else {
+                                        $addNode('template:'.$val, 'template', $val);
+                                        $addEdge($templateId, 'template:'.$val, 'includes', [
+                                            'file' => $relativePath,
+                                            'line' => $node->getTemplateLine(),
+                                        ]);
+                                    }
+                                }
+                                if ($extracted['dynamic']) {
+                                    $addDynamic($templateId, $isRoute ? 'references_route' : 'includes', $relativePath, $node->getTemplateLine());
+                                }
+                            }
+                        }
+                    }
+
+                    foreach ($node as $child) {
+                        if ($child instanceof TwigNode) {
+                            $walk($child);
+                        }
+                    }
+                };
+                $walk($ast);
+            }
+        }
+    }
+
+    /**
+     * Recursively extract static string targets from Twig AST expressions
+     * (constants, ternaries, arrays) and report whether any branch is dynamic.
+     *
+     * @return array{literals: list<string>, dynamic: bool}
+     */
+    private function extractTwigStrings(TwigNode $expr): array
+    {
+        if ($expr instanceof ConstantExpression) {
+            $val = $expr->getAttribute('value');
+
+            return is_string($val) && '' !== $val
+                ? ['literals' => [$val], 'dynamic' => false]
+                : ['literals' => [], 'dynamic' => false];
+        }
+        if ($expr instanceof ConditionalTernary) {
+            $literals = [];
+            $dynamic = false;
+            foreach (['left', 'right', 'expr2', 'expr3'] as $branch) {
+                if ($expr->hasNode($branch)) {
+                    $sub = $this->extractTwigStrings($expr->getNode($branch));
+                    $literals = array_merge($literals, $sub['literals']);
+                    $dynamic = $dynamic || $sub['dynamic'];
+                }
+            }
+
+            return ['literals' => array_values(array_unique($literals)), 'dynamic' => $dynamic];
+        }
+        if ($expr instanceof ArrayExpression) {
+            $literals = [];
+            $dynamic = false;
+            foreach ($expr->getKeyValuePairs() as $pair) {
+                if (isset($pair['value']) && $pair['value'] instanceof TwigNode) {
+                    $sub = $this->extractTwigStrings($pair['value']);
+                    $literals = array_merge($literals, $sub['literals']);
+                    $dynamic = $dynamic || $sub['dynamic'];
+                }
+            }
+
+            return ['literals' => array_values(array_unique($literals)), 'dynamic' => $dynamic];
+        }
+
+        return ['literals' => [], 'dynamic' => true];
+    }
+
+    /**
+     * Attach YAML configuration file provenance to route and service nodes using
+     * Symfony's YAML parser (no regex scraping).
+     *
+     * @param array<string, array<string, mixed>>                           $nodes
+     * @param callable(string, string, string, array<string, mixed>=): void $addNode
+     * @param callable(string, string, string): void                        $addIncomplete
+     */
+    private function extractYamlConfig(string $root, array &$nodes, callable $addNode, callable $addIncomplete): void
+    {
+        $yamlFiles = array_merge(
+            $this->collectFiles($root, ['config'], '.yaml'),
+            $this->collectFiles($root, ['config'], '.yml'),
+        );
+        ksort($yamlFiles, SORT_STRING);
+
+        foreach ($yamlFiles as $relativePath => $absolutePath) {
+            if (str_starts_with($relativePath, 'config/secrets/')) {
+                continue;
+            }
+            try {
+                $parsed = Yaml::parseFile($absolutePath);
+            } catch (\Throwable $error) {
+                $addIncomplete($relativePath, 'yaml', $error->getMessage());
+                continue;
+            }
+            if (!is_array($parsed)) {
+                continue;
+            }
+
+            $isRoutesFile = 'config/routes.yaml' === $relativePath
+                || 'config/routes.yml' === $relativePath
+                || str_starts_with($relativePath, 'config/routes/');
+            if ($isRoutesFile) {
+                foreach ($parsed as $key => $value) {
+                    if (!is_string($key) || '' === $key || str_starts_with($key, 'when@') || !is_array($value)) {
+                        continue;
+                    }
+                    $routeId = 'route:'.$key;
+                    if (isset($nodes[$routeId]) || isset($value['path']) || isset($value['controller'])) {
+                        $addNode($routeId, 'route', $key, ['config_file' => $relativePath]);
                     }
                 }
-            };
-            $walk($ast);
+            }
+
+            if (isset($parsed['services']) && is_array($parsed['services'])) {
+                foreach ($parsed['services'] as $serviceKey => $_) {
+                    if (!is_string($serviceKey) || '' === $serviceKey || str_starts_with($serviceKey, '_') || str_ends_with($serviceKey, '\\')) {
+                        continue;
+                    }
+                    $serviceId = 'service:'.ltrim($serviceKey, '\\');
+                    if (isset($nodes[$serviceId])) {
+                        $addNode($serviceId, 'service', ltrim($serviceKey, '\\'), ['config_file' => $relativePath]);
+                    }
+                }
+            }
         }
     }
 

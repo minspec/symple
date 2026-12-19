@@ -13,7 +13,7 @@ use Minspec\Symple\Preparation\PreparationSnapshot;
 final class SymfonyGraph
 {
     public const VALID_ACTIONS = ['summary', 'search', 'node', 'neighbors', 'impact'];
-    public const VALID_KINDS = ['service', 'symbol', 'route', 'template', 'event', 'command', 'message'];
+    public const VALID_KINDS = ['service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute'];
     public const VALID_DIRECTIONS = ['in', 'out', 'both'];
 
     private const KIND_PRIORITY = [
@@ -22,8 +22,9 @@ final class SymfonyGraph
         'event' => 2,
         'command' => 3,
         'message' => 4,
-        'service' => 5,
-        'symbol' => 6,
+        'attribute' => 5,
+        'service' => 6,
+        'symbol' => 7,
     ];
 
     private readonly PreparationSnapshot $snapshot;
@@ -124,11 +125,16 @@ final class SymfonyGraph
         /** @var list<array<string, mixed>> $edges */
         $edges = $data['edges'];
         $sources = is_array($data['sources'] ?? null) ? $data['sources'] : [];
+        /** @var list<array<string, mixed>> $incompleteFiles */
+        $incompleteFiles = is_array($data['incomplete_files'] ?? null) ? array_values($data['incomplete_files']) : [];
+        /** @var list<array<string, mixed>> $dynamicEdges */
+        $dynamicEdges = is_array($data['dynamic_edges'] ?? null) ? array_values($data['dynamic_edges']) : [];
+        $graphComplete = is_bool($data['graph_complete'] ?? null) ? $data['graph_complete'] : [] === $incompleteFiles;
 
         return match ($action) {
-            'summary' => $this->summaryResult($nodes, $edges, $sources, $generation),
-            'search' => $this->searchResult($nodes, $sources, $generation, $normalizedQuery, $kind, $limit),
-            'node' => $this->nodeResult($nodes, $edges, $sources, $generation, $normalizedQuery, $kind),
+            'summary' => $this->summaryResult($nodes, $edges, $sources, $generation, $graphComplete, $incompleteFiles, $dynamicEdges),
+            'search' => $this->searchResult($nodes, $sources, $generation, $normalizedQuery, $kind, $limit, $graphComplete, $incompleteFiles, $dynamicEdges),
+            'node' => $this->nodeResult($nodes, $edges, $sources, $generation, $normalizedQuery, $kind, $graphComplete, $incompleteFiles, $dynamicEdges),
             'neighbors', 'impact' => $this->traverseResult(
                 $action,
                 $nodes,
@@ -141,6 +147,9 @@ final class SymfonyGraph
                 $normalizedEdgeKinds,
                 $effectiveDepth,
                 $limit,
+                $graphComplete,
+                $incompleteFiles,
+                $dynamicEdges,
             ),
         };
     }
@@ -149,11 +158,20 @@ final class SymfonyGraph
      * @param array<string, array<string, mixed>> $nodes
      * @param list<array<string, mixed>>          $edges
      * @param array<string, mixed>                $sources
+     * @param list<array<string, mixed>>          $incompleteFiles
+     * @param list<array<string, mixed>>          $dynamicEdges
      *
      * @return array<string, mixed>
      */
-    private function summaryResult(array $nodes, array $edges, array $sources, string $generation): array
-    {
+    private function summaryResult(
+        array $nodes,
+        array $edges,
+        array $sources,
+        string $generation,
+        bool $graphComplete,
+        array $incompleteFiles,
+        array $dynamicEdges,
+    ): array {
         $countsByKind = [];
         foreach ($nodes as $node) {
             $k = (string) ($node['kind'] ?? 'unknown');
@@ -173,11 +191,14 @@ final class SymfonyGraph
             'summary' => sprintf('Symfony semantic graph has %d nodes and %d edges.', count($nodes), count($edges)),
             'action' => 'summary',
             'complete' => true,
+            'graph_complete' => $graphComplete,
             'preparation_generation' => $generation,
             'total_nodes' => count($nodes),
             'total_edges' => count($edges),
             'counts_by_kind' => [] === $countsByKind ? new \stdClass() : $countsByKind,
             'edge_counts_by_kind' => [] === $edgeCounts ? new \stdClass() : $edgeCounts,
+            'incomplete_files' => $incompleteFiles,
+            'dynamic_edges' => $dynamicEdges,
             'sources' => $sources,
         ];
     }
@@ -185,11 +206,22 @@ final class SymfonyGraph
     /**
      * @param array<string, array<string, mixed>> $nodes
      * @param array<string, mixed>                $sources
+     * @param list<array<string, mixed>>          $incompleteFiles
+     * @param list<array<string, mixed>>          $dynamicEdges
      *
      * @return array<string, mixed>
      */
-    private function searchResult(array $nodes, array $sources, string $generation, string $query, string $kind, int $limit): array
-    {
+    private function searchResult(
+        array $nodes,
+        array $sources,
+        string $generation,
+        string $query,
+        string $kind,
+        int $limit,
+        bool $graphComplete,
+        array $incompleteFiles,
+        array $dynamicEdges,
+    ): array {
         $needle = strtolower(ltrim($query, '\\'));
         $matched = [];
         $countsByKind = [];
@@ -205,6 +237,7 @@ final class SymfonyGraph
                     strtolower((string) ($node['class'] ?? '')),
                     strtolower((string) ($node['path'] ?? '')),
                     strtolower((string) ($node['file'] ?? '')),
+                    strtolower((string) ($node['config_file'] ?? '')),
                 ];
                 $found = false;
                 foreach ($haystacks as $haystack) {
@@ -231,6 +264,9 @@ final class SymfonyGraph
             'query' => $query,
             'kind' => '' === $kind ? null : $kind,
             'complete' => true,
+            'graph_complete' => $graphComplete,
+            'incomplete_files_count' => count($incompleteFiles),
+            'dynamic_edges_count' => count($dynamicEdges),
             'preparation_generation' => $generation,
             'total' => $total,
             'truncated' => $total > count($sliced),
@@ -244,11 +280,22 @@ final class SymfonyGraph
      * @param array<string, array<string, mixed>> $nodes
      * @param list<array<string, mixed>>          $edges
      * @param array<string, mixed>                $sources
+     * @param list<array<string, mixed>>          $incompleteFiles
+     * @param list<array<string, mixed>>          $dynamicEdges
      *
      * @return array<string, mixed>
      */
-    private function nodeResult(array $nodes, array $edges, array $sources, string $generation, string $query, string $kind): array
-    {
+    private function nodeResult(
+        array $nodes,
+        array $edges,
+        array $sources,
+        string $generation,
+        string $query,
+        string $kind,
+        bool $graphComplete,
+        array $incompleteFiles,
+        array $dynamicEdges,
+    ): array {
         [$resolvedId, $relatedIds] = $this->resolveNodeId($nodes, $query, $kind);
         if (null === $resolvedId) {
             return [
@@ -258,6 +305,9 @@ final class SymfonyGraph
                 'query' => $query,
                 'found' => false,
                 'complete' => true,
+                'graph_complete' => $graphComplete,
+                'incomplete_files_count' => count($incompleteFiles),
+                'dynamic_edges' => [],
                 'preparation_generation' => $generation,
                 'node' => null,
                 'outgoing' => [],
@@ -277,6 +327,10 @@ final class SymfonyGraph
                 $incoming[] = $edge;
             }
         }
+        $nodeDynamic = array_values(array_filter(
+            $dynamicEdges,
+            static fn (array $d): bool => ($d['from'] ?? null) === $resolvedId,
+        ));
 
         return [
             'status' => 'completed',
@@ -290,6 +344,9 @@ final class SymfonyGraph
             'query' => $query,
             'found' => true,
             'complete' => true,
+            'graph_complete' => $graphComplete,
+            'incomplete_files_count' => count($incompleteFiles),
+            'dynamic_edges' => $nodeDynamic,
             'preparation_generation' => $generation,
             'node' => $this->normalizeNode($nodes[$resolvedId]),
             'outgoing' => $outgoing,
@@ -304,6 +361,8 @@ final class SymfonyGraph
      * @param list<array<string, mixed>>          $edges
      * @param array<string, mixed>                $sources
      * @param list<string>                        $edgeKinds
+     * @param list<array<string, mixed>>          $incompleteFiles
+     * @param list<array<string, mixed>>          $dynamicEdges
      *
      * @return array<string, mixed>
      */
@@ -319,6 +378,9 @@ final class SymfonyGraph
         array $edgeKinds,
         int $depth,
         int $limit,
+        bool $graphComplete,
+        array $incompleteFiles,
+        array $dynamicEdges,
     ): array {
         [$rootId, $relatedIds] = $this->resolveNodeId($nodes, $query, $kind);
         if (null === $rootId) {
@@ -332,6 +394,9 @@ final class SymfonyGraph
                 'edge_kinds' => $edgeKinds,
                 'found' => false,
                 'complete' => true,
+                'graph_complete' => $graphComplete,
+                'incomplete_files_count' => count($incompleteFiles),
+                'dynamic_edges' => [],
                 'preparation_generation' => $generation,
                 'root' => null,
                 'nodes' => [],
@@ -408,6 +473,19 @@ final class SymfonyGraph
             return [$left['from'], $left['kind'], $left['to'], $left['meta']['line'] ?? -1, $left['meta']['position'] ?? -1]
                 <=> [$right['from'], $right['kind'], $right['to'], $right['meta']['line'] ?? -1, $right['meta']['position'] ?? -1];
         });
+        $rootKind = (string) ($nodes[$rootId]['kind'] ?? '');
+        $relevantDynamicKinds = match ($rootKind) {
+            'route' => ['references_route' => true],
+            'template' => ['renders' => true, 'extends' => true, 'includes' => true, 'imports' => true, 'uses_template' => true],
+            'event' => ['dispatches_event' => true],
+            'message' => ['dispatches_message' => true],
+            default => [],
+        };
+        $relevantDynamic = array_values(array_filter(
+            $dynamicEdges,
+            static fn (array $d): bool => isset($visited[(string) ($d['from'] ?? '')])
+                || ('in' === $direction && isset($relevantDynamicKinds[(string) ($d['kind'] ?? '')])),
+        ));
 
         return [
             'status' => 'completed',
@@ -427,6 +505,9 @@ final class SymfonyGraph
             'edge_kinds' => $edgeKinds,
             'found' => true,
             'complete' => true,
+            'graph_complete' => $graphComplete,
+            'incomplete_files_count' => count($incompleteFiles),
+            'dynamic_edges' => $relevantDynamic,
             'preparation_generation' => $generation,
             'root' => $this->normalizeNode($nodes[$rootId]),
             'nodes' => $resultNodes,

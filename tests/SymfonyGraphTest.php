@@ -43,6 +43,7 @@ final class SymfonyGraphTest extends TestCase
             $this->sampleRoutes(),
             $this->sampleEvents(),
             $this->sampleMessenger(),
+            $this->sampleTwigDebug(),
         );
 
         self::assertSame('1', $graph['schema_version']);
@@ -80,8 +81,53 @@ final class SymfonyGraphTest extends TestCase
         self::assertContains(['symbol:App\\Handler\\SendReceiptHandler::__invoke', 'handles_message', 'message:App\\Message\\SendReceipt'], $edges);
         self::assertContains(['symbol:App\\Controller\\HomeController::index', 'dispatches_message', 'message:App\\Message\\SendReceipt'], $edges);
 
-        // Broken custom Twig tag does not abort graph construction.
+        // Broken custom Twig tag is explicitly recorded as incomplete (never silently dropped).
+        self::assertFalse($graph['graph_complete']);
         self::assertTrue($graph['nodes']['template:custom_tag.html.twig']['parse_incomplete']);
+        self::assertContains('templates/custom_tag.html.twig', array_column($graph['incomplete_files'], 'file'));
+
+        // Anonymous class inside a method must NOT clobber subsequent methods in the outer class.
+        self::assertArrayHasKey('symbol:App\\Controller\\HomeController::afterAnonymous', $graph['nodes']);
+
+        // Invokable controller bridges route -> class --invokes--> __invoke -> renders -> template.
+        self::assertContains(['route:app_invokable', 'handled_by', 'symbol:App\\Controller\\InvokableController'], $edges);
+        self::assertContains(['symbol:App\\Controller\\InvokableController', 'invokes', 'symbol:App\\Controller\\InvokableController::__invoke'], $edges);
+        self::assertContains(['symbol:App\\Controller\\InvokableController::__invoke', 'declares_route', 'route:app_invokable'], $edges);
+        self::assertContains(['symbol:App\\Controller\\InvokableController::__invoke', 'renders', 'template:invokable.html.twig'], $edges);
+
+        // Class-level #[Route(name: 'admin_')] concatenates with method-level #[Route(name: 'users')] -> admin_users.
+        self::assertContains(['symbol:App\\Controller\\AdminController::users', 'declares_route', 'route:admin_users'], $edges);
+        self::assertArrayNotHasKey('route:admin_', $graph['nodes']);
+        self::assertArrayNotHasKey('route:users', $graph['nodes']);
+
+        // PHP attribute nodes + uses_trait + typed DI calls + variable-held event dispatch.
+        self::assertContains(['symbol:App\\Controller\\AdminController::users', 'has_attribute', 'attribute:Symfony\\Component\\Security\\Http\\Attribute\\IsGranted'], $edges);
+        self::assertContains(['symbol:App\\Controller\\HomeController', 'uses_trait', 'symbol:App\\Controller\\AuditTrait'], $edges);
+        self::assertContains(['symbol:App\\Controller\\HomeController::index', 'calls', 'symbol:App\\Contract::fee'], $edges);
+        self::assertContains(['symbol:App\\Contract::fee', 'implemented_by', 'symbol:App\\LocalGateway::fee'], $edges);
+        self::assertContains(['symbol:App\\Controller\\HomeController::afterAnonymous', 'dispatches_event', 'event:App\\Event\\OrderPlaced'], $edges);
+
+        // Untyped/non-Symfony generate() and render() calls MUST NOT create phantom route or template nodes!
+        self::assertArrayNotHasKey('route:phantom_token', $graph['nodes']);
+        self::assertArrayNotHasKey('template:phantom_markdown', $graph['nodes']);
+
+        // Real Symfony Twig tags ({% trans %}, {% form_theme %}, {% use %}, ternary extends, array include, @Admin namespace).
+        self::assertContains(['template:home.html.twig', 'extends', 'template:ajax.html.twig'], $edges);
+        self::assertContains(['template:home.html.twig', 'uses_template', 'template:blocks.html.twig'], $edges);
+        self::assertContains(['template:home.html.twig', 'uses_form_theme', 'template:bootstrap_5_layout.html.twig'], $edges);
+        self::assertContains(['template:home.html.twig', 'references_route', 'route:app_inside_trans'], $edges);
+        self::assertContains(['template:home.html.twig', 'includes', 'template:partials/fallback_nav.html.twig'], $edges);
+        self::assertArrayHasKey('template:@Admin/dashboard.html.twig', $graph['nodes']);
+        self::assertContains(['template:@Admin/dashboard.html.twig', 'extends', 'template:base.html.twig'], $edges);
+
+        // Dynamic render/include expressions are surfaced explicitly instead of silently dropped.
+        $dynamicKinds = array_map(static fn (array $d): array => [$d['from'], $d['kind']], $graph['dynamic_edges']);
+        self::assertContains(['symbol:App\\Controller\\HomeController::afterAnonymous', 'renders'], $dynamicKinds);
+        self::assertContains(['template:home.html.twig', 'includes'], $dynamicKinds);
+
+        // YAML config provenance attached to routes and services (zero regex).
+        self::assertSame('config/routes.yaml', $graph['nodes']['route:app_checkout']['config_file']);
+        self::assertSame('config/services.yaml', $graph['nodes']['service:App\\Contract']['config_file']);
     }
 
     public function testBuilderSupportsNonHttpSymfonyAppsWithoutRoutesOrTemplates(): void
@@ -172,7 +218,31 @@ final class SymfonyGraphTest extends TestCase
         self::assertContains('route:app_home', array_column($routes['data']['nodes'], 'id'));
         self::assertContains('route:app_checkout', array_column($routes['data']['nodes'], 'id'));
 
-        // 6. Node lookup parity between CLI and Mate.
+        // 6. Attribute impact lookup finds secured controller method.
+        $attrImpact = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'impact',
+            'query' => 'attribute:Symfony\\Component\\Security\\Http\\Attribute\\IsGranted',
+            'depth' => 1,
+        ]);
+        self::assertSame('completed', $attrImpact['status']);
+        self::assertContains('symbol:App\\Controller\\AdminController::users', array_column($attrImpact['data']['nodes'], 'id'));
+        self::assertFalse($attrImpact['data']['graph_complete']);
+        self::assertGreaterThan(0, $attrImpact['data']['incomplete_files_count']);
+
+        // 7. Invokable controller multi-hop traversal reaches rendered template.
+        $invokableOut = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'neighbors',
+            'query' => 'route:app_invokable',
+            'direction' => 'out',
+            'depth' => 3,
+        ]);
+        $invIds = array_column($invokableOut['data']['nodes'], 'id');
+        self::assertContains('symbol:App\\Controller\\InvokableController::__invoke', $invIds);
+        self::assertContains('template:invokable.html.twig', $invIds);
+
+        // 8. Node lookup parity between CLI and Mate.
         self::assertSame(0, $tester->execute([
             'action' => 'node',
             'query' => 'route:app_home',
@@ -219,28 +289,96 @@ final class SymfonyGraphTest extends TestCase
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
             'composer.lock' => "{}\n",
             'bin/console' => "<?php // fixture\n",
-            'config/services.yaml' => "services: {}\n",
+            'config/services.yaml' => "services:\n    App\\Contract:\n        alias: App\\LocalGateway\n",
+            'config/routes.yaml' => "app_checkout:\n    path: /checkout\n    controller: App\\Controller\\CheckoutController::show\n",
             'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-            'src/Contract.php' => "<?php\nnamespace App;\ninterface Contract {}\n",
-            'src/LocalGateway.php' => "<?php\nnamespace App;\nfinal class LocalGateway implements Contract {}\n",
+            'src/Contract.php' => "<?php\nnamespace App;\ninterface Contract { public function fee(): int; }\n",
+            'src/LocalGateway.php' => "<?php\nnamespace App;\nfinal class LocalGateway implements Contract { public function fee(): int { return 3; } }\n",
             'src/Consumer.php' => "<?php\nnamespace App;\nfinal class Consumer { public function __construct(private Contract \$gw) {} }\n",
+            'src/Event/OrderPlaced.php' => "<?php\nnamespace App\\Event;\nfinal class OrderPlaced {}\n",
             'src/Message/SendReceipt.php' => "<?php\nnamespace App\\Message;\nfinal class SendReceipt {}\n",
             'src/Command/SyncCommand.php' => "<?php\nnamespace App\\Command;\nuse Symfony\\Component\\Console\\Attribute\\AsCommand;\n#[AsCommand(name: 'app:sync')]\nfinal class SyncCommand {}\n",
+            'src/Service/TokenGenerator.php' => "<?php\nnamespace App\\Service;\nfinal class TokenGenerator { public function generate(string \$kind): string { return \$kind; } }\n",
+            'src/Service/MarkdownRenderer.php' => "<?php\nnamespace App\\Service;\nfinal class MarkdownRenderer { public function render(string \$md): string { return \$md; } }\n",
+            'src/Controller/AuditTrait.php' => "<?php\nnamespace App\\Controller;\ntrait AuditTrait {}\n",
+            'src/Controller/InvokableController.php' => <<<'PHP'
+<?php
+namespace App\Controller;
+
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route('/invokable', name: 'app_invokable')]
+final class InvokableController extends AbstractController
+{
+    public function __invoke(): string
+    {
+        return $this->render('invokable.html.twig');
+    }
+}
+PHP,
+            'src/Controller/AdminController.php' => <<<'PHP'
+<?php
+namespace App\Controller;
+
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
+
+#[Route('/admin', name: 'admin_')]
+final class AdminController
+{
+    #[Route('/users', name: 'users')]
+    #[IsGranted('ROLE_ADMIN')]
+    public function users(): string
+    {
+        return 'ok';
+    }
+}
+PHP,
             'src/Controller/HomeController.php' => <<<'PHP'
 <?php
 namespace App\Controller;
 
+use App\Contract;
+use App\Event\OrderPlaced;
 use App\Message\SendReceipt;
+use App\Service\MarkdownRenderer;
+use App\Service\TokenGenerator;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 final class HomeController
 {
+    use AuditTrait;
+
+    public function __construct(
+        private Contract $gateway,
+        private TokenGenerator $tokens,
+        private MarkdownRenderer $markdown,
+    ) {
+    }
+
     #[Route('/', name: 'app_home')]
-    public function index(object $messageBus): string
+    public function index(MessageBusInterface $messageBus): string
     {
+        $this->gateway->fee();
+        $this->tokens->generate('phantom_token');
+        $this->markdown->render('phantom_markdown');
+        $helper = new class {
+            public function noop(): void {}
+        };
+        $helper->noop();
         $messageBus->dispatch(new SendReceipt());
         $url = $this->generateUrl('app_checkout');
         return $this->render('home.html.twig', ['url' => $url]);
+    }
+
+    public function afterAnonymous(EventDispatcherInterface $dispatcher, string $dynamicView): string
+    {
+        $event = new OrderPlaced();
+        $dispatcher->dispatch($event);
+        return $this->render($dynamicView);
     }
 }
 PHP,
@@ -256,9 +394,25 @@ PHP,
 
         if ($withTemplates) {
             $files['templates/base.html.twig'] = "<html>{% block body %}{% endblock %}</html>\n";
+            $files['templates/ajax.html.twig'] = "<div>{% block body %}{% endblock %}</div>\n";
+            $files['templates/blocks.html.twig'] = "{% block shared %}{% endblock %}\n";
+            $files['templates/invokable.html.twig'] = "<p>invokable</p>\n";
             $files['templates/partials/nav.html.twig'] = "<nav>nav</nav>\n";
-            $files['templates/home.html.twig'] = "{% extends 'base.html.twig' %}\n{% block body %}{% include 'partials/nav.html.twig' %}<a href=\"{{ path('app_checkout') }}\">Go</a>{% endblock %}\n";
+            $files['templates/partials/fallback_nav.html.twig'] = "<nav>fallback</nav>\n";
+            $files['templates/home.html.twig'] = <<<'TWIG'
+{% extends is_ajax ? 'ajax.html.twig' : 'base.html.twig' %}
+{% use 'blocks.html.twig' %}
+{% trans_default_domain 'messages' %}
+{% form_theme form 'bootstrap_5_layout.html.twig' %}
+{% block body %}
+    {% trans %}Hello <a href="{{ path('app_inside_trans') }}">link</a>{% endtrans %}
+    {% include ['partials/nav.html.twig', 'partials/fallback_nav.html.twig'] %}
+    {% include dynamic_partial %}
+    <a href="{{ path('app_checkout') }}">Go</a>
+{% endblock %}
+TWIG;
             $files['templates/custom_tag.html.twig'] = "{% unknown_custom_tag foo %}\n";
+            $files['admin_templates/dashboard.html.twig'] = "{% extends 'base.html.twig' %}\n";
         }
 
         foreach ($files as $relative => $content) {
@@ -293,6 +447,7 @@ PHP,
             $this->sampleRoutes(),
             $this->sampleEvents(),
             $this->sampleMessenger(),
+            $this->sampleTwigDebug(),
         ));
         file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
 
@@ -356,6 +511,25 @@ PHP,
                 'host' => 'ANY',
                 'scheme' => 'ANY',
                 'defaults' => ['_controller' => 'App\\Controller\\CheckoutController::show'],
+            ],
+            'app_invokable' => [
+                'path' => '/invokable',
+                'method' => 'GET',
+                'host' => 'ANY',
+                'scheme' => 'ANY',
+                'defaults' => ['_controller' => 'App\\Controller\\InvokableController'],
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function sampleTwigDebug(): array
+    {
+        return [
+            'loader_paths' => [
+                '(None)' => ['templates'],
+                '@Admin' => ['admin_templates'],
+                '@Maker' => ['vendor/symfony/maker-bundle/templates'],
             ],
         ];
     }

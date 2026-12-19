@@ -52,7 +52,7 @@ class SymfonyApi(FacadeApi):
         Search compiled Symfony graph nodes by kind and substring without scanning files.
 
         :param query: optional substring filter against node ID, name, class, route path, or file.
-        :param kind: optional node kind: service, symbol, route, template, event, command, or message.
+        :param kind: optional node kind: service, symbol, route, template, event, command, message, or attribute.
         :param limit: maximum nodes returned (1-200).
         :return: structured node search result with preparation_generation.
         """
@@ -74,7 +74,7 @@ class SymfonyApi(FacadeApi):
         `symbol:App\\Controller\\OrderController::create`, `event:kernel.response`, `command:app:import`.
 
         :param query: semantic node ID (`<kind>:<name>`) or bare name/class.
-        :param kind: optional kind disambiguator (`service`, `symbol`, `route`, `template`, `event`, `command`, `message`).
+        :param kind: optional kind disambiguator (`service`, `symbol`, `route`, `template`, `event`, `command`, `message`, `attribute`).
         :return: structured node report with incoming/outgoing typed edges.
         """
         project = self._agent.get_active_project_or_raise()

@@ -27,7 +27,7 @@ final class OperationCommand extends Command
             'environment' => 'Inspect development capabilities and optionally probe native entry points.',
             'prepare' => 'Refresh sanitized compiled Symfony wiring for Mago/Serena.',
             'resolve-service' => 'Resolve a Symfony service ID, interface alias, or class binding from fresh prepared container facts.',
-            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages).',
+            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes).',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
         })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text')
@@ -66,7 +66,7 @@ final class OperationCommand extends Command
         if ('graph' === $this->operation) {
             $this->addArgument('action', InputArgument::OPTIONAL, 'summary, search, node, neighbors, or impact', 'summary')
                 ->addArgument('query', InputArgument::OPTIONAL, 'Semantic node ID (e.g. route:app_home, service:App\\Contract, template:base.html.twig) or search term', '')
-                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, or message', '')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, message, or attribute', '')
                 ->addOption('direction', null, InputOption::VALUE_REQUIRED, 'Traversal direction for neighbors: in, out, or both', 'both')
                 ->addOption('edge', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Optional edge kind filter (repeatable)', [])
                 ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)', '')

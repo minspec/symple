@@ -293,13 +293,13 @@ Inspect development capabilities and optionally probe native entry points.
 
 ### `graph`
 
-Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages).
+Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes).
 
 - `[<action>]` — summary, search, node, neighbors, or impact
 - `[<query>]` — Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig) or search term
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
-- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, or message
+- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, or attribute
 - `[--direction DIRECTION]` — Traversal direction for neighbors: in, out, or both
 - `[--edge EDGE]` — Optional edge kind filter (repeatable)
 - `[--depth DEPTH]` — Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)

@@ -452,6 +452,32 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual("parameter.not_found", by_path["config/packages/probe.yaml"].code)
         self.assertEqual("route.not_found", by_path[".custom/probe.html.twig"].code)
 
+        # Mid-scan file edit during check_project() fails closed instead of translating against a new revision.
+        edits = [0]
+
+        def mutating_project_run(*args, **kwargs):
+            edits[0] += 1
+            ctrl.write_text(f"<?php\n// edited while checker ran #{edits[0]}\n", encoding="utf-8")
+            return subprocess.CompletedProcess([], 10, symfony_json_payload(diagnostics=diags), "")
+
+        with patch.object(provider, "_resolve_binary", return_value="/fake/symfony-lsp"), \
+             patch("symple_php_domain.symfony.subprocess.run", side_effect=mutating_project_run):
+            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+                provider.check_project(
+                    self.root,
+                    ["src/Controller", "templates/*.twig"],
+                    trust_project_code=True,
+                    require_complete=True,
+                )
+            incomplete = provider.check_project(
+                self.root,
+                ["src/Controller", "templates/*.twig"],
+                trust_project_code=True,
+                require_complete=False,
+            )
+            self.assertFalse(incomplete.complete)
+            self.assertEqual((), incomplete.diagnostics)
+
     def test_resolve_service_binding_handles_aliases_consumers_cycles_and_freshness(self):
         self.make_symfony_workspace()
         ref_dir = self.root / ".symple/mago"
@@ -525,28 +551,41 @@ class PhpDomainTest(unittest.TestCase):
                 "symbol:App\\Controller\\HomeController::index": {"id": "symbol:App\\Controller\\HomeController::index", "kind": "symbol", "name": "App\\Controller\\HomeController::index"},
                 "template:home.html.twig": {"id": "template:home.html.twig", "kind": "template", "name": "home.html.twig", "file": "templates/home.html.twig"},
                 "template:base.html.twig": {"id": "template:base.html.twig", "kind": "template", "name": "base.html.twig", "file": "templates/base.html.twig"},
+                "attribute:Symfony\\Component\\Routing\\Attribute\\Route": {"id": "attribute:Symfony\\Component\\Routing\\Attribute\\Route", "kind": "attribute", "name": "Symfony\\Component\\Routing\\Attribute\\Route"},
             },
             "edges": [
                 {"from": "service:App\\Consumer", "to": "service:App\\Contract", "kind": "injects", "meta": {"position": 0}},
                 {"from": "service:App\\Contract", "to": "service:App\\LocalGateway", "kind": "aliases"},
                 {"from": "service:App\\LocalGateway", "to": "symbol:App\\LocalGateway", "kind": "implemented_by"},
                 {"from": "route:app_home", "to": "symbol:App\\Controller\\HomeController::index", "kind": "handled_by"},
+                {"from": "symbol:App\\Controller\\HomeController::index", "to": "attribute:Symfony\\Component\\Routing\\Attribute\\Route", "kind": "has_attribute"},
                 {"from": "symbol:App\\Controller\\HomeController::index", "to": "template:home.html.twig", "kind": "renders"},
                 {"from": "template:home.html.twig", "to": "template:base.html.twig", "kind": "extends"},
             ],
+            "graph_complete": False,
+            "incomplete_files": [{"file": "src/Broken.php", "kind": "php_ast", "reason": "Syntax error"}],
+            "dynamic_edges": [{"from": "symbol:App\\Controller\\HomeController::index", "kind": "renders", "file": "src/Controller/HomeController.php", "line": 22}],
             "sources": {"container": True, "router": True, "php_ast": True, "twig_ast": True},
         }), encoding="utf-8")
 
         gen = "d" * 64
         with patch("symple_php_domain.graph.preparation_generation", side_effect=[gen, gen]):
             summary = graph_summary(self.root, trust_project_code=True)
-        self.assertEqual(8, summary["total_nodes"])
-        self.assertEqual(6, summary["total_edges"])
+        self.assertEqual(9, summary["total_nodes"])
+        self.assertEqual(7, summary["total_edges"])
+        self.assertFalse(summary["graph_complete"])
+        self.assertEqual(1, len(summary["incomplete_files"]))
+        self.assertEqual(1, len(summary["dynamic_edges"]))
         self.assertEqual(gen, summary["preparation_generation"])
 
-        # Search by kind without scanning files.
+        # Search by kind without scanning files (including attribute nodes).
         templates = search_graph_nodes(self.root, kind="template", generation_override=gen)
         self.assertEqual(["template:base.html.twig", "template:home.html.twig"], [n["id"] for n in templates["nodes"]])
+        attrs = search_graph_nodes(self.root, kind="attribute", generation_override=gen)
+        self.assertEqual(["attribute:Symfony\\Component\\Routing\\Attribute\\Route"], [n["id"] for n in attrs["nodes"]])
+        self.assertFalse(attrs["graph_complete"])
+        self.assertEqual(1, attrs["incomplete_files_count"])
+        self.assertEqual(1, attrs["dynamic_edges_count"])
 
         # Resolve node by ID and bare name.
         node_rep = resolve_graph_node(self.root, "app_home", generation_override=gen)
@@ -554,13 +593,21 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual("route:app_home", node_rep["node"]["id"])
         self.assertEqual("handled_by", node_rep["outgoing"][0]["kind"])
 
-        # Multi-hop forward neighbors: route -> controller -> home.html.twig -> base.html.twig.
+        # Multi-hop forward neighbors: route -> controller -> (attribute, home.html.twig -> base.html.twig).
         fwd = traverse_graph(self.root, "route:app_home", direction="out", depth=3, generation_override=gen)
         fwd_ids = {n["id"] for n in fwd["nodes"]}
         self.assertEqual(
-            {"route:app_home", "symbol:App\\Controller\\HomeController::index", "template:home.html.twig", "template:base.html.twig"},
+            {
+                "route:app_home",
+                "symbol:App\\Controller\\HomeController::index",
+                "attribute:Symfony\\Component\\Routing\\Attribute\\Route",
+                "template:home.html.twig",
+                "template:base.html.twig",
+            },
             fwd_ids,
         )
+        self.assertEqual(1, len(fwd["dynamic_edges"]))
+        self.assertEqual("renders", fwd["dynamic_edges"][0]["kind"])
 
         # Incoming blast-radius impact: symbol:App\LocalGateway -> service:LocalGateway -> service:Contract -> service:Consumer.
         imp = traverse_graph(self.root, "symbol:App\\LocalGateway", action="impact", depth=3, generation_override=gen)

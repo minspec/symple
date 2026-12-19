@@ -315,6 +315,55 @@ class SymfonyDiagnosticsProvider:
             raise IncompleteAnalysisError(status.reason or "Symfony diagnostics are incomplete.", provider=status)
         return tuple(diagnostics), status, content_sha256
 
+    def _snapshot_project_files(self, root: Path, normalized_targets: Sequence[str]) -> dict[str, str]:
+        """Hash candidate saved files before running `symfony-lsp check` so mid-scan edits are detected."""
+        excluded_dirs = {".git", "var", "vendor", "node_modules", ".serena", ".symple", ".phpunit.cache"}
+        suffixes = (".php", ".twig", ".yaml", ".yml", ".xml")
+        snapshots: dict[str, str] = {}
+
+        def record_file(path: Path) -> None:
+            if len(snapshots) >= 20_000 or path.is_symlink() or not path.is_file():
+                return
+            resolved = path.resolve()
+            if not resolved.is_relative_to(root):
+                return
+            rel = resolved.relative_to(root).as_posix()
+            if rel in snapshots:
+                return
+            try:
+                snapshots[rel] = hashlib.sha256(resolved.read_bytes()).hexdigest()
+            except OSError:
+                pass
+
+        def walk_dir(base: Path) -> None:
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if d not in excluded_dirs)
+                for filename in sorted(filenames):
+                    if filename.lower().endswith(suffixes):
+                        record_file(Path(dirpath) / filename)
+
+        if not normalized_targets:
+            walk_dir(root)
+            return snapshots
+
+        for target_spec in normalized_targets:
+            if any(ch in target_spec for ch in "{}"):
+                walk_dir(root)
+                return snapshots
+            if any(ch in target_spec for ch in "*?["):
+                for matched in sorted(root.glob(target_spec)):
+                    if matched.is_dir():
+                        walk_dir(matched)
+                    else:
+                        record_file(matched)
+            else:
+                candidate = (root / target_spec).resolve()
+                if candidate.is_dir():
+                    walk_dir(candidate)
+                else:
+                    record_file(candidate)
+        return snapshots
+
     def check_project(
         self,
         workspace_root: Path,
@@ -369,6 +418,7 @@ class SymfonyDiagnosticsProvider:
                 raise IncompleteAnalysisError(status.reason or "Symfony provider is unavailable.", report=report, provider=status)
             return report
 
+        before_hashes = self._snapshot_project_files(root, normalized_paths)
         command = [
             resolved,
             "check",
@@ -401,6 +451,25 @@ class SymfonyDiagnosticsProvider:
             )
             if require_complete:
                 raise IncompleteAnalysisError(status.reason or "Symfony diagnostics execution failed.", report=report, provider=status) from None
+            return report
+
+        after_hashes = self._snapshot_project_files(root, normalized_paths)
+        if after_hashes != before_hashes:
+            status = ProviderStatus(
+                provider="symfony",
+                state="incomplete",
+                complete=False,
+                mode="source-only" if source_only else "runtime",
+                reason="Workspace files changed during Symfony project diagnostics.",
+            )
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(status,),
+                diagnostics=(),
+            )
+            if require_complete:
+                raise IncompleteAnalysisError(status.reason or "Workspace files changed during Symfony diagnostics.", report=report, provider=status)
             return report
 
         payload = self._parse_payload(proc.stdout, proc.returncode, source_only=source_only, require_complete=False)
@@ -451,6 +520,7 @@ class SymfonyDiagnosticsProvider:
             return report
 
         texts: dict[str, str] = {}
+        file_changed = False
         diagnostics: list[Diagnostic] = []
         raw_diagnostics = payload.get("diagnostics")
         if isinstance(raw_diagnostics, list):
@@ -466,7 +536,16 @@ class SymfonyDiagnosticsProvider:
                     continue
                 norm_rel = target.relative_to(root).as_posix()
                 if norm_rel not in texts:
-                    texts[norm_rel] = target.read_text(encoding="utf-8")
+                    try:
+                        raw_bytes = target.read_bytes()
+                    except OSError:
+                        file_changed = True
+                        break
+                    current_sha = hashlib.sha256(raw_bytes).hexdigest()
+                    if norm_rel not in before_hashes or before_hashes[norm_rel] != current_sha:
+                        file_changed = True
+                        break
+                    texts[norm_rel] = raw_bytes.decode("utf-8")
                 rng = item.get("range")
                 if not isinstance(rng, dict) or not isinstance(rng.get("start"), dict) or not isinstance(rng.get("end"), dict):
                     raise ValueError(f"Malformed Symfony diagnostic range: {item!r}")
@@ -491,6 +570,26 @@ class SymfonyDiagnosticsProvider:
                         provenance=provenance,
                     )
                 )
+
+        if file_changed or self._snapshot_project_files(root, normalized_paths) != before_hashes:
+            status = ProviderStatus(
+                provider="symfony",
+                state="incomplete",
+                complete=False,
+                mode=effective_mode,
+                version=version,
+                reason="Workspace files changed while translating Symfony project diagnostics.",
+                errors=errors,
+            )
+            report = ProjectDiagnosticsReport(
+                paths=tuple(normalized_paths),
+                complete=False,
+                providers=(status,),
+                diagnostics=(),
+            )
+            if require_complete:
+                raise IncompleteAnalysisError(status.reason or "Workspace files changed.", report=report, provider=status)
+            return report
 
         diagnostics.sort(key=lambda d: (d.path, d.range.start.line, d.range.start.character, d.source, str(d.code or ""), d.message))
         status = self._evaluate_status(

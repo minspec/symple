@@ -17,7 +17,7 @@ from .freshness import preparation_generation
 from .models import IncompleteAnalysisError
 
 
-VALID_KINDS: frozenset[str] = frozenset({"service", "symbol", "route", "template", "event", "command", "message"})
+VALID_KINDS: frozenset[str] = frozenset({"service", "symbol", "route", "template", "event", "command", "message", "attribute"})
 VALID_DIRECTIONS: frozenset[str] = frozenset({"in", "out", "both"})
 _KIND_PRIORITY: dict[str, int] = {
     "route": 0,
@@ -25,8 +25,9 @@ _KIND_PRIORITY: dict[str, int] = {
     "event": 2,
     "command": 3,
     "message": 4,
-    "service": 5,
-    "symbol": 6,
+    "attribute": 5,
+    "service": 6,
+    "symbol": 7,
 }
 
 
@@ -38,7 +39,15 @@ def _load_graph_payload(
     php_binary: str | None = None,
     verifier: Path | None = None,
     generation_override: str | None = None,
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, Any], str]:
+) -> tuple[
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, Any],
+    str,
+    bool,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     root = workspace_root.resolve()
     if generation_override is not None:
         generation: str | None = generation_override
@@ -84,7 +93,10 @@ def _load_graph_payload(
             )
 
     sources = data.get("sources") if isinstance(data.get("sources"), dict) else {}
-    return data["nodes"], data["edges"], dict(sources), generation
+    incomplete_files = [dict(item) for item in data.get("incomplete_files", []) if isinstance(item, dict)]
+    dynamic_edges = [dict(item) for item in data.get("dynamic_edges", []) if isinstance(item, dict)]
+    graph_complete = data["graph_complete"] if isinstance(data.get("graph_complete"), bool) else not incomplete_files
+    return data["nodes"], data["edges"], dict(sources), generation, graph_complete, incomplete_files, dynamic_edges
 
 
 def _normalize_kind(kind: str | None) -> str:
@@ -150,7 +162,7 @@ def graph_summary(
     verifier: Path | None = None,
     generation_override: str | None = None,
 ) -> dict[str, Any]:
-    nodes, edges, sources, generation = _load_graph_payload(
+    nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
         state_dir=state_dir,
@@ -169,11 +181,14 @@ def graph_summary(
     return {
         "action": "summary",
         "complete": True,
+        "graph_complete": graph_complete,
         "preparation_generation": generation,
         "total_nodes": len(nodes),
         "total_edges": len(edges),
         "counts_by_kind": dict(sorted(counts_by_kind.items())),
         "edge_counts_by_kind": dict(sorted(edge_counts.items())),
+        "incomplete_files": incomplete_files,
+        "dynamic_edges": dynamic_edges,
         "sources": sources,
     }
 
@@ -193,7 +208,7 @@ def search_graph_nodes(
     norm_kind = _normalize_kind(kind)
     if not isinstance(limit, int) or limit < 1 or limit > 200:
         raise ValueError("Graph limit must be an integer between 1 and 200.")
-    nodes, _, sources, generation = _load_graph_payload(
+    nodes, _, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
         state_dir=state_dir,
@@ -216,6 +231,7 @@ def search_graph_nodes(
                 str(node.get("class") or "").lower(),
                 str(node.get("path") or "").lower(),
                 str(node.get("file") or "").lower(),
+                str(node.get("config_file") or "").lower(),
             )
             if not any(needle in h for h in haystacks if h):
                 continue
@@ -227,6 +243,9 @@ def search_graph_nodes(
         "query": query.strip(),
         "kind": norm_kind or None,
         "complete": True,
+        "graph_complete": graph_complete,
+        "incomplete_files_count": len(incomplete_files),
+        "dynamic_edges_count": len(dynamic_edges),
         "preparation_generation": generation,
         "total": len(matched),
         "truncated": len(matched) > len(sliced),
@@ -250,7 +269,7 @@ def resolve_graph_node(
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Graph node query must be a non-empty semantic node ID or name.")
     norm_kind = _normalize_kind(kind)
-    nodes, edges, sources, generation = _load_graph_payload(
+    nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
         state_dir=state_dir,
@@ -265,6 +284,9 @@ def resolve_graph_node(
             "query": query.strip(),
             "found": False,
             "complete": True,
+            "graph_complete": graph_complete,
+            "incomplete_files_count": len(incomplete_files),
+            "dynamic_edges": [],
             "preparation_generation": generation,
             "node": None,
             "outgoing": [],
@@ -274,11 +296,15 @@ def resolve_graph_node(
         }
     outgoing = [dict(edge) for edge in edges if edge.get("from") == resolved_id]
     incoming = [dict(edge) for edge in edges if edge.get("to") == resolved_id]
+    node_dynamic = [dict(d) for d in dynamic_edges if d.get("from") == resolved_id]
     return {
         "action": "node",
         "query": query.strip(),
         "found": True,
         "complete": True,
+        "graph_complete": graph_complete,
+        "incomplete_files_count": len(incomplete_files),
+        "dynamic_edges": node_dynamic,
         "preparation_generation": generation,
         "node": dict(nodes[resolved_id]),
         "outgoing": outgoing,
@@ -320,7 +346,7 @@ def traverse_graph(
     norm_edge_kinds = sorted({k.strip().lower() for k in raw_edge_kinds if isinstance(k, str) and k.strip()})
     allowed_edges = set(norm_edge_kinds) if norm_edge_kinds else None
 
-    nodes, edges, sources, generation = _load_graph_payload(
+    nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
         state_dir=state_dir,
@@ -338,6 +364,9 @@ def traverse_graph(
             "edge_kinds": norm_edge_kinds,
             "found": False,
             "complete": True,
+            "graph_complete": graph_complete,
+            "incomplete_files_count": len(incomplete_files),
+            "dynamic_edges": [],
             "preparation_generation": generation,
             "root": None,
             "nodes": [],
@@ -389,6 +418,18 @@ def traverse_graph(
 
     result_nodes = [dict(nodes[nid]) for nid in sorted(visited) if nid in nodes]
     result_edges = sorted(collected.values(), key=_edge_sort_key)
+    root_kind = str(nodes[root_id].get("kind") or "")
+    relevant_dynamic_kinds = {
+        "route": {"references_route"},
+        "template": {"renders", "extends", "includes", "imports", "uses_template"},
+        "event": {"dispatches_event"},
+        "message": {"dispatches_message"},
+    }.get(root_kind, set())
+    relevant_dynamic = [
+        dict(d)
+        for d in dynamic_edges
+        if d.get("from") in visited or (eff_direction == "in" and d.get("kind") in relevant_dynamic_kinds)
+    ]
     return {
         "action": action,
         "query": query.strip(),
@@ -397,6 +438,9 @@ def traverse_graph(
         "edge_kinds": norm_edge_kinds,
         "found": True,
         "complete": True,
+        "graph_complete": graph_complete,
+        "incomplete_files_count": len(incomplete_files),
+        "dynamic_edges": relevant_dynamic,
         "preparation_generation": generation,
         "root": dict(nodes[root_id]),
         "nodes": result_nodes,

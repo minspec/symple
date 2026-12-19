@@ -147,12 +147,18 @@ final class SymfonyPreparation
                 $root,
                 $root.'/'.$temporary.'/messenger.json',
             );
+            $twigDebug = $this->captureOptionalJson(
+                [PHP_BINARY, $root.'/bin/console', 'debug:twig', '--env=dev', '--format=json', '--no-interaction', '--no-ansi'],
+                $root,
+                $root.'/'.$temporary.'/twig.json',
+            );
             $graph = PreparationSnapshot::json((new SymfonyGraphBuilder())->build(
                 $root,
                 is_array($containerData) ? $containerData : [],
                 $routes,
                 $events,
                 $messenger,
+                $twigDebug,
             ));
 
             $after = $this->snapshot->snapshot($root, $vendor, $activeConfig, $stateDir, $magoConfig);
@@ -224,7 +230,7 @@ final class SymfonyPreparation
             ]);
         } finally {
             if (null !== $temporary) {
-                foreach (['types.json', 'services.json', 'reference.json', 'router.json', 'events.json', 'messenger.json'] as $file) {
+                foreach (['types.json', 'services.json', 'reference.json', 'router.json', 'events.json', 'messenger.json', 'twig.json'] as $file) {
                     $path = $root.'/'.$temporary.'/'.$file;
                     if (is_file($path) || is_link($path)) {
                         unlink($path);

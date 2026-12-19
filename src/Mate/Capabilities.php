@@ -105,13 +105,13 @@ final class Capabilities
     /**
      * @param string $action    Graph action: summary, search, node, neighbors, or impact (blast radius).
      * @param string $query     Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig, symbol:App\Controller::index) or search substring.
-     * @param string $kind      Optional node kind filter: service, symbol, route, template, event, command, or message.
+     * @param string $kind      Optional node kind filter: service, symbol, route, template, event, command, message, or attribute.
      * @param string $direction Traversal direction for neighbors: in, out, or both.
-     * @param string $edgeKinds Optional comma-separated edge kinds (e.g. injects,aliases,handled_by,renders,extends,references_route,listens_to).
+     * @param string $edgeKinds Optional comma-separated edge kinds (e.g. injects,aliases,calls,handled_by,renders,extends,references_route,listens_to,has_attribute).
      * @param int    $depth     Traversal depth (1-6; 0 uses action default: 1 for neighbors, 3 for impact).
      * @param int    $limit     Maximum nodes returned (1-200).
      */
-    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, PHP symbols, routes, templates, events, commands, messages) for definitions, neighbors, and blast-radius impact without regex scanning or cursor offsets.')]
+    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, PHP symbols, routes, templates, events, commands, messages, attributes) for definitions, neighbors, and blast-radius impact without regex scanning or cursor offsets.')]
     public function graph(
         string $action = 'summary',
         string $query = '',
