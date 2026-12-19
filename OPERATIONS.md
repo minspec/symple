@@ -67,7 +67,7 @@ docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-pr
 
 `--host-project-root` affects only generated MCP paths and client working-directory settings. Setup validates its path form but does not verify that host path from the container; `mcp_binding.verified` remains `false`.
 
-The separate `--save-project-trust` option inserts the launcher's `--trust-project-code` flag into newly generated Serena bindings. Saving it authorizes code at the selected path on every future connection, including later checkouts, with no commit binding or expiry. New bindings without saved permission refuse to start until authorized. Existing bindings are preserved: adding `--save-project-trust` later does not update them, and omitting it does not revoke earlier permission. To revoke recurring permission, remove `--trust-project-code` from saved arguments and stop any already running Serena provider.
+The separate `--save-project-trust` option inserts the launcher's `--trust-project-code` flag into newly generated Serena bindings. Saving it authorizes both code execution and direct source edits over the writable `/app` mount at the selected path on every future connection, including later checkouts, with no commit binding or expiry. New bindings without saved permission refuse to start until authorized. Existing bindings are preserved: adding `--save-project-trust` later does not update them, and omitting it does not revoke earlier permission. To revoke recurring permission, remove `--trust-project-code` from saved arguments and stop any already running Serena provider.
 
 The corresponding Mate tools are `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_tools`, and `symple_browser_diagnostics`.
 

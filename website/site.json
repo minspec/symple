@@ -91,7 +91,7 @@
             "section": "Reference",
             "file": "OPERATIONS.md",
             "title": "CLI & operations reference",
-            "description": "Complete CLI command reference, provider lifecycle, execution-trust boundaries, write gates, and relocated vendor-dir guidance."
+            "description": "Complete CLI command reference, provider lifecycle, execution-trust boundaries, and relocated vendor-dir guidance."
         },
         "configuration": {
             "section": "Reference",

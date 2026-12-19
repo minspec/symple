@@ -27,4 +27,4 @@ The standalone consumer fixture in `dev/`, static documentation site in `website
 infrastructure excluded from shipped Composer archives (`export-ignore`). Report repository or
 release-workflow vulnerabilities through the same private channel.
 
-See [OPERATIONS.md](OPERATIONS.md) for the package's execution-trust and write-boundary rules.
+See [OPERATIONS.md](OPERATIONS.md) for the package's execution-trust (`--trust-project-code`, which covers both application execution and writable provider mounts/edits in trusted checkouts) and setup `--apply` rules.
