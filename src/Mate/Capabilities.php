@@ -232,20 +232,22 @@ final class Capabilities
     }
 
     /**
-     * @param string $action   Intelligence action: briefing, anomalies, domains, trace, simulate, evolution, or invariants.
+     * @param string $action   Intelligence action: briefing, anomalies, domains, trace, simulate, evolution, invariants, overlay, drift, or calibrate.
      * @param string $query    Target semantic node ID or file path (for trace or simulate).
      * @param string $targets  Comma-separated semantic node IDs or project-relative file paths for simulate.
+     * @param string $buffers  Optional JSON object mapping project-relative paths to unsaved buffer contents (for overlay, drift, or calibrate).
      * @param string $severity Optional severity filter for anomalies: high, medium, or low.
      * @param string $category Optional category filter for anomalies (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle).
      * @param int    $depth    Traversal depth (1-6; 0 uses action default: 6 for trace, 3 for simulate).
      * @param int    $limit    Maximum results (0 uses action default: 50 for anomalies, 10 for evolution).
      * @param bool   $check    Enforce architectural invariants (returns status=incomplete when violations exist).
      */
-    #[MateTool('symple_intel', description: 'Proactive whole-application intelligence: architectural briefing, 12 cross-plane anomaly detectors, bounded-context domain clustering, full multi-layer execution traces, pre-flight change simulation with exact required tests, temporal evolution deltas, and architectural invariant gates.')]
+    #[MateTool('symple_intel', description: 'Proactive whole-application intelligence: architectural briefing, 12 cross-plane anomaly detectors, bounded-context domain clustering, full multi-layer execution traces, pre-flight change simulation with exact required tests, multi-plane unsaved buffer overlays/drift/calibration, temporal evolution deltas, and architectural invariant gates.')]
     public function intel(
         string $action = 'briefing',
         string $query = '',
         string $targets = '',
+        string $buffers = '',
         string $severity = '',
         string $category = '',
         int $depth = 0,
@@ -257,6 +259,7 @@ final class Capabilities
             'action' => $action,
             'query' => $query,
             'targets' => $targets,
+            'buffers' => $buffers,
             'severity' => $severity,
             'category' => $category,
             'check' => $check,

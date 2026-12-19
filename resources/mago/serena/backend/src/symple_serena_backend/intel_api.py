@@ -10,9 +10,12 @@ from symple_php_domain.freshness import is_project_code_authorized
 from symple_php_domain.intelligence import (
     intel_anomalies,
     intel_briefing,
+    intel_calibrate,
     intel_domains,
+    intel_drift,
     intel_evolution,
     intel_invariants,
+    intel_overlay,
     intel_simulate,
     intel_trace,
     refactor_cross_layer,
@@ -131,6 +134,48 @@ class IntelApi(FacadeApi):
         return intel_invariants(
             Path(project.project_root),
             check=check,
+            trust_project_code=is_project_code_authorized(),
+        )
+
+    @facade_method()
+    def overlay(self, buffers: dict[str, str] | None = None) -> dict[str, Any]:
+        """
+        Compose multi-plane WorkspaceModel facts across Buffer, Disk, Compiled, and Runtime planes without touching disk.
+
+        :param buffers: optional mapping of project-relative paths to unsaved in-memory contents.
+        """
+        project = self._agent.get_active_project_or_raise()
+        return intel_overlay(
+            Path(project.project_root),
+            buffers=buffers,
+            trust_project_code=is_project_code_authorized(),
+        )
+
+    @facade_method()
+    def drift(self, buffers: dict[str, str] | None = None) -> dict[str, Any]:
+        """
+        Detect divergence across Buffer, Disk, Compiled, and Runtime planes without flattening them into forced consensus.
+
+        :param buffers: optional mapping of project-relative paths to unsaved in-memory contents.
+        """
+        project = self._agent.get_active_project_or_raise()
+        return intel_drift(
+            Path(project.project_root),
+            buffers=buffers,
+            trust_project_code=is_project_code_authorized(),
+        )
+
+    @facade_method()
+    def calibrate(self, buffers: dict[str, str] | None = None) -> dict[str, Any]:
+        """
+        Run Symple's CalibrationHarness across built-in observers under a shared monotonic Budget.
+
+        :param buffers: optional mapping of project-relative paths to unsaved in-memory contents.
+        """
+        project = self._agent.get_active_project_or_raise()
+        return intel_calibrate(
+            Path(project.project_root),
+            buffers=buffers,
             trust_project_code=is_project_code_authorized(),
         )
 

@@ -20,7 +20,7 @@ from solidlsp.lsp_protocol_handler.lsp_types import DocumentSymbol, SymbolInform
 
 from symple_php_domain.diagnostics import compose_file_diagnostics, is_php_path
 from symple_php_domain.freshness import is_project_code_authorized
-from symple_php_domain.models import Diagnostic, FileDiagnosticsReport, Position, Range
+from symple_php_domain.models import Diagnostic, DiagnosticsObservation, FileDiagnosticsReport, Position, Range
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider
 
 
@@ -83,14 +83,23 @@ class SympleCompositeServer(MagoServer):
             return None
         return super().request_symbol_at_location(relative_file_path, line, column, include_body=include_body)
 
-    def _mago_file_diagnostics(self, normalized_path: str) -> list[Diagnostic]:
+    def _mago_file_diagnostics(self, normalized_path: str) -> DiagnosticsObservation:
         raw = super().request_text_document_diagnostics(
             relative_file_path=normalized_path,
             start_line=0,
             end_line=-1,
             min_severity=4,
         )
-        return [_ls_diagnostic_to_domain(normalized_path, item) for item in raw]
+        if raw is None:
+            return DiagnosticsObservation(
+                diagnostics=(),
+                completeness="unknown",
+                reason="Language server returned no diagnostics publication.",
+            )
+        return DiagnosticsObservation(
+            diagnostics=tuple(_ls_diagnostic_to_domain(normalized_path, item) for item in raw),
+            completeness="complete",
+        )
 
     def collect_file_diagnostics_report(
         self,

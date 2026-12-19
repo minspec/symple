@@ -4,16 +4,33 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
+use Minspec\Symple\Adapter\Source\PhpAstFactSource;
+use Minspec\Symple\Contract\EditIntent;
+use Minspec\Symple\Contract\FileMove;
+use Minspec\Symple\Contract\FileWrite;
+use Minspec\Symple\Contract\PatchPlan;
+use Minspec\Symple\Contract\TransactionResult;
+use Minspec\Symple\Engine\PatchTransaction;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Preparation\ProjectPath;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\AttributeGroup;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\IntersectionType;
+use PhpParser\Node\Name;
+use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\UnionType;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
@@ -111,14 +128,26 @@ final class CrossLayerRefactor
     }
 
     /**
-     * Unified dispatcher consumed by CLI (`symple refactor`), Mate (`symple_refactor`),
-     * and Serena (`s.intel.rename_*`).
+     * Plan AST-verified edits and moves in memory without touching disk.
+     * Shared by CrossLayerEditPlanner and execute().
      *
      * @param array<string, mixed> $options
      *
-     * @return array<string, mixed>
+     * @return array{
+     *     root: string,
+     *     state_dir: string,
+     *     action: string,
+     *     from: string,
+     *     to: string,
+     *     prepared_files: array<string, array<string, mixed>>,
+     *     file_moves: list<array{from: string, to: string}>,
+     *     edits_by_layer: array<string, int>,
+     *     total_edits: int,
+     *     dynamic_warnings: list<array<string, mixed>>,
+     *     conflicts: list<array<string, mixed>>,
+     * }
      */
-    public function execute(string $directory, string $action, array $options = []): array
+    public function planBuffers(string $directory, string $action, array $options = []): array
     {
         $action = strtolower(trim($action));
         if (!in_array($action, self::VALID_ACTIONS, true)) {
@@ -127,9 +156,6 @@ final class CrossLayerRefactor
 
         $from = trim((string) ($options['from'] ?? ''));
         $to = trim((string) ($options['to'] ?? ''));
-        $apply = true === ($options['apply'] ?? false);
-        $acknowledgeDynamic = true === ($options['acknowledge_dynamic'] ?? false);
-
         $this->validateIdentifiers($action, $from, $to);
 
         $root = $this->inspector->root($directory);
@@ -177,7 +203,6 @@ final class CrossLayerRefactor
         $this->planYamlEdits($root, $action, $from, $to, $plan, $conflicts);
         $this->planMarkdownEdits($root, $action, $from, $to, $plan);
 
-        // Build materialized buffers & verify every modified file syntactically before touching disk.
         ksort($plan, SORT_STRING);
         $preparedFiles = [];
         $editsByLayer = ['php' => 0, 'twig' => 0, 'yaml' => 0, 'markdown' => 0];
@@ -223,7 +248,47 @@ final class CrossLayerRefactor
             ];
         }
 
-        $dynamicWarnings = $this->deduplicateWarnings($dynamicWarnings);
+        return [
+            'root' => $root,
+            'state_dir' => $layout['state_dir'],
+            'action' => $action,
+            'from' => $from,
+            'to' => $to,
+            'prepared_files' => $preparedFiles,
+            'file_moves' => $fileMoves,
+            'edits_by_layer' => $editsByLayer,
+            'total_edits' => $totalEdits,
+            'dynamic_warnings' => $this->deduplicateWarnings($dynamicWarnings),
+            'conflicts' => $conflicts,
+        ];
+    }
+
+    /**
+     * Unified dispatcher consumed by CLI (`symple refactor`), Mate (`symple_refactor`),
+     * and Serena (`s.intel.rename_*`).
+     *
+     * @param array<string, mixed> $options
+     *
+     * @return array<string, mixed>
+     */
+    public function execute(string $directory, string $action, array $options = []): array
+    {
+        $apply = true === ($options['apply'] ?? false);
+        $acknowledgeDynamic = true === ($options['acknowledge_dynamic'] ?? false);
+        $planned = $this->planBuffers($directory, $action, $options);
+
+        $root = $planned['root'];
+        $stateDir = $planned['state_dir'];
+        $action = $planned['action'];
+        $from = $planned['from'];
+        $to = $planned['to'];
+        $preparedFiles = $planned['prepared_files'];
+        $fileMoves = $planned['file_moves'];
+        $editsByLayer = $planned['edits_by_layer'];
+        $totalEdits = $planned['total_edits'];
+        $dynamicWarnings = $planned['dynamic_warnings'];
+        $conflicts = $planned['conflicts'];
+
         $publicFiles = array_values(array_map(static fn (array $f): array => [
             'path' => $f['path'],
             'layer' => $f['layer'],
@@ -283,7 +348,7 @@ final class CrossLayerRefactor
             return [
                 'status' => 'incomplete',
                 'summary' => sprintf(
-                    'Refused to apply %s (%s -> %s): %d dynamic reference(s) cannot be statically rewritten. Review dynamic_warnings and pass --acknowledge-dynamic to apply.',
+                    'Refused to apply %s (%s -> %s): %d dynamic or ambiguous reference(s) cannot be safely rewritten. Review dynamic_warnings and pass --acknowledge-dynamic to apply.',
                     $action,
                     $from,
                     $to,
@@ -302,67 +367,40 @@ final class CrossLayerRefactor
             ] + $basePayload;
         }
 
-        // Transactional write with automatic rollback on any I/O failure.
-        $writtenBackups = [];
-        $movedFiles = [];
-        $changedPaths = [];
-        try {
-            foreach ($preparedFiles as $rel => $file) {
-                $this->assertContainedNoSymlinkPath($root, $rel);
-                $fullPath = $root.'/'.$rel;
-                if (is_link($fullPath) || !is_file($fullPath)) {
-                    throw new \RuntimeException('Refusing to edit non-regular or linked file: '.$rel);
-                }
-                $currentHash = hash_file('sha256', $fullPath);
-                if (false === $currentHash || !hash_equals($file['before_sha256'], $currentHash)) {
-                    throw new \RuntimeException('File changed on disk before refactor commit: '.$rel);
-                }
-                $writtenBackups[$fullPath] = $file['original'];
-                if (false === file_put_contents($fullPath, $file['updated'], LOCK_EX)) {
-                    throw new \RuntimeException('Failed to write refactored file: '.$rel);
-                }
-                $changedPaths[] = $rel;
-            }
-
-            foreach ($fileMoves as $move) {
-                $this->assertContainedNoSymlinkPath($root, $move['from']);
-                $this->assertContainedNoSymlinkPath($root, $move['to']);
-                $srcFull = $root.'/'.$move['from'];
-                $dstFull = $root.'/'.$move['to'];
-                if (is_link($srcFull) || !is_file($srcFull)) {
-                    throw new \RuntimeException('Refusing to move non-regular or linked template: '.$move['from']);
-                }
-                if (file_exists($dstFull) || is_link($dstFull)) {
-                    throw new \RuntimeException('Destination template already exists: '.$move['to']);
-                }
-                $dstDir = dirname($dstFull);
-                if (!is_dir($dstDir) && !mkdir($dstDir, 0755, true) && !is_dir($dstDir)) {
-                    throw new \RuntimeException('Failed to create destination directory for template move: '.$move['to']);
-                }
-                $this->assertContainedNoSymlinkPath($root, dirname($move['to']));
-                if (!rename($srcFull, $dstFull)) {
-                    throw new \RuntimeException(sprintf('Failed to move %s to %s.', $move['from'], $move['to']));
-                }
-                $movedFiles[] = [$srcFull, $dstFull];
-                $changedPaths[] = $move['from'];
-                $changedPaths[] = $move['to'];
-            }
-        } catch (\Throwable $e) {
-            // Roll back all moves and file writes in reverse order.
-            foreach (array_reverse($movedFiles) as [$srcFull, $dstFull]) {
-                if (is_file($dstFull) && !file_exists($srcFull)) {
-                    @rename($dstFull, $srcFull);
-                }
-            }
-            foreach (array_reverse($writtenBackups, true) as $fullPath => $original) {
-                @file_put_contents($fullPath, $original, LOCK_EX);
-            }
-
-            throw $e;
+        // Durable journaled transactional commit via PatchTransaction + LocalFileSystemStore.
+        $fileStore = new LocalFileSystemStore($root);
+        $writes = [];
+        foreach ($preparedFiles as $file) {
+            $writes[] = new FileWrite(
+                path: $file['path'],
+                layer: $file['layer'],
+                beforeSha256: $file['before_sha256'],
+                afterContent: $file['updated'],
+                edits: $file['edits'],
+            );
+        }
+        $moves = [];
+        foreach ($fileMoves as $move) {
+            $moves[] = new FileMove(
+                from: $move['from'],
+                to: $move['to'],
+                beforeSha256: $fileStore->sha256($move['from']),
+            );
         }
 
-        $changedPaths = array_values(array_unique($changedPaths));
-        sort($changedPaths, SORT_STRING);
+        $patchPlan = new PatchPlan(
+            intent: new EditIntent($action, $from, $to),
+            writes: $writes,
+            moves: $moves,
+            conflicts: [],
+            blindSpots: [],
+            verifiedSyntax: true,
+        );
+        $journalDir = PreparationSnapshot::pathsFor($stateDir)['directory'];
+        $txResult = (new PatchTransaction($fileStore, $journalDir))->commit($patchPlan, acknowledgeBlindSpots: true);
+        if (TransactionResult::STATUS_COMMITTED !== $txResult->status) {
+            throw new \RuntimeException(implode('; ', $txResult->errors) ?: 'Transactional refactor commit failed.');
+        }
 
         return [
             'status' => 'completed',
@@ -377,7 +415,7 @@ final class CrossLayerRefactor
             ),
             'applied' => true,
             'preview' => false,
-            'changes' => $changedPaths,
+            'changes' => $txResult->changes,
             'next_steps' => [
                 'Run vendor/bin/symple prepare --trust-project-code to refresh the compiled Symfony graph and record the evolution delta.',
                 'Run impacted PHPUnit / functional tests to verify runtime behavior.',
@@ -544,6 +582,12 @@ final class CrossLayerRefactor
             $traverser->addVisitor(new NameResolver());
             $traverser->addVisitor(new class($rel, $code, $action, $from, $to, $fileEdits, $fileConflicts, $fileDynamics) extends NodeVisitorAbstract {
                 private ?string $classRoutePrefix = null;
+                private ?string $currentClass = null;
+                private bool $classExtendsController = false;
+                /** @var array<string, string> */
+                private array $propertyTypes = [];
+                /** @var array<string, string> */
+                private array $localTypes = [];
 
                 /**
                  * @param list<array{start: int, end: int, line: int, kind: string, before: string, after: string}> $edits
@@ -565,7 +609,23 @@ final class CrossLayerRefactor
                 public function enterNode(Node $node): null
                 {
                     if ($node instanceof Class_) {
+                        if (null === $node->name) {
+                            return null;
+                        }
                         $this->classRoutePrefix = null;
+                        $this->propertyTypes = [];
+                        $this->classExtendsController = false;
+                        $this->currentClass = isset($node->namespacedName) ? ltrim($node->namespacedName->toString(), '\\') : (null !== $node->name ? $node->name->toString() : null);
+                        if (null !== $node->extends) {
+                            $parent = ltrim($node->extends->toString(), '\\');
+                            $this->classExtendsController = isset(PhpAstFactSource::CONTROLLER_BASES[$parent]);
+                        }
+                        foreach ($node->getProperties() as $prop) {
+                            $t = $this->resolveTypeString($prop->type);
+                            foreach ($prop->props as $p) {
+                                $this->propertyTypes[$p->name->toString()] = $t;
+                            }
+                        }
                         foreach ($node->attrGroups as $group) {
                             $prefix = $this->extractRouteNameAttr($group);
                             if (null !== $prefix) {
@@ -580,6 +640,17 @@ final class CrossLayerRefactor
                     }
 
                     if ($node instanceof ClassMethod) {
+                        $methodName = $node->name->toString();
+                        $this->localTypes = null !== $this->currentClass ? ['this' => $this->currentClass] : [];
+                        foreach ($node->params as $param) {
+                            if ($param->var instanceof Variable && is_string($param->var->name)) {
+                                $t = $this->resolveTypeString($param->type);
+                                $this->localTypes[$param->var->name] = $t;
+                                if ('__construct' === $methodName && 0 !== $param->flags) {
+                                    $this->propertyTypes[$param->var->name] = $t;
+                                }
+                            }
+                        }
                         if ('rename-route' === $this->action) {
                             $this->inspectMethodRouteAttributes($node->attrGroups);
                         } elseif ('rename-template' === $this->action) {
@@ -594,40 +665,115 @@ final class CrossLayerRefactor
                         return null;
                     }
 
+                    if ($node instanceof Assign && $node->var instanceof Variable && is_string($node->var->name)) {
+                        if ($node->expr instanceof New_ && $node->expr->class instanceof Name) {
+                            $this->localTypes[$node->var->name] = ltrim($node->expr->class->toString(), '\\');
+                        }
+                    }
+
                     if ($node instanceof Node\Stmt\Property && 'rename-parameter' === $this->action) {
                         $this->inspectAutowireAttributes($node->attrGroups);
 
                         return null;
                     }
 
-                    if ($node instanceof MethodCall && $node->name instanceof Node\Identifier) {
+                    if ($node instanceof MethodCall && $node->name instanceof Identifier) {
                         $methodName = $node->name->toString();
                         if ('rename-route' === $this->action && isset(CrossLayerRefactor::ROUTE_CALL_METHODS[$methodName])) {
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['name', 'route']);
                             if (null !== $arg) {
-                                if ($arg->value instanceof String_) {
-                                    if ($arg->value->value === $this->from) {
-                                        $this->recordStringReplace($arg->value, $this->to, 'php_route_call');
+                                $recvType = $this->inferReceiverType($node->var);
+                                $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
+
+                                if ('generate' === $methodName) {
+                                    $isRouter = null !== $recvType && isset(PhpAstFactSource::ROUTER_TYPES[$recvType]);
+                                    if ($isRouter) {
+                                        if ($arg->value instanceof String_) {
+                                            if ($arg->value->value === $this->from) {
+                                                $this->recordStringReplace($arg->value, $this->to, 'php_route_call');
+                                            }
+                                        } else {
+                                            $this->dynamics[] = [
+                                                'source' => 'php_ast',
+                                                'kind' => 'references_route',
+                                                'from' => $this->rel,
+                                                'file' => $this->rel,
+                                                'line' => $node->getStartLine(),
+                                                'reason' => sprintf('Dynamic route expression in %s::generate() at %s:%d.', $recvType, $this->rel, $node->getStartLine()),
+                                            ];
+                                        }
+                                    } elseif ($isAmbiguous && $arg->value instanceof String_ && $arg->value->value === $this->from) {
+                                        $this->dynamics[] = [
+                                            'source' => 'php_ast',
+                                            'kind' => 'ambiguous_receiver',
+                                            'from' => $this->rel,
+                                            'file' => $this->rel,
+                                            'line' => $node->getStartLine(),
+                                            'receiver_type' => $recvType ?: 'unknown',
+                                            'method' => 'generate',
+                                            'argument' => $this->from,
+                                            'reason' => sprintf('Ambiguous untyped/object receiver on ->generate(%s) at %s:%d; refusing silent rewrite.', var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                        ];
                                     }
-                                } elseif ('generate' !== $methodName) {
-                                    $this->dynamics[] = [
-                                        'source' => 'php_ast',
-                                        'kind' => 'references_route',
-                                        'from' => $this->rel,
-                                        'file' => $this->rel,
-                                        'line' => $node->getStartLine(),
-                                        'reason' => sprintf('Dynamic route expression in %s() at %s:%d.', $methodName, $this->rel, $node->getStartLine()),
-                                    ];
+                                } else {
+                                    $isController = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
+                                        || (null !== $recvType && isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]));
+                                    if ($arg->value instanceof String_) {
+                                        if ($arg->value->value === $this->from) {
+                                            if ($isController) {
+                                                $this->recordStringReplace($arg->value, $this->to, 'php_route_call');
+                                            } elseif ($isAmbiguous) {
+                                                $this->dynamics[] = [
+                                                    'source' => 'php_ast',
+                                                    'kind' => 'ambiguous_receiver',
+                                                    'from' => $this->rel,
+                                                    'file' => $this->rel,
+                                                    'line' => $node->getStartLine(),
+                                                    'receiver_type' => $recvType ?: 'unknown',
+                                                    'method' => $methodName,
+                                                    'argument' => $this->from,
+                                                    'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                                ];
+                                            }
+                                        }
+                                    } elseif ($isController) {
+                                        $this->dynamics[] = [
+                                            'source' => 'php_ast',
+                                            'kind' => 'references_route',
+                                            'from' => $this->rel,
+                                            'file' => $this->rel,
+                                            'line' => $node->getStartLine(),
+                                            'reason' => sprintf('Dynamic route expression in %s() at %s:%d.', $methodName, $this->rel, $node->getStartLine()),
+                                        ];
+                                    }
                                 }
                             }
                         } elseif ('rename-template' === $this->action && isset(CrossLayerRefactor::RENDER_CALL_METHODS[$methodName])) {
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['view', 'name', 'template']);
                             if (null !== $arg) {
+                                $recvType = $this->inferReceiverType($node->var);
+                                $isTwigOrController = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
+                                    || (null !== $recvType && (isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]) || isset(PhpAstFactSource::TWIG_TYPES[$recvType])));
+                                $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
                                 if ($arg->value instanceof String_) {
                                     if ($arg->value->value === $this->from) {
-                                        $this->recordStringReplace($arg->value, $this->to, 'php_template_call');
+                                        if ($isTwigOrController) {
+                                            $this->recordStringReplace($arg->value, $this->to, 'php_template_call');
+                                        } elseif ($isAmbiguous) {
+                                            $this->dynamics[] = [
+                                                'source' => 'php_ast',
+                                                'kind' => 'ambiguous_receiver',
+                                                'from' => $this->rel,
+                                                'file' => $this->rel,
+                                                'line' => $node->getStartLine(),
+                                                'receiver_type' => $recvType ?: 'unknown',
+                                                'method' => $methodName,
+                                                'argument' => $this->from,
+                                                'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent template rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                            ];
+                                        }
                                     }
-                                } else {
+                                } elseif ($isTwigOrController) {
                                     $this->dynamics[] = [
                                         'source' => 'php_ast',
                                         'kind' => 'renders',
@@ -641,11 +787,29 @@ final class CrossLayerRefactor
                         } elseif ('rename-parameter' === $this->action && isset(CrossLayerRefactor::PARAM_CALL_METHODS[$methodName])) {
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['name']);
                             if (null !== $arg) {
+                                $recvType = $this->inferReceiverType($node->var);
+                                $isParamOwner = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
+                                    || (null !== $recvType && isset(PhpAstFactSource::PARAM_BAG_TYPES[$recvType]));
+                                $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
                                 if ($arg->value instanceof String_) {
                                     if ($arg->value->value === $this->from) {
-                                        $this->recordStringReplace($arg->value, $this->to, 'php_parameter_call');
+                                        if ($isParamOwner) {
+                                            $this->recordStringReplace($arg->value, $this->to, 'php_parameter_call');
+                                        } elseif ($isAmbiguous) {
+                                            $this->dynamics[] = [
+                                                'source' => 'php_ast',
+                                                'kind' => 'ambiguous_receiver',
+                                                'from' => $this->rel,
+                                                'file' => $this->rel,
+                                                'line' => $node->getStartLine(),
+                                                'receiver_type' => $recvType ?: 'unknown',
+                                                'method' => $methodName,
+                                                'argument' => $this->from,
+                                                'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                            ];
+                                        }
                                     }
-                                } else {
+                                } elseif ($isParamOwner) {
                                     $this->dynamics[] = [
                                         'source' => 'php_ast',
                                         'kind' => 'references_parameter',
@@ -661,7 +825,7 @@ final class CrossLayerRefactor
                         return null;
                     }
 
-                    if ($node instanceof FuncCall && 'rename-parameter' === $this->action && $node->name instanceof Node\Name) {
+                    if ($node instanceof FuncCall && 'rename-parameter' === $this->action && $node->name instanceof Name) {
                         $fn = strtolower($node->name->getLast());
                         if ('param' === $fn) {
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['name']);
@@ -676,11 +840,54 @@ final class CrossLayerRefactor
 
                 public function leaveNode(Node $node): null
                 {
-                    if ($node instanceof Class_) {
+                    if ($node instanceof ClassMethod) {
+                        $this->localTypes = [];
+                    } elseif ($node instanceof Class_) {
                         $this->classRoutePrefix = null;
+                        $this->currentClass = null;
+                        $this->classExtendsController = false;
+                        $this->propertyTypes = [];
                     }
 
                     return null;
+                }
+
+                private function inferReceiverType(Node\Expr $expr): ?string
+                {
+                    if ($expr instanceof Variable && is_string($expr->name)) {
+                        return $this->localTypes[$expr->name] ?? null;
+                    }
+                    if ($expr instanceof PropertyFetch && $expr->var instanceof Variable && 'this' === $expr->var->name && $expr->name instanceof Identifier) {
+                        return $this->propertyTypes[$expr->name->toString()] ?? null;
+                    }
+                    if ($expr instanceof New_ && $expr->class instanceof Name) {
+                        return ltrim($expr->class->toString(), '\\');
+                    }
+
+                    return null;
+                }
+
+                private function resolveTypeString(?Node $type): string
+                {
+                    if ($type instanceof NullableType) {
+                        return $this->resolveTypeString($type->type);
+                    }
+                    if ($type instanceof Name) {
+                        return ltrim($type->toString(), '\\');
+                    }
+                    if ($type instanceof Identifier) {
+                        return strtolower($type->toString());
+                    }
+                    if ($type instanceof UnionType || $type instanceof IntersectionType) {
+                        foreach ($type->types as $sub) {
+                            $resolved = $this->resolveTypeString($sub);
+                            if ('' !== $resolved && 'null' !== $resolved) {
+                                return $resolved;
+                            }
+                        }
+                    }
+
+                    return '';
                 }
 
                 /** @param list<AttributeGroup> $groups */

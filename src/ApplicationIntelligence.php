@@ -4,20 +4,41 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
+use Minspec\Symple\Adapter\Observer\CoverageStrengthObserver;
+use Minspec\Symple\Adapter\Observer\PlaneDriftObserver;
+use Minspec\Symple\Adapter\Observer\SecurityObserver;
+use Minspec\Symple\Adapter\Observer\WiringIntegrityObserver;
+use Minspec\Symple\Adapter\Observer\WorkerSafetyObserver;
+use Minspec\Symple\Adapter\Source\AssetsAndTranslationsFactSource;
+use Minspec\Symple\Adapter\Source\CompiledContainerFactSource;
+use Minspec\Symple\Adapter\Source\MarkdownDocsFactSource;
+use Minspec\Symple\Adapter\Source\PhpAstFactSource;
+use Minspec\Symple\Adapter\Source\RuntimeBrowserFactSource;
+use Minspec\Symple\Adapter\Source\TwigFactSource;
+use Minspec\Symple\Adapter\Source\YamlConfigFactSource;
+use Minspec\Symple\Contract\BlindSpot;
+use Minspec\Symple\Contract\Budget;
+use Minspec\Symple\Contract\Completeness;
+use Minspec\Symple\Contract\Finding;
+use Minspec\Symple\Contract\Plane;
+use Minspec\Symple\Contract\WorkspaceContext;
+use Minspec\Symple\Engine\CalibrationHarness;
+use Minspec\Symple\Engine\WorkspaceModel;
 use Minspec\Symple\Preparation\PreparationSnapshot;
+use Minspec\Symple\Preparation\ProjectPath;
 
 /**
  * Proactive Whole-Application Intelligence Engine.
  *
  * Unifies Symple's 20-kind compiled semantic graph, live Markdown docs AST,
  * Composer ecosystem inventory, optional runtime browser diagnostics, temporal
- * evolution ledger, and architectural invariants to automatically surface
- * bounded contexts, keystone dependencies, 12 cross-plane unasked anomalies,
- * multi-layer execution traces, and pre-flight change simulations.
+ * evolution ledger, architectural invariants, and multi-plane WorkspaceModel
+ * overlays/drift/calibration across Buffer, Disk, Compiled, and Runtime planes.
  */
 final class ApplicationIntelligence
 {
-    public const VALID_ACTIONS = ['briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants'];
+    public const VALID_ACTIONS = ['briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', 'overlay', 'drift', 'calibrate'];
     private const BUILTIN_EVENT_PREFIXES = ['kernel.', 'console.', 'workflow.', 'security.', 'mailer.', 'messenger.', 'scheduler.', 'debug.'];
     private const MUTATING_HTTP_METHODS = ['POST' => true, 'PUT' => true, 'PATCH' => true, 'DELETE' => true];
     private const ECOSYSTEM_WATCH_PACKAGES = [
@@ -101,6 +122,17 @@ final class ApplicationIntelligence
                 'action' => 'evolution',
                 'complete' => true,
             ] + $history;
+        }
+
+        if (in_array($action, ['overlay', 'drift', 'calibrate'], true)) {
+            $buffers = $this->parseBuffersOption($options['buffers'] ?? '');
+            $ecosystem = $this->detectEcosystem($root);
+
+            return match ($action) {
+                'overlay' => $this->overlayResult($root, $layout['state_dir'], $buffers, $ecosystem),
+                'drift' => $this->driftResult($root, $layout['state_dir'], $buffers),
+                'calibrate' => $this->calibrateResult($root, $layout['state_dir'], $buffers, $ecosystem),
+            };
         }
 
         $loaded = $this->loadFreshGraph($root, $paths['graph']);
@@ -1587,13 +1619,227 @@ final class ApplicationIntelligence
             return $norm;
         }
         $lower = strtolower($norm);
-        foreach ($nodes as $id => $node) {
-            if (strtolower($id) === $lower || strtolower(ltrim((string) ($node['name'] ?? ''), '\\')) === $lower) {
+        foreach (array_keys($nodes) as $id) {
+            if (strtolower($id) === $lower) {
                 return $id;
             }
         }
 
-        return null;
+        $candidates = [];
+        foreach ($nodes as $id => $node) {
+            $name = ltrim((string) ($node['name'] ?? ''), '\\');
+            $class = is_string($node['class'] ?? null) ? ltrim($node['class'], '\\') : null;
+            if (strtolower($name) === $lower || (null !== $class && strtolower($class) === $lower)) {
+                $candidates[] = $id;
+            }
+        }
+        if ([] === $candidates) {
+            return null;
+        }
+        usort($candidates, static function (string $a, string $b) use ($nodes): int {
+            $pa = SymfonyGraph::KIND_PRIORITY[(string) ($nodes[$a]['kind'] ?? '')] ?? 99;
+            $pb = SymfonyGraph::KIND_PRIORITY[(string) ($nodes[$b]['kind'] ?? '')] ?? 99;
+
+            return [$pa, $a] <=> [$pb, $b];
+        });
+
+        return $candidates[0];
+    }
+
+    /**
+     * @param mixed $rawBuffers
+     *
+     * @return array<string, string>
+     */
+    private function parseBuffersOption(mixed $rawBuffers): array
+    {
+        if (null === $rawBuffers || '' === $rawBuffers || [] === $rawBuffers) {
+            return [];
+        }
+        $decoded = $rawBuffers;
+        if (is_string($rawBuffers)) {
+            try {
+                $decoded = json_decode($rawBuffers, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \InvalidArgumentException('Invalid JSON for --buffers: '.$e->getMessage());
+            }
+        }
+        if (!is_array($decoded) || ([] !== $decoded && array_is_list($decoded))) {
+            throw new \InvalidArgumentException('Buffers must be a JSON object mapping project-relative paths to string contents.');
+        }
+        $out = [];
+        foreach ($decoded as $path => $content) {
+            if (!is_string($path) || '' === trim($path) || !is_string($content)) {
+                throw new \InvalidArgumentException('Each buffer entry must map a non-empty project-relative path to string content.');
+            }
+            $out[ProjectPath::relative($path)] = $content;
+        }
+        ksort($out, SORT_STRING);
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, string> $buffers
+     *
+     * @return array{0: WorkspaceModel, 1: Budget}
+     */
+    private function composeMultiPlaneModel(string $root, string $stateDir, array $buffers): array
+    {
+        $budget = new Budget(maxSteps: 10_000);
+        $context = new WorkspaceContext(
+            root: $root,
+            stateDir: $stateDir,
+            fileStore: new LocalFileSystemStore($root),
+            budget: $budget,
+            buffers: $buffers,
+        );
+        $sources = [
+            new CompiledContainerFactSource(),
+            new PhpAstFactSource(),
+            new TwigFactSource(),
+            new YamlConfigFactSource(),
+            new AssetsAndTranslationsFactSource(),
+            new MarkdownDocsFactSource($this->docsIndex),
+            new RuntimeBrowserFactSource($this->browserDiagnostics),
+        ];
+
+        return [WorkspaceModel::compose($context, $sources), $budget];
+    }
+
+    /**
+     * @param array<string, string> $buffers
+     * @param array<string, mixed>  $ecosystem
+     *
+     * @return array<string, mixed>
+     */
+    private function overlayResult(string $root, string $stateDir, array $buffers, array $ecosystem): array
+    {
+        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
+        $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
+
+        $observers = [
+            new PlaneDriftObserver(),
+            new WiringIntegrityObserver(),
+            new SecurityObserver(),
+            new WorkerSafetyObserver($workerMode),
+            new CoverageStrengthObserver(),
+        ];
+
+        $allFindings = [];
+        $assessments = [];
+        foreach ($observers as $observer) {
+            $assessment = $observer->analyze($model, $budget);
+            $assessments[$observer->name()] = $assessment->toArray();
+            foreach ($assessment->findings as $finding) {
+                $allFindings[] = $finding->toArray();
+            }
+        }
+
+        $planes = array_map(static fn (Plane $p): string => $p->value, $model->planes());
+        sort($planes, SORT_STRING);
+
+        $planeNodeCounts = [];
+        foreach (Plane::cases() as $plane) {
+            $count = count($model->nodes($plane));
+            if ($count > 0) {
+                $planeNodeCounts[$plane->value] = $count;
+            }
+        }
+
+        return [
+            'status' => 'completed',
+            'summary' => sprintf(
+                'Composed %d plane(s) with %d buffered file(s): %d finding(s), %d blind spot(s) (completeness: %s).',
+                count($planes),
+                count($buffers),
+                count($allFindings),
+                count($model->blindSpots()),
+                $model->completeness()->value,
+            ),
+            'action' => 'overlay',
+            'complete' => Completeness::Complete === $model->completeness(),
+            'completeness' => $model->completeness()->value,
+            'planes' => $planes,
+            'buffered_files' => array_keys($buffers),
+            'plane_node_counts' => [] === $planeNodeCounts ? new \stdClass() : $planeNodeCounts,
+            'effective_nodes_count' => count($model->effectiveNodes()),
+            'findings_count' => count($allFindings),
+            'findings' => $allFindings,
+            'blind_spots' => array_map(static fn (BlindSpot $b): array => $b->toArray(), $model->blindSpots()),
+            'assessments' => $assessments,
+            'budget' => $budget->toArray(),
+        ];
+    }
+
+    /**
+     * @param array<string, string> $buffers
+     *
+     * @return array<string, mixed>
+     */
+    private function driftResult(string $root, string $stateDir, array $buffers): array
+    {
+        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
+        $assessment = (new PlaneDriftObserver())->analyze($model, $budget);
+
+        $planes = array_map(static fn (Plane $p): string => $p->value, $model->planes());
+        sort($planes, SORT_STRING);
+
+        return [
+            'status' => 'completed',
+            'summary' => sprintf(
+                'Evaluated cross-plane drift across %d plane(s): %d finding(s) (completeness: %s).',
+                count($planes),
+                count($assessment->findings),
+                $assessment->completeness->value,
+            ),
+            'action' => 'drift',
+            'complete' => Completeness::Complete === $assessment->completeness,
+            'completeness' => $assessment->completeness->value,
+            'planes' => $planes,
+            'buffered_files' => array_keys($buffers),
+            'findings_count' => count($assessment->findings),
+            'findings' => array_map(static fn (Finding $f): array => $f->toArray(), $assessment->findings),
+            'blind_spots' => array_map(static fn (BlindSpot $b): array => $b->toArray(), $assessment->blindSpots),
+            'budget' => $budget->toArray(),
+        ];
+    }
+
+    /**
+     * @param array<string, string> $buffers
+     * @param array<string, mixed>  $ecosystem
+     *
+     * @return array<string, mixed>
+     */
+    private function calibrateResult(string $root, string $stateDir, array $buffers, array $ecosystem): array
+    {
+        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
+        $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
+
+        $observers = [
+            new PlaneDriftObserver(),
+            new WiringIntegrityObserver(),
+            new SecurityObserver(),
+            new WorkerSafetyObserver($workerMode),
+            new CoverageStrengthObserver(),
+        ];
+        $report = (new CalibrationHarness())->evaluate($model, $observers, [], [], $budget);
+
+        $planes = array_map(static fn (Plane $p): string => $p->value, $model->planes());
+        sort($planes, SORT_STRING);
+
+        return [
+            'status' => 'completed',
+            'summary' => sprintf(
+                'Calibrated %d observer(s) against the workspace model (completeness: %s).',
+                count($observers),
+                $model->completeness()->value,
+            ),
+            'action' => 'calibrate',
+            'complete' => Completeness::Complete === $model->completeness(),
+            'completeness' => $model->completeness()->value,
+            'planes' => $planes,
+        ] + $report;
     }
 
     /** @param array<string, list<array<string, mixed>>> $outByNode */

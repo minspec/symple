@@ -30,7 +30,7 @@ final class OperationCommand extends Command
             'graph' => 'Traverse Symple’s 20-kind compiled Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters, translations, stimulus, workflows, firewalls, env_vars, tests) with live doc cross-references.',
             'docs' => 'Navigate, search, verify links, find semantic references, and edit project Markdown docs by heading AST without regex.',
             'ast' => 'Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\\Node), and YAML config trees without regex.',
-            'intel' => 'Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, temporal evolution ledger, and invariant gates.',
+            'intel' => 'Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, multi-plane overlay/drift/calibration, temporal evolution ledger, and invariant gates.',
             'refactor' => 'Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter).',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
@@ -105,9 +105,10 @@ final class OperationCommand extends Command
                 ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 50);
         }
         if ('intel' === $this->operation) {
-            $this->addArgument('action', InputArgument::OPTIONAL, 'briefing, anomalies, domains, trace, simulate, evolution, or invariants', 'briefing')
+            $this->addArgument('action', InputArgument::OPTIONAL, 'briefing, anomalies, domains, trace, simulate, evolution, invariants, overlay, drift, or calibrate', 'briefing')
                 ->addArgument('query', InputArgument::OPTIONAL, 'Target semantic node ID or file path (for trace or simulate)', '')
                 ->addOption('targets', null, InputOption::VALUE_REQUIRED, 'Comma-separated semantic node IDs or project-relative file paths for simulate', '')
+                ->addOption('buffers', null, InputOption::VALUE_REQUIRED, 'JSON object mapping project-relative paths to unsaved buffer contents (for overlay, drift, or calibrate)', '')
                 ->addOption('severity', null, InputOption::VALUE_REQUIRED, 'Filter anomalies by severity: high, medium, or low', '')
                 ->addOption('category', null, InputOption::VALUE_REQUIRED, 'Filter anomalies by category (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle)', '')
                 ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 6 for trace, 3 for simulate)', '')
@@ -134,7 +135,7 @@ final class OperationCommand extends Command
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
             'compose-service', 'application-root', 'direction', 'depth', 'path', 'heading', 'after', 'body',
             'level', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
-            'key-path', 'value', 'targets', 'severity', 'category', 'check', 'acknowledge-dynamic',
+            'key-path', 'value', 'targets', 'buffers', 'severity', 'category', 'check', 'acknowledge-dynamic',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
                 $arguments[str_replace('-', '_', $name)] = $input->getOption($name);

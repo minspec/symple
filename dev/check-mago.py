@@ -6,6 +6,7 @@
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -274,7 +275,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "'php', 'twig', 'yaml', 'config_outline')),"
                 "'has_intel_facade': hasattr(s, 'intel') and all(hasattr(s.intel, m) for m in ("
                 "'briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', "
-                "'rename_route', 'rename_template', 'rename_parameter')),"
+                "'overlay', 'drift', 'calibrate', 'rename_route', 'rename_template', 'rename_parameter')),"
                 "'has_regex_search': hasattr(s.fs, 'search_for_pattern'),"
                 "'has_regex_bulk_replace': hasattr(s.edit, 'replace_in_files'),"
                 "})"
@@ -450,6 +451,20 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 repl_refactor = json.loads(await repl("json.dumps(s.intel.rename_route('development_home', 'development_landing', apply=False))"))
                 assert repl_refactor["applied"] is False and repl_refactor["preview"] is True and repl_refactor["verified_syntax"] is True, repl_refactor
                 assert repl_refactor["edits_by_layer"]["php"] >= 1 and repl_refactor["edits_by_layer"]["markdown"] >= 1, repl_refactor
+
+                # Stage 6: Multi-plane unsaved buffer overlay, cross-plane drift, and observer calibration live in Docker Serena!
+                ctrl_rel = "src/Controller/DevelopmentController.php"
+                ctrl_disk = (root / ctrl_rel).read_text(encoding="utf-8")
+                ctrl_sha_before = hashlib.sha256(ctrl_disk.encode("utf-8")).hexdigest()
+                ctrl_buf = ctrl_disk.replace("development_home", "development_landing")
+                repl_overlay = json.loads(await repl(f"json.dumps(s.intel.overlay(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
+                assert repl_overlay["action"] == "overlay" and "buffer" in repl_overlay["planes"] and "disk" in repl_overlay["planes"], repl_overlay
+                assert any(f["category"] == "plane_drift" for f in repl_overlay["findings"]), repl_overlay
+                repl_drift = json.loads(await repl(f"json.dumps(s.intel.drift(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
+                assert repl_drift["action"] == "drift" and repl_drift["findings_count"] >= 1, repl_drift
+                repl_cal = json.loads(await repl("json.dumps(s.intel.calibrate())"))
+                assert repl_cal["action"] == "calibrate" and len(repl_cal["results"]) >= 5, repl_cal
+                assert hashlib.sha256((root / ctrl_rel).read_bytes()).hexdigest() == ctrl_sha_before, "Overlay mutated disk!"
             finally:
                 if sample_doc.exists():
                     sample_doc.unlink()

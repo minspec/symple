@@ -301,6 +301,8 @@ def resolve_graph_node(
             "action": "node",
             "query": query.strip(),
             "found": False,
+            "ambiguous": False,
+            "candidates": [],
             "complete": True,
             "graph_complete": graph_complete,
             "incomplete_files_count": len(incomplete_files),
@@ -317,10 +319,13 @@ def resolve_graph_node(
     incoming = [dict(edge) for edge in edges if edge.get("to") == resolved_id]
     node_dynamic = [dict(d) for d in dynamic_edges if d.get("from") == resolved_id]
     doc_refs = doc_references_for_targets(workspace_root, (resolved_id,)) if include_docs else []
+    all_candidates = [resolved_id, *related]
     return {
         "action": "node",
         "query": query.strip(),
         "found": True,
+        "ambiguous": len(all_candidates) > 1,
+        "candidates": all_candidates,
         "complete": True,
         "graph_complete": graph_complete,
         "incomplete_files_count": len(incomplete_files),
@@ -385,6 +390,8 @@ def traverse_graph(
             "depth": eff_depth,
             "edge_kinds": norm_edge_kinds,
             "found": False,
+            "ambiguous": False,
+            "candidates": [],
             "complete": True,
             "graph_complete": graph_complete,
             "incomplete_files_count": len(incomplete_files),
@@ -455,6 +462,7 @@ def traverse_graph(
         if d.get("from") in visited or (eff_direction == "in" and d.get("kind") in relevant_dynamic_kinds)
     ]
     doc_refs = doc_references_for_targets(workspace_root, sorted(visited)) if include_docs else []
+    all_candidates = [root_id, *related]
     return {
         "action": action,
         "query": query.strip(),
@@ -462,6 +470,8 @@ def traverse_graph(
         "depth": eff_depth,
         "edge_kinds": norm_edge_kinds,
         "found": True,
+        "ambiguous": len(all_candidates) > 1,
+        "candidates": all_candidates,
         "complete": True,
         "graph_complete": graph_complete,
         "incomplete_files_count": len(incomplete_files),

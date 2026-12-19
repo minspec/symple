@@ -1455,13 +1455,19 @@ final class DocsIndex
         if (false !== $colon) {
             $kind = substr($trimmed, 0, $colon);
             $name = substr($trimmed, $colon + 1);
-            if (in_array($kind, ['service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute', 'entity', 'permission', 'form', 'component', 'config', 'parameter'], true)) {
+            if (in_array($kind, SymfonyGraph::VALID_KINDS, true)) {
                 $tokens[] = $name;
                 if ('config' === $kind && str_contains($name, '#')) {
                     [$cfgFile, $cfgKey] = explode('#', $name, 2);
                     $tokens[] = $cfgFile;
                     if ('' !== $cfgKey) {
                         $tokens[] = $cfgKey;
+                    }
+                }
+                if ('translation' === $kind && str_contains($name, ':')) {
+                    [, $trKey] = explode(':', $name, 2);
+                    if ('' !== $trKey) {
+                        $tokens[] = $trKey;
                     }
                 }
                 if (str_contains($name, '::')) {
