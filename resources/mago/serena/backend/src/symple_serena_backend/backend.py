@@ -1,4 +1,4 @@
-"""Registered Serena language backend for Symple's Mago provider."""
+"""Registered Serena language backend for Symple's Mago and Symfony provider."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -10,7 +10,9 @@ from serena.repl.api.lsp_api import LspApi
 from serena.repl.facade import Facade
 from solidlsp.ls_config import LanguageServerIdLike, LanguageServerRegistry
 
+from .composite_ls import COMPOSITE_SERVER_KEY, SympleCompositeServer
 from .lsp_api import SympleLspApi
+from .symfony_api import SymfonyApi
 
 if TYPE_CHECKING:
     from serena.agent import SerenaAgent
@@ -18,15 +20,15 @@ if TYPE_CHECKING:
 
 
 BACKEND_KEY = "symple-mago"
-EXPECTED_SERVER_KEY = "mago"
-EXPECTED_SERVER_MODULE = "serena_mago.server"
+EXPECTED_BASE_SERVER_KEY = "mago"
+EXPECTED_BASE_SERVER_MODULE = "serena_mago.server"
 
 
 class SympleMagoLanguageBackend(LSPLanguageBackend):
-    """LSP-compatible Serena backend returning Symple's extended lsp facade.
+    """LSP-compatible Serena backend returning Symple's extended lsp and symfony facades.
 
-    Active project state stays on the per-session SympleLspApi instance rather
-    than on this shared singleton backend object.
+    Active project state stays on the per-session facade instances rather than
+    on this shared singleton backend object.
     """
 
     def __init__(self) -> None:
@@ -43,7 +45,11 @@ class SympleMagoLanguageBackend(LSPLanguageBackend):
 
     @override
     def create_facades(self, agent: "SerenaAgent", api_scope: "ApiScope") -> list[Facade]:
-        return [Facade.from_api(SympleLspApi(agent), api_scope, agent.get_repl_facade_method_usage_stats())]
+        stats = agent.get_repl_facade_method_usage_stats()
+        return [
+            Facade.from_api(SympleLspApi(agent), api_scope, stats),
+            Facade.from_api(SymfonyApi(agent), api_scope, stats),
+        ]
 
 
 def register() -> None:
@@ -52,10 +58,11 @@ def register() -> None:
 
 def verify_registered_backend(
     *,
-    expected_server_key: str = EXPECTED_SERVER_KEY,
-    expected_server_module: str = EXPECTED_SERVER_MODULE,
-) -> tuple[SympleMagoLanguageBackend, LanguageServerIdLike]:
-    """Fail closed unless unmodified Serena resolves Symple's backend and Mago adapter."""
+    expected_server_key: str = COMPOSITE_SERVER_KEY,
+    expected_base_server_key: str = EXPECTED_BASE_SERVER_KEY,
+    expected_base_server_module: str = EXPECTED_BASE_SERVER_MODULE,
+) -> tuple[SympleMagoLanguageBackend, LanguageServerIdLike, LanguageServerIdLike]:
+    """Fail closed unless unmodified Serena resolves Symple's backend, composite server, and Mago base adapter."""
     if hasattr(LspApi, "get_symbol_references"):
         raise RuntimeError("Installed Serena LspApi is unexpectedly patched; expected unmodified Serena")
     registry = LanguageBackendRegistry.get_instance()
@@ -70,15 +77,27 @@ def verify_registered_backend(
         )
     if backend.get_key() != BACKEND_KEY or backend.is_lsp() is not True:
         raise RuntimeError(f"Symple Serena backend '{BACKEND_KEY}' failed LSP contract verification")
+
     ls_registry = LanguageServerRegistry.get_instance()
     try:
-        server_id = ls_registry.resolve(expected_server_key)
+        composite_id = ls_registry.resolve(expected_server_key)
     except ValueError as error:
-        raise RuntimeError(f"Symple SolidLSP adapter '{expected_server_key}' is not registered") from error
-    ls_class = server_id.get_ls_class()
-    if server_id.get_key() != expected_server_key or ls_class.__module__ != expected_server_module:
+        raise RuntimeError(f"Symple composite SolidLSP adapter '{expected_server_key}' is not registered") from error
+    composite_class = composite_id.get_ls_class()
+    if composite_id.get_key() != expected_server_key or composite_class is not SympleCompositeServer:
         raise RuntimeError(
             f"SolidLSP adapter '{expected_server_key}' resolved to unexpected class "
-            f"{ls_class.__module__}.{ls_class.__qualname__}"
+            f"{composite_class.__module__}.{composite_class.__qualname__}"
         )
-    return backend, server_id
+
+    try:
+        base_id = ls_registry.resolve(expected_base_server_key)
+    except ValueError as error:
+        raise RuntimeError(f"Base Mago SolidLSP adapter '{expected_base_server_key}' is not registered") from error
+    base_class = base_id.get_ls_class()
+    if base_id.get_key() != expected_base_server_key or base_class.__module__ != expected_base_server_module:
+        raise RuntimeError(
+            f"SolidLSP adapter '{expected_base_server_key}' resolved to unexpected class "
+            f"{base_class.__module__}.{base_class.__qualname__}"
+        )
+    return backend, composite_id, base_id

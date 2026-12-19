@@ -402,6 +402,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "serena-agent" },
     { name = "serena-mago-adapter" },
+    { name = "symple-php-domain" },
     { name = "symple-serena-backend" },
 ]
 
@@ -409,6 +410,7 @@ dependencies = [
 requires-dist = [
     { name = "serena-agent", git = "https://github.com/oraios/serena.git?rev=46f5dca7a0847be965bee988b4efa3ca14cedb3b" },
     { name = "serena-mago-adapter", directory = "../adapter" },
+    { name = "symple-php-domain", directory = "domain" },
     { name = "symple-serena-backend", directory = "backend" },
 ]
 
@@ -880,15 +882,26 @@ wheels = [
 ]
 
 [[package]]
+name = "symple-php-domain"
+version = "0.1.0"
+source = { directory = "domain" }
+
+[[package]]
 name = "symple-serena-backend"
 version = "0.1.0"
 source = { directory = "backend" }
 dependencies = [
     { name = "serena-agent" },
+    { name = "serena-mago-adapter" },
+    { name = "symple-php-domain" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "serena-agent" }]
+requires-dist = [
+    { name = "serena-agent" },
+    { name = "serena-mago-adapter" },
+    { name = "symple-php-domain" },
+]
 
 [[package]]
 name = "tiktoken"

@@ -78,7 +78,7 @@ async def lookup(client, checks, path, method):
     if not session:
         return
     checks["launcher"] = "started"
-    if "Active language servers: mago." not in instructions.splitlines():
+    if "Active language servers: symple-php." not in instructions.splitlines():
         checks["language_server"] = "inactive"
         return
 
@@ -88,7 +88,7 @@ async def lookup(client, checks, path, method):
     overview = await repl(f"s.lsp.get_symbols_overview({path!r}, depth=1)")
     if not isinstance(overview, dict) or not any(isinstance(group, list) and group for group in overview.values()):
         return
-    checks["language_server"] = "mago"
+    checks["language_server"] = "symple-php"
     result = await repl(f"s.lsp.find_symbol({method!r}, relative_path={path!r}, include_body=False)")
     if not isinstance(result, list):
         return

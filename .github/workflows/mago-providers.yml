@@ -16,7 +16,9 @@ on:
             - dev/check-mago.py
             - dev/environment_acceptance.py
             - dev/tests/test_mago.py
+            - dev/tests/test_php_domain.py
             - dev/tests/test_serena_provider.py
+            - dev/tests/test_verify.py
             - tools/check-package.py
             - dev/app/**
             - composer.json
