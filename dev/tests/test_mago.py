@@ -239,7 +239,8 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
             (line.strip() for line in build["stdin"].splitlines() if "MAGO_RELEASE=" in line),
             "",
         )
-        self.assertIn("MAGO_RELEASE=ghcr.io/carthage-software/mago:1.61.0@sha256:", mago_arg)
+        mago_ver = json.loads((Path(__file__).resolve().parents[2] / "composer.json").read_text())["require"]["carthage-software/mago"]
+        self.assertIn(f"MAGO_RELEASE=ghcr.io/carthage-software/mago:{mago_ver}@sha256:", mago_arg)
         mago_digest = mago_arg.rsplit("@sha256:", 1)[1]
         self.assertTrue(_is_sha256_hex(mago_digest), mago_arg)
 

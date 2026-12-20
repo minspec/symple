@@ -17,6 +17,7 @@ use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\ClassConstFetch;
@@ -788,6 +789,9 @@ final class PhpAstFactSource implements FactSource
                     $target = $node->var;
                 } elseif ($node instanceof PostInc || $node instanceof PostDec || $node instanceof PreInc || $node instanceof PreDec) {
                     $target = $node->var;
+                }
+                while ($target instanceof ArrayDimFetch) {
+                    $target = $target->var;
                 }
                 if ($target instanceof PropertyFetch && $target->var instanceof Variable && 'this' === $target->var->name && $target->name instanceof Identifier) {
                     return $target->name->toString();

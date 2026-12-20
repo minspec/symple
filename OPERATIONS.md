@@ -312,7 +312,7 @@ Navigate, search, verify links, find semantic references, and edit project Markd
 - `[--after AFTER]` — Anchor heading/slug after which insert-section inserts (empty appends)
 - `[--body BODY]` — Markdown section body for replace-section or insert-section
 - `[--level LEVEL]` — Heading level (1–6) for insert-section
-- `[--include-subsections]` — Include child subsections when reading or replacing a section
+- `[--include-subsections|--no-include-subsections]` — Include child subsections when reading or replacing a section
 - `[--broken-only]` — Return only broken internal links and anchors for links action
 - `[--limit LIMIT]` — Result limit (1–200)
 

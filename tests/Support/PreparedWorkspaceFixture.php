@@ -247,4 +247,114 @@ final class PreparedWorkspaceFixture
 
         return $this->writeFiles([$paths['manifest'] => $raw]);
     }
+
+    /**
+     * Write a browser-diagnostics.json capture under var/symple/ (or custom relative path).
+     *
+     * @param list<array<string, mixed>> $responses
+     * @param list<array<string, mixed>> $requestFailures
+     * @param list<array<string, mixed>> $pageErrors
+     */
+    public function writeBrowserDiagnostics(
+        array $responses,
+        array $requestFailures = [],
+        array $pageErrors = [],
+        string $path = 'var/symple/browser-diagnostics.json',
+    ): self {
+        return $this->writeFiles([
+            $path => json_encode([
+                'version' => 1,
+                'responses' => $responses,
+                'requestFailures' => $requestFailures,
+                'pageErrors' => $pageErrors,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
+        ]);
+    }
+
+    /**
+     * Shared OrderController + Twig + browser-diagnostics prepared application preset
+     * used across multi-plane overlay drift and CLI/Mate surface parity suites.
+     *
+     * @param array<string, string> $extraFiles
+     *
+     * @return array{controller: string, buffered_controller: string, twig: string}
+     */
+    public function publishOrderOverlayApp(
+        string $name = 'acme/order-overlay',
+        array $extraFiles = [],
+        string $routeMethods = 'GET|POST',
+        string $preparationId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    ): array {
+        $methodsAttr = str_contains($routeMethods, '|')
+            ? "['".implode("', '", explode('|', $routeMethods))."']"
+            : "['".$routeMethods."']";
+        $diskController = <<<PHP
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller;
+
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+final class OrderController extends AbstractController
+{
+    #[Route('/checkout', name: 'order_checkout', methods: {$methodsAttr})]
+    public function checkout(): Response
+    {
+        return \$this->render('order/nav.html.twig');
+    }
+}
+PHP;
+        $bufferedController = str_replace("name: 'order_checkout'", "name: 'billing_checkout'", $diskController);
+        $twig = "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n";
+
+        $this->writeBaseSkeleton($name, [
+            ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
+            ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+        ])
+            ->writeFiles([
+                'src/Controller/OrderController.php' => $diskController,
+                'templates/order/nav.html.twig' => $twig,
+            ] + $extraFiles)
+            ->writeBrowserDiagnostics([[
+                'requestId' => 1,
+                'method' => 'GET',
+                'url' => 'http://localhost/checkout',
+                'turboFrame' => null,
+                'token' => 'tok200checkout',
+                'status' => 200,
+            ]])
+            ->publishPrepared(
+                container: [
+                    'definitions' => [
+                        'App\\Controller\\OrderController' => [
+                            'class' => 'App\\Controller\\OrderController',
+                            'arguments' => [],
+                            'tags' => [],
+                        ],
+                    ],
+                    'aliases' => [],
+                ],
+                publishGraph: true,
+                routes: [
+                    'order_checkout' => [
+                        'path' => '/checkout',
+                        'method' => $routeMethods,
+                        'host' => 'ANY',
+                        'scheme' => 'ANY',
+                        'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
+                    ],
+                ],
+                preparationId: $preparationId,
+            );
+
+        return [
+            'controller' => $diskController,
+            'buffered_controller' => $bufferedController,
+            'twig' => $twig,
+        ];
+    }
 }

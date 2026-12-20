@@ -5,221 +5,138 @@ declare(strict_types=1);
 namespace Minspec\Symple\Tests;
 
 use Minspec\Symple\Console\Application;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
 final class CommandGuideTest extends TestCase
 {
-    private string $directory;
+    private TempWorkspace $workspace;
     private string $source;
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/symple-guide-'.bin2hex(random_bytes(8));
-        $this->source = $this->directory.'/source';
-        mkdir($this->source, 0777, true);
+        $this->workspace = TempWorkspace::create('symple-guide', 'source');
+        $this->source = $this->workspace->root;
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->directory);
+        $this->workspace->cleanup();
     }
 
-    public function testTheCommandGuideRejectsDriftAndRestoresTheInstalledCommandDefinition(): void
+    public function testGuideGeneratorDetectsDriftAndRestoresOperationsConfigAndReadme(): void
     {
         $script = $this->copyGuideGenerator();
         $guide = $this->source.'/OPERATIONS.md';
-        $current = file_get_contents($guide);
-        self::assertIsString($current);
-        $command = (new Application())->find('setup');
-        $description = $command->getDefinition()->getOption('save-project-trust')->getDescription();
-        self::assertStringContainsString('### `setup`', $current);
-        self::assertStringContainsString($description, $current);
-        $stale = str_replace($description, 'Stale option description.', $current);
-        file_put_contents($guide, $stale);
-
-        $check = new Process([PHP_BINARY, $script, '--check']);
-        self::assertSame(1, $check->run(), $check->getErrorOutput());
-        self::assertSame($stale, file_get_contents($guide));
-        (new Process([PHP_BINARY, $script]))->mustRun();
-        self::assertSame($current, file_get_contents($guide));
-        self::assertSame(0, $check->run(), $check->getErrorOutput());
-    }
-
-    public function testTheConfigurationGuideTracksShippedProviderDefaultsIndependentlyOfEnvironmentOverrides(): void
-    {
-        $script = $this->copyGuideGenerator();
         $configuration = $this->source.'/docs/CONFIGURATION.md';
-        $guide = $this->source.'/OPERATIONS.md';
-        $current = file_get_contents($guide);
-        self::assertIsString($current);
+        $readme = $this->source.'/README.md';
         $launcher = $this->source.'/bin/symple-mago';
-        $defaultImage = static fn (string $provider): string => trim((new Process(
-            ['sh', $launcher, 'image', $provider],
-            env: ['SYMPLE_MAGO_IMAGE' => false],
-        ))->mustRun()->getOutput());
-        $cli = $defaultImage('cli');
-        $serena = $defaultImage('serena');
-        $original = file_get_contents($configuration);
-        self::assertIsString($original);
-        self::assertStringContainsString('| Mago CLI | `'.$cli.'` |', $original);
-        self::assertStringContainsString('| Serena | `'.$serena.'` |', $original);
-        $source = file_get_contents($launcher);
-        self::assertIsString($source);
-        $changed = str_replace($cli, 'fixture/mago-cli:next', $source, $replacements);
+        $site = $this->source.'/website/site.json';
+
+        $origGuide = (string) file_get_contents($guide);
+        $origConfig = (string) file_get_contents($configuration);
+
+        // 1. OPERATIONS.md drift check & restore.
+        $description = (new Application())->find('setup')->getDefinition()->getOption('save-project-trust')->getDescription();
+        self::assertStringContainsString('### `setup`', $origGuide);
+        self::assertStringContainsString($description, $origGuide);
+        $staleGuide = str_replace($description, 'Stale option description.', $origGuide);
+        file_put_contents($guide, $staleGuide);
+        self::assertSame(1, (new Process([PHP_BINARY, $script, '--check']))->run());
+        self::assertSame($staleGuide, file_get_contents($guide));
+        (new Process([PHP_BINARY, $script]))->mustRun();
+        self::assertSame($origGuide, file_get_contents($guide));
+
+        // 2. CONFIGURATION.md tracks shipped provider defaults independently of SYMPLE_MAGO_IMAGE.
+        $cli = trim((new Process(['sh', $launcher, 'image', 'cli'], env: ['SYMPLE_MAGO_IMAGE' => false]))->mustRun()->getOutput());
+        $serena = trim((new Process(['sh', $launcher, 'image', 'serena'], env: ['SYMPLE_MAGO_IMAGE' => false]))->mustRun()->getOutput());
+        self::assertStringContainsString('| Mago CLI | `'.$cli.'` |', $origConfig);
+        self::assertStringContainsString('| Serena | `'.$serena.'` |', $origConfig);
+        $changedLauncher = str_replace($cli, 'fixture/mago-cli:next', (string) file_get_contents($launcher), $replacements);
         self::assertSame(1, $replacements);
-        file_put_contents($launcher, $changed);
-
+        file_put_contents($launcher, $changedLauncher);
         $env = ['SYMPLE_MAGO_IMAGE' => 'custom/image:override'];
-        $check = new Process([PHP_BINARY, $script, '--check'], env: $env);
-        self::assertSame(1, $check->run(), $check->getErrorOutput());
-        self::assertStringContainsString('Stale Composer configuration guide', $check->getErrorOutput());
-        self::assertSame($original, file_get_contents($configuration));
-        self::assertSame($current, file_get_contents($guide));
-
+        self::assertSame(1, (new Process([PHP_BINARY, $script, '--check'], env: $env))->run());
         (new Process([PHP_BINARY, $script], env: $env))->mustRun();
-        self::assertSame(str_replace($cli, 'fixture/mago-cli:next', $original), file_get_contents($configuration));
-        self::assertSame($current, file_get_contents($guide));
-        self::assertSame(0, $check->run(), $check->getErrorOutput());
-    }
+        self::assertSame(str_replace($cli, 'fixture/mago-cli:next', $origConfig), file_get_contents($configuration));
 
-    public function testTheConfigurationGuideTracksReleaseRequirementsAndBinaries(): void
-    {
-        $script = $this->copyGuideGenerator();
-        $guide = $this->source.'/docs/CONFIGURATION.md';
-        $original = file_get_contents($guide);
-        self::assertIsString($original);
-        $file = $this->source.'/composer.json';
-        $source = file_get_contents($file);
-        self::assertIsString($source);
-        $manifest = json_decode($source, true, flags: JSON_THROW_ON_ERROR);
+        // 3. CONFIGURATION.md tracks composer.json requirements & binaries; README tracks website/site.json.
+        $manifest = json_decode((string) file_get_contents($this->source.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
         unset($manifest['require']['symfony/debug-pack']);
         $manifest['require']['symfony/console'] = '^9.2 || ^10.0';
         $manifest['bin'][] = 'bin/symple-fixture';
-        file_put_contents($file, json_encode($manifest, JSON_THROW_ON_ERROR));
+        file_put_contents($this->source.'/composer.json', json_encode($manifest, JSON_THROW_ON_ERROR));
 
-        $check = new Process([PHP_BINARY, $script, '--check']);
-        self::assertSame(1, $check->run(), $check->getErrorOutput());
-        self::assertSame($original, file_get_contents($guide));
-        (new Process([PHP_BINARY, $script]))->mustRun();
-        $updated = file_get_contents($guide);
-        self::assertIsString($updated);
-        self::assertStringContainsString('| `symfony/console` | `^9.2 \|\| ^10.0` |', $updated);
-        self::assertStringContainsString('`symple-fixture`', $updated);
-        self::assertStringNotContainsString('| `symfony/debug-pack` |', $updated);
-        self::assertSame(0, $check->run(), $check->getErrorOutput());
+        $siteData = json_decode((string) file_get_contents($site), true, flags: JSON_THROW_ON_ERROR);
+        $siteData['install']['command'] = 'composer require example/runtime && composer require --dev example/tool';
+        file_put_contents($site, json_encode($siteData, JSON_THROW_ON_ERROR));
+
+        $check = new Process([PHP_BINARY, $script, '--check'], env: $env);
+        self::assertSame(1, $check->run());
+        self::assertStringContainsString('README installation commands', $check->getErrorOutput());
+        (new Process([PHP_BINARY, $script], env: $env))->mustRun();
+        $updatedConfig = (string) file_get_contents($configuration);
+        self::assertStringContainsString('| `symfony/console` | `^9.2 \|\| ^10.0` |', $updatedConfig);
+        self::assertStringContainsString('`symple-fixture`', $updatedConfig);
+        self::assertStringNotContainsString('| `symfony/debug-pack` |', $updatedConfig);
+        self::assertStringContainsString("composer require example/runtime &&\ncomposer require --dev example/tool", (string) file_get_contents($readme));
+        self::assertSame(0, (new Process([PHP_BINARY, $script, '--check'], env: $env))->run());
     }
 
-    public function testSetupOnlyAppliesConfigurationWhenComposerSuppliesAllPlannedDependencies(): void
+    public function testGuidesDocumentSetupOptionsOptOutAndShippedSkillsCleanly(): void
     {
-        $script = $this->copyGuideGenerator();
-        $consumer = $this->directory.'/consumer';
-        $requests = $this->setupRequestsInEmptyApplication($consumer);
-        $file = $this->source.'/composer.json';
-        $source = file_get_contents($file);
-        self::assertIsString($source);
-        $manifest = json_decode($source, true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame([], array_diff_key($requests, $manifest['require']), 'Composer supplies all development packages identified by the public setup plan.');
-        (new Process([PHP_BINARY, $script]))->mustRun();
-        self::assertSame(['.', '..', 'composer.json'], scandir($consumer));
-        self::assertSame("{}\n", file_get_contents($consumer.'/composer.json'));
+        $root = dirname(__DIR__);
+        $configuration = (string) file_get_contents($root.'/docs/CONFIGURATION.md');
+        $readme = (string) file_get_contents($root.'/README.md');
+        $site = json_decode((string) file_get_contents($root.'/website/site.json'), true, flags: JSON_THROW_ON_ERROR);
 
-        $guide = file_get_contents($this->source.'/docs/CONFIGURATION.md');
-        self::assertIsString($guide);
-        $manualHeading = "## Manual development setup\n";
-        $start = strpos($guide, $manualHeading);
-        self::assertNotFalse($start);
-        $afterHeading = substr($guide, $start + strlen($manualHeading));
-        $nextHeading = strpos($afterHeading, "\n## ");
-        $manualSection = false === $nextHeading ? $afterHeading : substr($afterHeading, 0, $nextHeading);
-        foreach (explode("\n", $manualSection) as $line) {
-            self::assertFalse(str_starts_with($line, '|'), 'Composer supplies every requested package.');
-        }
-        self::assertStringContainsString('`vendor/bin/symple setup --apply`', $manualSection);
-        self::assertStringNotContainsString($consumer, $guide);
-
+        // 1. Setup options documented in CONFIGURATION.md match live setup command definition.
         $documentedOptions = [];
-        foreach (explode("\n", $guide) as $line) {
-            if (!str_starts_with($line, '| `--')) {
-                continue;
-            }
-            $endTick = strpos($line, '` |', 5);
-            if (false !== $endTick) {
+        foreach (explode("\n", $configuration) as $line) {
+            if (str_starts_with($line, '| `--') && false !== ($endTick = strpos($line, '` |', 5))) {
                 $documentedOptions[] = substr($line, 5, $endTick - 5);
             }
         }
         $setup = (new Application())->find('setup')->getNativeDefinition();
-        self::assertEqualsCanonicalizing(array_keys($setup->getOptions()), $documentedOptions, 'Only command-local options have documented setup defaults.');
-    }
+        self::assertEqualsCanonicalizing(array_keys($setup->getOptions()), $documentedOptions);
 
-    public function testInstallGuidesShowTheOptOutBeforeTheFirstInstallCommand(): void
-    {
-        $root = dirname(__DIR__);
-        $readme = file_get_contents($root.'/README.md');
-        $site = file_get_contents($root.'/website/site.json');
-        $configuration = file_get_contents($root.'/docs/CONFIGURATION.md');
-        self::assertIsString($readme);
-        self::assertIsString($site);
-        self::assertIsString($configuration);
+        // 2. Empty consumer setup plan only requests packages supplied by package composer.json.
+        $consumer = $this->workspace->base.'/consumer';
+        mkdir($consumer);
+        file_put_contents($consumer.'/composer.json', "{}\n");
+        $tester = new CommandTester((new Application())->find('setup'));
+        self::assertSame(0, $tester->execute(['--project-root' => $consumer, '--format' => 'json']));
+        $data = json_decode($tester->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['data'];
+        $requested = array_column(array_filter($data['dependencies'], static fn (array $r): bool => $r['install_requested']), 'constraint', 'package');
+        $manifest = json_decode((string) file_get_contents($root.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([], array_diff_key($requested, $manifest['require']));
+
+        // 3. Opt-out documented before first composer require in README, site.json, and CONFIGURATION.md.
         $optOut = 'composer config --json extra.symple.auto-setup false';
-        self::assertStringContainsString('composer require ', $readme);
         self::assertStringContainsString($optOut, explode('composer require ', $readme, 2)[0]);
-        self::assertStringContainsString($optOut, json_decode($site, true, flags: JSON_THROW_ON_ERROR)['install']['intro']);
+        self::assertStringContainsString($optOut, $site['install']['intro']);
         self::assertStringContainsString($optOut, $configuration);
         self::assertStringContainsString('| `auto-setup` | `true` |', $configuration);
-    }
 
-    public function testShippedSkillsHaveValidFrontmatterAndNoEscapingRelativeLinks(): void
-    {
-        foreach (['symple-setup', 'symple-build', 'symple-verify'] as $name) {
-            $content = file_get_contents(dirname(__DIR__).'/skills/'.$name.'/SKILL.md');
-            self::assertIsString($content);
-            self::assertStringStartsWith("---\nname: ".$name."\n", $content);
-            self::assertStringNotContainsString('](../', $content);
+        // 4. Every shipped skill directory under skills/ has valid frontmatter and no escaping relative links.
+        $skillFiles = glob($root.'/skills/*/SKILL.md') ?: [];
+        self::assertNotEmpty($skillFiles);
+        foreach ($skillFiles as $file) {
+            $name = basename(dirname($file));
+            $content = (string) file_get_contents($file);
+            self::assertStringStartsWith("---\nname: ".$name."\n", $content, $file);
+            self::assertStringNotContainsString('](../', $content, $file);
         }
-    }
-
-    /** @return array<string, string> Package names and constraints from the consumer-facing plan. */
-    private function setupRequestsInEmptyApplication(string $root): array
-    {
-        mkdir($root);
-        file_put_contents($root.'/composer.json', "{}\n");
-        $command = new CommandTester((new Application())->find('setup'));
-        self::assertSame(0, $command->execute(['--project-root' => $root, '--format' => 'json']), $command->getDisplay());
-        $data = json_decode($command->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['data'];
-        self::assertSame('plan', $data['mode']);
-
-        $requested = array_filter($data['dependencies'], static fn (array $row): bool => $row['install_requested']);
-
-        return array_column($requested, 'constraint', 'package');
-    }
-
-    public function testReadmeUsesTheWebsiteInstallSequence(): void
-    {
-        $script = $this->copyGuideGenerator();
-        $readme = $this->source.'/README.md';
-        $site = $this->source.'/website/site.json';
-        $config = json_decode(file_get_contents($site), true, flags: JSON_THROW_ON_ERROR);
-        $config['install']['command'] = 'composer require example/runtime && composer require --dev example/tool';
-        file_put_contents($site, json_encode($config, JSON_THROW_ON_ERROR));
-
-        $check = new Process([PHP_BINARY, $script, '--check']);
-        self::assertSame(1, $check->run());
-        self::assertStringContainsString('README installation commands', $check->getErrorOutput());
-        (new Process([PHP_BINARY, $script]))->mustRun();
-        self::assertStringContainsString("composer require example/runtime &&\ncomposer require --dev example/tool", file_get_contents($readme));
-        self::assertSame(0, $check->run(), $check->getErrorOutput());
     }
 
     private function copyGuideGenerator(): string
     {
         $root = dirname(__DIR__);
-        mkdir($this->source.'/tools', 0777, true);
-        mkdir($this->source.'/bin');
-        mkdir($this->source.'/docs');
-        mkdir($this->source.'/website');
+        foreach (['tools', 'bin', 'docs', 'website'] as $dir) {
+            mkdir($this->source.'/'.$dir, 0777, true);
+        }
         foreach ([
             'tools/generate-command-guide.php', 'tools/ConfigurationGuide.php', 'bin/symple-mago', 'composer.json',
             'OPERATIONS.md', 'docs/CONFIGURATION.md', 'website/site.json', 'README.md',

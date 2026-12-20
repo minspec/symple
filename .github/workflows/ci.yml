@@ -17,26 +17,28 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-    changes:
-        name: Classify changed paths
+    verify:
+        name: Verify (lint, docs, archive, tests, website, lowest)
         runs-on: ubuntu-24.04
-        timeout-minutes: 5
+        timeout-minutes: 20
         outputs:
-            lint: ${{ steps.classify.outputs.lint }}
-            test: ${{ steps.classify.outputs.test }}
-            harness: ${{ steps.classify.outputs.harness }}
             archive_consumer: ${{ steps.classify.outputs.archive_consumer }}
-            providers: ${{ steps.classify.outputs.providers }}
             classification: ${{ steps.classify.outputs.classification }}
             reason: ${{ steps.classify.outputs.reason }}
+            providers: ${{ steps.classify.outputs.providers }}
             providers_reason: ${{ steps.classify.outputs.providers_reason }}
+        env:
+            ACTIONLINT_VERSION: '1.7.12'
+            ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+            SHELLCHECK_VERSION: '0.11.0'
+            SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
                   persist-credentials: false
 
-            - name: Classify changed paths for CI lanes
+            - name: Classify changed paths
               id: classify
               env:
                   EVENT_NAME: ${{ github.event_name }}
@@ -49,21 +51,6 @@ jobs:
                       --head "$HEAD_SHA" \
                       --github-output "$GITHUB_OUTPUT"
 
-    lint:
-        name: Lint, docs, archive and attribution
-        runs-on: ubuntu-24.04
-        timeout-minutes: 15
-        env:
-            ACTIONLINT_VERSION: '1.7.12'
-            ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-            SHELLCHECK_VERSION: '0.11.0'
-            SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
-                  persist-credentials: false
-
             - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
               with:
                   php-version: '8.4'
@@ -75,31 +62,19 @@ jobs:
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/composer
-                  key: composer-root-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+                  key: composer-verify-${{ runner.os }}-${{ hashFiles('composer.lock', 'website/composer.lock') }}
                   restore-keys: |
+                      composer-verify-${{ runner.os }}-
                       composer-root-${{ runner.os }}-
 
-            - name: Point Composer to the cached download directory
+            - name: Install root and website Composer dependencies
               run: |
                   mkdir -p "$HOME/.cache/composer"
                   echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - name: Install package dependencies
-              run: composer install --no-interaction --no-progress
-
-            - name: Check PHP syntax
-              run: git ls-files -z -- '*.php' 'bin/symple' 'website/bin/build' | xargs -0 -n1 php -l
-
-            - name: Validate composer.json and lockfile
-              run: python3 tools/validate-composer.py
-
-            - name: Verify generated command and configuration guides
-              run: composer run docs:check
-
-            - name: Check Python syntax and configuration graph
-              run: |
-                  python3 -m py_compile dev/*.py dev/testkit/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
-                  python3 dev/conf_graph.py --validate
+                  export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
+                  composer install --no-interaction --no-progress
+                  composer validate --strict --working-dir=website
+                  composer install --working-dir=website --no-interaction --no-progress
 
             - name: Cache pinned actionlint and ShellCheck binaries
               id: ci-tools-cache
@@ -120,170 +95,45 @@ jobs:
                   tar -xJf shellcheck.tar.xz -C "$HOME/.cache/ci-tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
                   chmod 755 "$HOME/.cache/ci-tools/actionlint" "$HOME/.cache/ci-tools/shellcheck"
 
-            - name: Lint workflows and shell scripts
+            - name: Run unified fast verification suite
               run: |
-                  "$HOME/.cache/ci-tools/actionlint" -shellcheck="$HOME/.cache/ci-tools/shellcheck" -pyflakes=
-                  bash -n bin/symple-mago bin/symple-browser resources/mago/serena/build.sh scripts/release-plan.sh
-                  "$HOME/.cache/ci-tools/shellcheck" bin/symple-mago bin/symple-browser resources/mago/serena/build.sh scripts/release-plan.sh
+                  echo "$HOME/.cache/ci-tools" >> "$GITHUB_PATH"
+                  export PATH="$HOME/.cache/ci-tools:$PATH"
+                  python3 tools/verify.py fast --strict-tools
 
-            - name: Verify exported Composer archive
-              run: python3 tools/check-package.py
-
-            - name: Dry-run release plan
+            - name: Verify PR event attribution and release plan
               env:
                   EVENT_NAME: ${{ github.event_name }}
                   BASE_REF: ${{ github.base_ref }}
                   HEAD_REF: ${{ github.head_ref }}
-              run: |
-                  if [ "$EVENT_NAME" = pull_request ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]]; then
-                      scripts/release-plan.sh --dry-run --ref HEAD --expect "${HEAD_REF#release/}"
-                  else
-                      scripts/release-plan.sh --dry-run
-                  fi
-
-            - name: Audit attribution policy
-              env:
                   HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
               run: |
                   python3 scripts/check_attribution.py \
                       --audit \
                       --head "$HEAD_SHA" \
                       --event-path "$GITHUB_EVENT_PATH"
+                  if [ "$EVENT_NAME" = pull_request ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]]; then
+                      scripts/release-plan.sh --dry-run --ref HEAD --expect "${HEAD_REF#release/}"
+                  else
+                      scripts/release-plan.sh --dry-run
+                  fi
 
-    test:
-        name: PHPUnit (PHP 8.4, ${{ matrix.dependencies }})
-        runs-on: ubuntu-24.04
-        timeout-minutes: 15
-        strategy:
-            fail-fast: false
-            matrix:
-                dependencies: [highest, lowest]
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-              with:
-                  php-version: '8.4'
-                  extensions: intl, mbstring, pdo_sqlite, zip
-                  tools: composer:v2
-                  coverage: none
-
-            - name: Cache Composer downloads
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/composer
-                  key: composer-root-${{ matrix.dependencies }}-${{ runner.os }}-${{ hashFiles('composer.lock') }}
-                  restore-keys: |
-                      composer-root-${{ matrix.dependencies }}-${{ runner.os }}-
-                      composer-root-${{ runner.os }}-
-
-            - name: Point Composer to the cached download directory
+            - name: Build static documentation site and verify links
               run: |
-                  mkdir -p "$HOME/.cache/composer"
-                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - name: Install highest dependencies
-              if: matrix.dependencies == 'highest'
-              run: composer install --no-interaction --no-progress
-
-            - name: Install lowest stable dependencies
-              if: matrix.dependencies == 'lowest'
-              run: composer update --prefer-lowest --prefer-stable --no-interaction --no-progress
-
-            - name: Run PHPUnit
-              run: composer test
-
-    website:
-        name: Static documentation site
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-              with:
-                  php-version: '8.4'
-                  extensions: mbstring
-                  tools: composer:v2
-                  coverage: none
-
-            - name: Cache website Composer downloads
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/composer
-                  key: composer-website-${{ runner.os }}-${{ hashFiles('website/composer.lock') }}
-                  restore-keys: |
-                      composer-website-${{ runner.os }}-
-
-            - name: Validate and build documentation website
-              run: |
-                  composer validate --strict --working-dir=website
-                  composer install --working-dir=website --no-interaction --no-progress
-                  website/vendor/bin/phpunit -c website/phpunit.xml.dist
                   php website/bin/build \
                       --output="$RUNNER_TEMP/site" \
                       --base-path="/${GITHUB_REPOSITORY#*/}" \
                       --branch=main \
                       --check-links
 
-    harness:
-        name: Python harness and policy tests
-        needs: [changes]
-        if: needs.changes.outputs.harness == 'true'
-        runs-on: ubuntu-24.04
-        timeout-minutes: 15
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-              with:
-                  php-version: '8.4'
-                  extensions: intl, mbstring, pdo_sqlite, zip
-                  tools: composer:v2
-                  coverage: none
-
-            - name: Cache Composer downloads
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/composer
-                  key: composer-root-${{ runner.os }}-${{ hashFiles('composer.lock') }}
-                  restore-keys: |
-                      composer-root-${{ runner.os }}-
-
-            - name: Point Composer to the cached download directory
-              run: |
-                  mkdir -p "$HOME/.cache/composer"
-                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - name: Install package dependencies
-              run: composer install --no-interaction --no-progress
-
-            - name: Ensure tmux is available
-              run: |
-                  if ! command -v tmux >/dev/null 2>&1; then
-                      sudo apt-get update
-                      sudo apt-get install -y tmux
-                  fi
-                  tmux -V
-
-            - name: Run consumer development harness tests
-              env:
-                  SYMPLE_TEST_TMUX: '1'
-              run: python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
-
-            - name: Run repository policy tests
-              run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+            - name: Verify lowest supported Composer dependencies
+              if: steps.classify.outputs.classification == 'full'
+              run: python3 tools/verify.py lowest
 
     archive-consumer:
         name: Exported archive consumer lifecycle
-        needs: [changes]
-        if: needs.changes.outputs.archive_consumer == 'true'
+        needs: [verify]
+        if: needs.verify.outputs.archive_consumer == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
@@ -307,84 +157,34 @@ jobs:
                       composer-lifecycle-${{ runner.os }}-
                       composer-dev-app-${{ runner.os }}-
 
-            - name: Point Composer to the cached download directory
+            - name: Run Composer archive consumer lifecycle
               run: |
                   mkdir -p "$HOME/.cache/composer"
-                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-              with:
-                  node-version: 26
-
-            - name: Ensure tmux is available
-              run: |
-                  if ! command -v tmux >/dev/null 2>&1; then
-                      sudo apt-get update
-                      sudo apt-get install -y tmux
-                  fi
-                  tmux -V
-
-            - name: Run Composer archive lifecycle in a live Symfony consumer
-              id: consumer
-              run: |
-                  harness=dev/lifecycle-tmux.py
-                  using_shm=0
+                  export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
                   if [ -d /dev/shm ] && [ -w /dev/shm ]; then
                       avail_kb=$(df -Pk /dev/shm | awk 'NR==2 { print $4 }')
                       if [[ "${avail_kb:-}" =~ ^[0-9]+$ ]] && [ "$avail_kb" -ge 2097152 ]; then
-                          probe_dir=$(mktemp -d /dev/shm/symple-probe-XXXXXX)
-                          printf '#!/bin/sh\nexit 0\n' > "$probe_dir/check"
-                          chmod 700 "$probe_dir/check"
-                          if "$probe_dir/check" 2>/dev/null; then
-                              export TMPDIR=/dev/shm
-                              using_shm=1
-                              echo "Lifecycle scratch: $TMPDIR (tmpfs, ${avail_kb} KiB free)"
-                          fi
-                          rm -rf "$probe_dir"
+                          export TMPDIR=/dev/shm
                       fi
                   fi
-                  launch_status=0
-                  run_dir=$(python3 "$harness" start) || launch_status=$?
-                  echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
-                  if (( launch_status )); then
-                      exit "$launch_status"
-                  fi
-                  watch_status=0
-                  python3 dev/tests/test_live_consumer.py --observe "$run_dir" || watch_status=$?
-                  if (( watch_status == 0 && using_shm )) && [[ $run_dir == /dev/shm/symple-lifecycle-* ]]; then
-                      rm -rf "$run_dir"
-                  fi
-                  exit "$watch_status"
-
-            - name: Retain failed lifecycle artifacts
-              if: ${{ failure() && steps.consumer.outcome == 'failure' && steps.consumer.outputs.run_dir != '' }}
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: composer-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
-                  path: ${{ steps.consumer.outputs.run_dir }}
-                  if-no-files-found: ignore
+                  python3 tools/verify.py consumer
 
     checks:
         name: checks
         if: always()
-        needs: [changes, lint, test, website, harness, archive-consumer]
+        needs: [verify, archive-consumer]
         runs-on: ubuntu-24.04
         timeout-minutes: 5
         steps:
-            - name: Verify all required CI jobs succeeded
+            - name: Verify required CI lanes succeeded
               env:
-                  CHANGES: ${{ needs.changes.result }}
-                  CLASSIFICATION: ${{ needs.changes.outputs.classification }}
-                  REASON: ${{ needs.changes.outputs.reason }}
-                  SELECT_HARNESS: ${{ needs.changes.outputs.harness }}
-                  SELECT_ARCHIVE_CONSUMER: ${{ needs.changes.outputs.archive_consumer }}
-                  SELECT_PROVIDERS: ${{ needs.changes.outputs.providers }}
-                  PROVIDERS_REASON: ${{ needs.changes.outputs.providers_reason }}
-                  LINT: ${{ needs.lint.result }}
-                  TEST: ${{ needs.test.result }}
-                  WEBSITE: ${{ needs.website.result }}
-                  HARNESS: ${{ needs.harness.result }}
+                  VERIFY: ${{ needs.verify.result }}
                   ARCHIVE_CONSUMER: ${{ needs.archive-consumer.result }}
+                  CLASSIFICATION: ${{ needs.verify.outputs.classification }}
+                  REASON: ${{ needs.verify.outputs.reason }}
+                  SELECT_ARCHIVE_CONSUMER: ${{ needs.verify.outputs.archive_consumer }}
+                  SELECT_PROVIDERS: ${{ needs.verify.outputs.providers }}
+                  PROVIDERS_REASON: ${{ needs.verify.outputs.providers_reason }}
               run: |
                   lane_ok() {
                       selected=$1
@@ -399,39 +199,23 @@ jobs:
                   }
 
                   status_label() {
-                      if "$@"; then
-                          printf 'pass'
-                      else
-                          printf 'fail'
-                      fi
+                      if "$@"; then printf 'pass'; else printf 'fail'; fi
                   }
 
-                  changes_status=$(status_label test "$CHANGES" = success)
-                  lint_status=$(status_label test "$LINT" = success)
-                  test_status=$(status_label test "$TEST" = success)
-                  website_status=$(status_label test "$WEBSITE" = success)
-                  harness_status=$(status_label lane_ok "$SELECT_HARNESS" "$HARNESS")
+                  verify_status=$(status_label test "$VERIFY" = success)
                   archive_status=$(status_label lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER")
 
                   {
                       echo '### CI lane selection'
                       echo ''
-                      echo "- Classification: \`${CLASSIFICATION:-unknown}\` (${REASON:-changes job did not complete})"
+                      echo "- Classification: \`${CLASSIFICATION:-unknown}\` (${REASON:-verify job did not classify})"
                       echo ''
                       echo '| Lane | Selected | Result | Gate |'
                       echo '| --- | --- | --- | --- |'
-                      echo "| \`changes\` | always | \`${CHANGES:-unknown}\` | ${changes_status} |"
-                      echo "| \`lint\` | always | \`${LINT:-unknown}\` | ${lint_status} |"
-                      echo "| \`test\` | always | \`${TEST:-unknown}\` | ${test_status} |"
-                      echo "| \`website\` | always | \`${WEBSITE:-unknown}\` | ${website_status} |"
-                      echo "| \`harness\` | \`${SELECT_HARNESS:-unknown}\` | \`${HARNESS:-unknown}\` | ${harness_status} |"
+                      echo "| \`verify\` | always | \`${VERIFY:-unknown}\` | ${verify_status} |"
                       echo "| \`archive-consumer\` | \`${SELECT_ARCHIVE_CONSUMER:-unknown}\` | \`${ARCHIVE_CONSUMER:-unknown}\` | ${archive_status} |"
                       echo "| \`providers\` (separate workflow) | \`${SELECT_PROVIDERS:-unknown}\` | ${PROVIDERS_REASON:-unknown} | advisory |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
-                  test "$CHANGES" = success
-                  test "$LINT" = success
-                  test "$TEST" = success
-                  test "$WEBSITE" = success
-                  lane_ok "$SELECT_HARNESS" "$HARNESS"
+                  test "$VERIFY" = success
                   lane_ok "$SELECT_ARCHIVE_CONSUMER" "$ARCHIVE_CONSUMER"

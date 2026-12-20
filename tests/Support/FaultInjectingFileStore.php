@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Minspec\Symple\Tests\Contract;
+namespace Minspec\Symple\Tests\Support;
 
 use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Contract\FileStore;
@@ -14,7 +14,6 @@ use Minspec\Symple\Contract\FileStore;
 final class FaultInjectingFileStore implements FileStore
 {
     private int $writeCallIndex = 0;
-    private int $renameCallIndex = 0;
     private int $removeCallIndex = 0;
 
     /** @var array<string, int> */
@@ -23,26 +22,17 @@ final class FaultInjectingFileStore implements FileStore
     /** @var array<string, int> */
     private array $renamePathCounts = [];
 
-    /** @var array<string, int> */
-    private array $removePathCounts = [];
-
     /** @var array<int, string> */
     private array $writeCallFaults = [];
 
     /** @var array<string, array<int, string>> */
     private array $writePathFaults = [];
 
-    /** @var array<int, string> */
-    private array $renameCallFaults = [];
-
     /** @var array<string, array<int, string>> */
     private array $renamePathFaults = [];
 
     /** @var array<int, string> */
     private array $removeCallFaults = [];
-
-    /** @var array<string, array<int, string>> */
-    private array $removePathFaults = [];
 
     /** @var list<array{op: string, path: string, to?: string, faulted: bool}> */
     private array $operations = [];
@@ -65,23 +55,14 @@ final class FaultInjectingFileStore implements FileStore
 
     public function failWriteOnPath(string $relativePath, int $occurrence = 1, string $message = 'Injected writeAtomic path fault.'): self
     {
-        $key = $this->normalizePath($relativePath);
-        $this->writePathFaults[$key][$occurrence] = $message;
-
-        return $this;
-    }
-
-    public function failRenameOnCall(int $callIndex, string $message = 'Injected rename fault.'): self
-    {
-        $this->renameCallFaults[$callIndex] = $message;
+        $this->writePathFaults[$this->normalizePath($relativePath)][$occurrence] = $message;
 
         return $this;
     }
 
     public function failRenameOnPath(string $fromRelative, int $occurrence = 1, string $message = 'Injected rename path fault.'): self
     {
-        $key = $this->normalizePath($fromRelative);
-        $this->renamePathFaults[$key][$occurrence] = $message;
+        $this->renamePathFaults[$this->normalizePath($fromRelative)][$occurrence] = $message;
 
         return $this;
     }
@@ -93,52 +74,25 @@ final class FaultInjectingFileStore implements FileStore
         return $this;
     }
 
-    public function failRemoveOnPath(string $relativePath, int $occurrence = 1, string $message = 'Injected remove path fault.'): self
-    {
-        $key = $this->normalizePath($relativePath);
-        $this->removePathFaults[$key][$occurrence] = $message;
-
-        return $this;
-    }
-
     public function clearFaults(): void
     {
         $this->writeCallFaults = [];
         $this->writePathFaults = [];
-        $this->renameCallFaults = [];
         $this->renamePathFaults = [];
         $this->removeCallFaults = [];
-        $this->removePathFaults = [];
     }
 
     public function resetCounters(): void
     {
         $this->writeCallIndex = 0;
-        $this->renameCallIndex = 0;
         $this->removeCallIndex = 0;
         $this->writePathCounts = [];
         $this->renamePathCounts = [];
-        $this->removePathCounts = [];
-    }
-
-    public function writeCount(): int
-    {
-        return $this->writeCallIndex;
     }
 
     public function writeCountForPath(string $relativePath): int
     {
         return $this->writePathCounts[$this->normalizePath($relativePath)] ?? 0;
-    }
-
-    public function renameCount(): int
-    {
-        return $this->renameCallIndex;
-    }
-
-    public function removeCount(): int
-    {
-        return $this->removeCallIndex;
     }
 
     /** @return list<array{op: string, path: string, to?: string, faulted: bool}> */
@@ -190,14 +144,12 @@ final class FaultInjectingFileStore implements FileStore
         $this->writePathCounts[$normalized] = $occurrence;
 
         if (isset($this->writeCallFaults[$this->writeCallIndex])) {
-            $message = $this->writeCallFaults[$this->writeCallIndex];
             $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($message);
+            throw new \RuntimeException($this->writeCallFaults[$this->writeCallIndex]);
         }
         if (isset($this->writePathFaults[$normalized][$occurrence])) {
-            $message = $this->writePathFaults[$normalized][$occurrence];
             $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($message);
+            throw new \RuntimeException($this->writePathFaults[$normalized][$occurrence]);
         }
 
         $this->inner->writeAtomic($relativePath, $content, $mode);
@@ -208,19 +160,12 @@ final class FaultInjectingFileStore implements FileStore
     {
         $normalizedFrom = $this->normalizePath($fromRelative);
         $normalizedTo = $this->normalizePath($toRelative);
-        ++$this->renameCallIndex;
         $occurrence = ($this->renamePathCounts[$normalizedFrom] ?? 0) + 1;
         $this->renamePathCounts[$normalizedFrom] = $occurrence;
 
-        if (isset($this->renameCallFaults[$this->renameCallIndex])) {
-            $message = $this->renameCallFaults[$this->renameCallIndex];
-            $this->operations[] = ['op' => 'rename', 'path' => $normalizedFrom, 'to' => $normalizedTo, 'faulted' => true];
-            throw new \RuntimeException($message);
-        }
         if (isset($this->renamePathFaults[$normalizedFrom][$occurrence])) {
-            $message = $this->renamePathFaults[$normalizedFrom][$occurrence];
             $this->operations[] = ['op' => 'rename', 'path' => $normalizedFrom, 'to' => $normalizedTo, 'faulted' => true];
-            throw new \RuntimeException($message);
+            throw new \RuntimeException($this->renamePathFaults[$normalizedFrom][$occurrence]);
         }
 
         $this->inner->rename($fromRelative, $toRelative);
@@ -231,18 +176,10 @@ final class FaultInjectingFileStore implements FileStore
     {
         $normalized = $this->normalizePath($relativePath);
         ++$this->removeCallIndex;
-        $occurrence = ($this->removePathCounts[$normalized] ?? 0) + 1;
-        $this->removePathCounts[$normalized] = $occurrence;
 
         if (isset($this->removeCallFaults[$this->removeCallIndex])) {
-            $message = $this->removeCallFaults[$this->removeCallIndex];
             $this->operations[] = ['op' => 'remove', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($message);
-        }
-        if (isset($this->removePathFaults[$normalized][$occurrence])) {
-            $message = $this->removePathFaults[$normalized][$occurrence];
-            $this->operations[] = ['op' => 'remove', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($message);
+            throw new \RuntimeException($this->removeCallFaults[$this->removeCallIndex]);
         }
 
         $this->inner->remove($relativePath);

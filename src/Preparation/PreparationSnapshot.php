@@ -259,7 +259,8 @@ PHP;
     {
         $metadata = $this->readJson($root, $vendor.'/composer/installed.json', 16 * 1024 * 1024);
         $installed = [];
-        foreach (($metadata['packages'] ?? $metadata) as $package) {
+        $packageList = is_array($metadata['packages'] ?? null) ? $metadata['packages'] : [];
+        foreach ($packageList as $package) {
             if (is_array($package) && is_string($package['name'] ?? null)) {
                 $installed[$package['name']] = ltrim((string) ($package['version'] ?? ''), 'v');
             }

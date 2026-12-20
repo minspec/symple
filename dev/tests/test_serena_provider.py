@@ -112,6 +112,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         }
         if state_dir != ".symple" or mago_config != "mago.toml":
             composer_doc["extra"] = {"symple": {"state-dir": state_dir, "mago-config": mago_config}}
+        pins = json.loads((Path(__file__).resolve().parents[2] / "composer.json").read_text())["require"]
         files = {
             "composer.json": json.dumps(composer_doc),
             "composer.lock": "{}\n",
@@ -122,8 +123,8 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             vendor + "/autoload.php": "<?php file_put_contents("
                 + json.dumps(str(self.project / "autoload-canary")) + ", 'executed');\n",
             vendor + "/composer/installed.json": json.dumps({"packages": [
-                {"name": "carthage-software/mago", "version": "1.61.0"},
-                {"name": "byte-kitsune/mago-symfony-wiring", "version": "1.3.1"},
+                {"name": "carthage-software/mago", "version": pins["carthage-software/mago"]},
+                {"name": "byte-kitsune/mago-symfony-wiring", "version": pins["byte-kitsune/mago-symfony-wiring"]},
             ]}),
             vendor + "/carthage-software/mago/composer/src/Sdk/Worker.php": "<?php // SDK input\n",
             vendor + "/byte-kitsune/mago-symfony-wiring/src/Extension.php": "<?php // wiring input\n",

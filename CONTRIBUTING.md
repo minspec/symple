@@ -9,8 +9,8 @@ Requirements:
 
 - PHP `>= 8.4` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
 - Composer `>= 2.8.2`
-- Python `>= 3.12` (for harness, package archive, and attribution checks)
-- `tmux` (for live consumer lifecycle tests)
+- Python `>= 3.12` (for unified verification CLI, harness, archive, and attribution checks)
+- `tmux` (optional, only for local `tools/verify.py consumer --tmux` sessions)
 - Docker (only needed for container provider and `dev/run.py` consumer image checks)
 
 Install development dependencies:
@@ -68,44 +68,27 @@ inside the exported Composer archive.
 
 ## Checks
 
-Run the local checks before opening or updating a pull request:
+Run the unified verification CLI before opening or updating a pull request (CI runs the exact same
+commands; see [docs/TESTING.md](docs/TESTING.md)):
 
 ```sh
-# 1. Validate composer.json & composer.lock (strict, allowing only the two exact provider pins)
-python3 tools/validate-composer.py
+# 1. Fast suite: PHP/Python/Bash lint, Composer validation, docs:check, config graph,
+#    bloat-check, archive verification, attribution audit, PHPUnit, website PHPUnit, Python suites
+python3 tools/verify.py fast
 
-# 2. Verify generated OPERATIONS.md block and docs/CONFIGURATION.md have no drift
-composer run docs:check
+# 2. Lowest supported Composer dependencies (isolated temp copy; leaves composer.lock untouched)
+python3 tools/verify.py lowest --isolated
 
-# 3. PHP syntax check across package, tools, tests, and consumer app
-git ls-files -z -- '*.php' 'bin/symple' | xargs -0 -n1 php -l
+# 3. Exported Composer archive consumer scenarios (add --scenario <name> or --tmux locally)
+python3 tools/verify.py consumer
 
-# 4. Shell syntax and ShellCheck on shipped launchers and build scripts
-bash -n bin/symple-mago bin/symple-browser resources/mago/serena/build.sh scripts/release-plan.sh
-shellcheck bin/symple-mago bin/symple-browser resources/mago/serena/build.sh scripts/release-plan.sh
-
-# 5. PHPUnit suite (also verified in CI with --prefer-lowest --prefer-stable)
-composer test
-
-# 6. Python bytecode compile check and unit test suites
-python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
-SYMPLE_TEST_TMUX=1 python3 -m unittest discover -s dev/tests -p 'test_*.py' -v
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-
-# 7. Exported Composer archive verification (inspects committed HEAD via git archive)
-python3 tools/check-package.py
-
-# 8. Full reachable-history attribution audit
-python3 scripts/check_attribution.py --audit --head HEAD
+# 4. Optional: Docker Mago CLI + Serena providers, lockfile audits, inventory, and defect calibration
+python3 tools/verify.py providers
+python3 tools/verify.py audit
+python3 tools/verify.py inventory --markdown
+python3 tools/verify.py calibrate
 ```
 
-To exercise the exported archive inside a fresh independent Symfony consumer:
-
-```sh
-python3 tools/check-package.py --consumer
-```
-
-Add `--providers` on a Docker-capable host to also test Mago CLI and Serena MCP/LSP container providers.
 See [dev/README.md](dev/README.md) and [dev/AGENTS.md](dev/AGENTS.md) for the standalone consumer stack.
 
 ## Commits and pull requests
@@ -127,7 +110,7 @@ Validation checks the full history reachable from a proposed head plus the pull 
 branch based on superseded history must be rebased; there is no grandfathered range for prohibited
 attribution.
 
-The `CI` workflow runs `scripts/check_attribution.py` unconditionally in `lint` on every pull request
+The `CI` workflow runs `scripts/check_attribution.py` unconditionally in `verify` on every pull request
 (`opened`, `synchronize`, `reopened`, `edited`), on pushes to `main`, and on the weekly schedule, feeding
 the required `checks` gate (see [docs/repository-gates.md](docs/repository-gates.md)). `.github/CODEOWNERS`
 protects `scripts/check_attribution.py` and `.github/workflows/ci.yml`.

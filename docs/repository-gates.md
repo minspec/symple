@@ -6,14 +6,13 @@ The active `main` ruleset
 The stable status contexts required on `main` are:
 
 - `checks` (GitHub Actions, app ID `15368`) — the aggregate result of `.github/workflows/ci.yml`
-  (`lint` including full-history and pull-request attribution audit, `test` highest and lowest,
-  `website` static docs build and tests, `harness`, and conditional `archive-consumer`).
+  (`verify` running lint, docs, archive, bloat-check, attribution audit, PHPUnit highest/lowest,
+  website build/tests, and Python suites; plus conditional `archive-consumer`).
 - `CodeQL` — static security analysis for `actions`, `javascript-typescript`, and `python`.
 
-Keep the `checks` context name stable when changing individual job structure. Do not require
-path-filtered provider or container workflows (`Browser provider`, `Development images`,
-`Mago providers`, `Serena arm64`, `Serena host launcher`) directly in the ruleset, since pull
-requests outside their path filters skip them.
+Keep the `checks` and `CodeQL` context names stable when changing individual job structure. Do not
+require path-filtered provider or container workflows (`Browser provider`, `Development images`,
+`Mago providers`) directly in the ruleset, since pull requests outside their path filters skip them.
 
 Because `CI` checks the proposed pull request metadata and reachable commit history before
 merge, review any merge or squash commit message edited in the GitHub merge dialog; the

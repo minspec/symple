@@ -86,7 +86,7 @@ def _load_container_reference(workspace_root: Path, state_dir: str) -> dict[str,
     data = json.loads(ref_path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") not in ("2", "3")
+        or data.get("schema_version") != "3"
         or not isinstance(data.get("definitions"), dict)
         or not isinstance(data.get("aliases"), dict)
     ):

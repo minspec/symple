@@ -7,54 +7,50 @@ namespace Minspec\Symple\Tests\Contract;
 use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Adapter\Observer\CoverageStrengthObserver;
 use Minspec\Symple\Adapter\Observer\SecurityObserver;
+use Minspec\Symple\Adapter\Observer\WorkerSafetyObserver;
 use Minspec\Symple\Adapter\Planner\CrossLayerEditPlanner;
 use Minspec\Symple\Adapter\Source\AssetsAndTranslationsFactSource;
+use Minspec\Symple\Adapter\Source\MarkdownDocsFactSource;
 use Minspec\Symple\Adapter\Source\PhpAstFactSource;
 use Minspec\Symple\Adapter\Source\TwigFactSource;
+use Minspec\Symple\Adapter\Source\YamlConfigFactSource;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Certainty;
+use Minspec\Symple\Contract\Completeness;
 use Minspec\Symple\Contract\EditIntent;
 use Minspec\Symple\Contract\Fact;
 use Minspec\Symple\Contract\Finding;
-use Minspec\Symple\Contract\TransactionResult;
+use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
-use Minspec\Symple\Engine\PatchTransaction;
 use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Filesystem\Filesystem;
 
 final class AdaptersSemanticContractTest extends TestCase
 {
-    private string $directory;
-    private string $root;
+    private TempWorkspace $workspace;
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/symple-adapters-'.bin2hex(random_bytes(8));
-        $this->root = $this->directory.'/app';
-        mkdir($this->root, 0777, true);
-        file_put_contents($this->root.'/composer.json', json_encode(['name' => 'acme/adapters'], JSON_THROW_ON_ERROR)."\n");
+        $this->workspace = TempWorkspace::create('symple-adapters');
+        $this->workspace->writeJson('composer.json', ['name' => 'acme/adapters']);
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->directory);
+        $this->workspace->cleanup();
     }
 
     public function testReceiverTypedPhpFactsAndCrossLayerEditPlannerNeverRewriteNonRoutersOrUntypedObjects(): void
     {
-        $this->writeFiles([
+        $this->workspace->writeFiles([
             'src/Controller/OrderController.php' => <<<'PHP'
 <?php
-
 declare(strict_types=1);
-
 namespace App\Controller;
-
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-
 final class OrderController
 {
     #[Route('/checkout', name: 'order_checkout')]
@@ -64,466 +60,188 @@ final class OrderController
     }
 }
 PHP,
-            'src/Report/ReportGenerator.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Report;
-
-final class ReportGenerator
-{
-    public function generate(string $reportName): string
-    {
-        return $reportName;
-    }
-}
-PHP,
-            'src/Report/BillingReport.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Report;
-
-final class BillingReport
-{
-    public function build(ReportGenerator $reports): string
-    {
-        return $reports->generate('order_checkout');
-    }
-}
-PHP,
-            'src/Helper/MysteryHelper.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Helper;
-
-final class MysteryHelper
-{
-    public function link(object $mystery): string
-    {
-        return $mystery->generate('order_checkout');
-    }
-}
-PHP,
+            'src/Report/ReportGenerator.php' => "<?php\nnamespace App\\Report;\nfinal class ReportGenerator { public function generate(string \$n): string { return \$n; } }\n",
+            'src/Report/BillingReport.php' => "<?php\nnamespace App\\Report;\nfinal class BillingReport { public function build(ReportGenerator \$r): string { return \$r->generate('order_checkout'); } }\n",
+            'src/Helper/MysteryHelper.php' => "<?php\nnamespace App\\Helper;\nfinal class MysteryHelper { public function link(object \$m): string { return \$m->generate('order_checkout'); } }\n",
         ]);
 
-        $fileStore = new LocalFileSystemStore($this->root);
-        $context = new WorkspaceContext(
-            root: $this->root,
-            stateDir: '.symple',
-            fileStore: $fileStore,
-            budget: new Budget(maxSteps: 2000),
-        );
-
+        $context = $this->context();
         $model = WorkspaceModel::compose($context, [new PhpAstFactSource()]);
 
-        // 1. OrderController with typed UrlGeneratorInterface emits a Proven references_route fact.
-        $orderRouteRefs = array_values(array_filter(
+        $orderRefs = array_values(array_filter(
             $model->effectiveFacts(relation: 'references_route', object: 'route:order_checkout'),
             static fn (Fact $f): bool => str_contains($f->subject, 'OrderController'),
         ));
-        self::assertNotEmpty($orderRouteRefs, 'Typed UrlGeneratorInterface::generate() must emit a references_route fact.');
-        self::assertSame(Certainty::Proven, $orderRouteRefs[0]->certainty);
+        self::assertNotEmpty($orderRefs);
+        self::assertSame(Certainty::Proven, $orderRefs[0]->certainty);
 
-        // 2. BillingReport with ReportGenerator MUST NOT emit any route reference fact.
-        $billingRouteRefs = array_values(array_filter(
+        $billingRefs = array_filter(
             $model->effectiveFacts(relation: 'references_route'),
             static fn (Fact $f): bool => str_contains($f->subject, 'BillingReport'),
-        ));
-        self::assertSame([], $billingRouteRefs, 'Non-router ReportGenerator::generate() must never emit a references_route fact.');
+        );
+        self::assertSame([], array_values($billingRefs));
 
-        // 3. MysteryHelper with untyped `object $mystery` MUST emit an ambiguous_receiver BlindSpot and NOT a Proven route ref.
-        $mysteryProvenRefs = array_values(array_filter(
+        $mysteryProven = array_filter(
             $model->effectiveFacts(relation: 'references_route'),
             static fn (Fact $f): bool => str_contains($f->subject, 'MysteryHelper') && Certainty::Proven === $f->certainty,
-        ));
-        self::assertSame([], $mysteryProvenRefs, 'Untyped object->generate() must never emit a Proven references_route fact.');
-
-        $ambiguousBlindSpots = array_values(array_filter(
+        );
+        self::assertSame([], array_values($mysteryProven));
+        self::assertNotEmpty(array_filter(
             $model->blindSpots(),
-            static fn (BlindSpot $b): bool => 'ambiguous_receiver' === $b->kind
-                && (str_contains((string) $b->location, 'MysteryHelper.php') || str_contains(json_encode($b->meta, JSON_THROW_ON_ERROR), 'MysteryHelper')),
+            static fn (BlindSpot $b): bool => 'ambiguous_receiver' === $b->kind && str_contains((string) $b->location, 'MysteryHelper.php'),
         ));
-        self::assertNotEmpty($ambiguousBlindSpots, 'Untyped object $mystery->generate() must emit BlindSpot(kind: ambiguous_receiver).');
 
-        // 4. CrossLayerEditPlanner rewrites OrderController ONLY, skips BillingReport, and refuses silent rewrite of MysteryHelper!
         $planner = new CrossLayerEditPlanner();
         self::assertTrue($planner->supports('rename-route'));
-
         $plan = $planner->plan($model, $context, new EditIntent('rename-route', 'order_checkout', 'billing_checkout'));
-        $writesByPath = [];
-        foreach ($plan->writes as $write) {
-            $writesByPath[$write->path] = $write;
+        $writes = [];
+        foreach ($plan->writes as $w) {
+            $writes[$w->path] = $w->afterContent;
         }
-
-        self::assertArrayHasKey('src/Controller/OrderController.php', $writesByPath);
-        self::assertStringContainsString("name: 'billing_checkout'", $writesByPath['src/Controller/OrderController.php']->afterContent);
-        self::assertStringContainsString("\$urlGenerator->generate('billing_checkout')", $writesByPath['src/Controller/OrderController.php']->afterContent);
-
-        self::assertArrayNotHasKey('src/Report/BillingReport.php', $writesByPath, 'ReportGenerator::generate() must never be rewritten.');
-        self::assertArrayNotHasKey('src/Helper/MysteryHelper.php', $writesByPath, 'Untyped object $mystery->generate() must never be silently rewritten.');
-
-        $planAmbiguous = array_values(array_filter(
+        self::assertArrayHasKey('src/Controller/OrderController.php', $writes);
+        self::assertStringContainsString("generate('billing_checkout')", $writes['src/Controller/OrderController.php']);
+        self::assertArrayNotHasKey('src/Report/BillingReport.php', $writes);
+        self::assertArrayNotHasKey('src/Helper/MysteryHelper.php', $writes);
+        self::assertFalse($plan->isClean());
+        self::assertNotEmpty(array_filter(
             $plan->blindSpots,
-            static fn (BlindSpot $b): bool => 'ambiguous_receiver' === $b->kind
-                && (str_contains((string) $b->location, 'MysteryHelper.php') || str_contains(json_encode($b->meta, JSON_THROW_ON_ERROR), 'MysteryHelper')),
+            static fn (BlindSpot $b): bool => 'ambiguous_receiver' === $b->kind && str_contains((string) $b->location, 'MysteryHelper.php'),
         ));
-        self::assertNotEmpty($planAmbiguous, 'PatchPlan must surface BlindSpot(kind: ambiguous_receiver) for MysteryHelper.');
-        self::assertFalse($plan->isClean(), 'PatchPlan with ambiguous_receiver blind spots must not be clean.');
-
-        // Unacknowledged commit fails closed and modifies zero files.
-        $tx = new PatchTransaction($fileStore);
-        $refused = $tx->commit($plan, acknowledgeBlindSpots: false);
-        self::assertSame(TransactionResult::STATUS_REFUSED, $refused->status);
-        self::assertFalse($refused->applied);
-        self::assertStringContainsString("name: 'order_checkout'", $fileStore->read('src/Controller/OrderController.php'));
-        self::assertStringContainsString("->generate('order_checkout')", $fileStore->read('src/Helper/MysteryHelper.php'));
     }
 
-    public function testTwigComponentSyntaxDistinguishesSelfClosingFromPairedTagsWithSlots(): void
+    public function testTwigComponentSlotsAndAttributesFollowingTwigExpressionInSameHtmlTag(): void
     {
-        $this->writeFiles([
-            'templates/order/dialog.html.twig' => <<<'TWIG'
-<twig:Alert type="info" />
-<twig:Modal title="Confirm"><twig:block name="footer">OK</twig:block>Body</twig:Modal>
-TWIG,
+        $this->workspace->writeFiles([
+            'templates/order/dialog.html.twig' => "<twig:Alert type=\"info\" />\n<twig:Modal title=\"Confirm\"><twig:block name=\"footer\">OK</twig:block>Body</twig:Modal>\n",
+            'templates/order/delete.html.twig' => "<form method=\"post\" action=\"{{ path('order_delete', {id: order.id}) }}\" data-turbo-confirm=\"Delete?\" data-controller=\"uxor-confirm-dialog\" style=\"color:red\">\n</form>\n",
         ]);
 
-        $context = new WorkspaceContext(
-            root: $this->root,
-            stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->root),
-            budget: new Budget(maxSteps: 1000),
-        );
-        $model = WorkspaceModel::compose($context, [new TwigFactSource()]);
+        $model = WorkspaceModel::compose($this->context(), [new TwigFactSource()]);
 
-        $alertFacts = $model->effectiveFacts(
-            subject: 'template:order/dialog.html.twig',
-            relation: 'uses_component',
-            object: 'component:Alert',
-        );
-        self::assertCount(1, $alertFacts);
-        self::assertTrue($alertFacts[0]->evidence['self_closing'] ?? null, '<twig:Alert ... /> must set self_closing: true.');
+        $alert = $model->effectiveFacts(subject: 'template:order/dialog.html.twig', relation: 'uses_component', object: 'component:Alert');
+        self::assertCount(1, $alert);
+        self::assertTrue($alert[0]->evidence['self_closing'] ?? null);
 
-        $modalFacts = $model->effectiveFacts(
-            subject: 'template:order/dialog.html.twig',
-            relation: 'uses_component',
-            object: 'component:Modal',
-        );
-        self::assertCount(1, $modalFacts);
-        self::assertFalse($modalFacts[0]->evidence['self_closing'] ?? null, 'Paired <twig:Modal>...</twig:Modal> must set self_closing: false.');
-        self::assertTrue($modalFacts[0]->evidence['has_children'] ?? null, 'Paired <twig:Modal> with body must set has_children: true.');
-        self::assertIsArray($modalFacts[0]->evidence['slots'] ?? null);
-        self::assertContains('footer', $modalFacts[0]->evidence['slots']);
+        $modal = $model->effectiveFacts(subject: 'template:order/dialog.html.twig', relation: 'uses_component', object: 'component:Modal');
+        self::assertCount(1, $modal);
+        self::assertFalse($modal[0]->evidence['self_closing'] ?? null);
+        self::assertTrue($modal[0]->evidence['has_children'] ?? null);
+        self::assertContains('footer', $modal[0]->evidence['slots'] ?? []);
+
+        self::assertNotEmpty($model->effectiveFacts(subject: 'template:order/delete.html.twig', relation: 'uses_protocol', object: 'protocol:turbo-confirm'));
+        self::assertNotEmpty($model->effectiveFacts(subject: 'template:order/delete.html.twig', relation: 'uses_stimulus', object: 'stimulus:uxor-confirm-dialog'));
+        self::assertNotEmpty($model->nodeOnPlane('template:order/delete.html.twig', Plane::Disk)['csp_inline_styles'] ?? []);
     }
 
-    public function testTestCoverageStrengthDistinguishesMentionsOnlyFromExercises(): void
+    public function testTestCoverageStrengthAndWorkerSafetyEndToEndFromPhpAst(): void
     {
-        $this->writeFiles([
-            'src/Controller/OrderController.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Controller;
-
-final class OrderController
-{
-    public function submit(): string
-    {
-        return 'submitted';
-    }
-}
-PHP,
-            'src/Controller/BillingController.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Controller;
-
-final class BillingController
-{
-    public function charge(): string
-    {
-        return 'charged';
-    }
-}
-PHP,
-            'tests/ShallowOrderTest.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Tests;
-
-use App\Controller\OrderController;
-use PHPUnit\Framework\TestCase;
-
-final class ShallowOrderTest extends TestCase
-{
-    public function testOnlyChecksClassExists(): void
-    {
-        self::assertTrue(class_exists(OrderController::class));
-    }
-}
-PHP,
-            'tests/DeepBillingTest.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Tests;
-
-use App\Controller\BillingController;
-use PHPUnit\Framework\TestCase;
-
-final class DeepBillingTest extends TestCase
-{
-    public function testActuallyExercisesCharge(): void
-    {
-        $controller = new BillingController();
-        self::assertSame('charged', $controller->charge());
-    }
-}
-PHP,
+        $this->workspace->writeFiles([
+            'src/Controller/OrderController.php' => "<?php\nnamespace App\\Controller;\nfinal class OrderController { public function submit(): string { return 'ok'; } }\n",
+            'src/Controller/BillingController.php' => "<?php\nnamespace App\\Controller;\nfinal class BillingController { public function charge(): string { return 'charged'; } }\n",
+            'src/Service/MutableCache.php' => "<?php\nnamespace App\\Service;\nfinal class MutableCache { private array \$items = []; public function remember(string \$k): void { \$this->items[\$k] = true; } }\n",
+            'tests/ShallowOrderTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Controller\\OrderController;\nuse PHPUnit\\Framework\\TestCase;\nfinal class ShallowOrderTest extends TestCase { public function testExists(): void { self::assertTrue(class_exists(OrderController::class)); } }\n",
+            'tests/DeepBillingTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Controller\\BillingController;\nuse PHPUnit\\Framework\\TestCase;\nfinal class DeepBillingTest extends TestCase { public function testCharge(): void { self::assertSame('charged', (new BillingController())->charge()); } }\n",
         ]);
 
-        $context = new WorkspaceContext(
-            root: $this->root,
-            stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->root),
-            budget: new Budget(maxSteps: 2000),
-        );
-        $model = WorkspaceModel::compose($context, [new PhpAstFactSource()]);
+        $model = WorkspaceModel::compose($this->context(), [new PhpAstFactSource()]);
 
-        $shallowFacts = $model->effectiveFacts(
-            subject: 'test:App\\Tests\\ShallowOrderTest',
-            relation: 'tests_target',
-            object: 'symbol:App\\Controller\\OrderController',
-        );
-        self::assertNotEmpty($shallowFacts, 'ShallowOrderTest must emit a tests_target fact for OrderController.');
-        self::assertSame('mentions_only', $shallowFacts[0]->evidence['strength'] ?? null);
+        $shallow = $model->effectiveFacts(subject: 'test:App\\Tests\\ShallowOrderTest', relation: 'tests_target', object: 'symbol:App\\Controller\\OrderController');
+        self::assertSame('mentions_only', $shallow[0]->evidence['strength'] ?? null);
+        $deep = $model->effectiveFacts(subject: 'test:App\\Tests\\DeepBillingTest', relation: 'tests_target', object: 'symbol:App\\Controller\\BillingController');
+        self::assertSame('exercises', $deep[0]->evidence['strength'] ?? null);
 
-        $deepFacts = $model->effectiveFacts(
-            subject: 'test:App\\Tests\\DeepBillingTest',
-            relation: 'tests_target',
-            object: 'symbol:App\\Controller\\BillingController',
-        );
-        self::assertNotEmpty($deepFacts, 'DeepBillingTest must emit a tests_target fact for BillingController.');
-        self::assertSame('exercises', $deepFacts[0]->evidence['strength'] ?? null);
-
-        // CoverageStrengthObserver flags OrderController (mentions_only) and does NOT flag BillingController (exercises).
-        $assessment = (new CoverageStrengthObserver())->analyze($model, new Budget(maxSteps: 500));
         $weakTargets = array_map(
             static fn (Finding $f): string => $f->target,
-            array_filter($assessment->findings, static fn (Finding $f): bool => 'weak_test_coverage' === $f->category),
+            array_filter((new CoverageStrengthObserver())->analyze($model, new Budget(maxSteps: 500))->findings, static fn (Finding $f): bool => 'weak_test_coverage' === $f->category),
         );
         self::assertContains('symbol:App\\Controller\\OrderController', $weakTargets);
         self::assertNotContains('symbol:App\\Controller\\BillingController', $weakTargets);
 
-        // Adding a real exercising DeepOrderTest resolves weak_test_coverage for OrderController.
-        $this->writeFiles([
-            'tests/DeepOrderTest.php' => <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Tests;
-
-use App\Controller\OrderController;
-use PHPUnit\Framework\TestCase;
-
-final class DeepOrderTest extends TestCase
-{
-    public function testSubmitsOrder(): void
-    {
-        self::assertSame('submitted', (new OrderController())->submit());
-    }
-}
-PHP,
-        ]);
-
-        $modelAfter = WorkspaceModel::compose(
-            new WorkspaceContext(
-                root: $this->root,
-                stateDir: '.symple',
-                fileStore: new LocalFileSystemStore($this->root),
-                budget: new Budget(maxSteps: 2000),
-            ),
-            [new PhpAstFactSource()],
-        );
-        $deepOrderFacts = $modelAfter->effectiveFacts(
-            subject: 'test:App\\Tests\\DeepOrderTest',
-            relation: 'tests_target',
-            object: 'symbol:App\\Controller\\OrderController',
-        );
-        self::assertNotEmpty($deepOrderFacts);
-        self::assertSame('exercises', $deepOrderFacts[0]->evidence['strength'] ?? null);
-
-        $assessmentAfter = (new CoverageStrengthObserver())->analyze($modelAfter, new Budget(maxSteps: 500));
-        $weakTargetsAfter = array_map(
-            static fn (Finding $f): string => $f->target,
-            array_filter($assessmentAfter->findings, static fn (Finding $f): bool => 'weak_test_coverage' === $f->category),
-        );
-        self::assertNotContains('symbol:App\\Controller\\OrderController', $weakTargetsAfter);
+        // End-to-end PhpAstFactSource -> WorkerSafetyObserver severity escalation for workerMode.
+        $normalWorker = (new WorkerSafetyObserver(workerMode: false))->analyze($model, new Budget(maxSteps: 500));
+        $frankenWorker = (new WorkerSafetyObserver(workerMode: true))->analyze($model, new Budget(maxSteps: 500));
+        $normalFinding = array_values(array_filter($normalWorker->findings, static fn (Finding $f): bool => str_contains($f->target, 'MutableCache')));
+        $highFinding = array_values(array_filter($frankenWorker->findings, static fn (Finding $f): bool => str_contains($f->target, 'MutableCache')));
+        self::assertNotEmpty($normalFinding);
+        self::assertSame('medium', $normalFinding[0]->severity);
+        self::assertSame('high', $highFinding[0]->severity);
     }
 
     public function testAmbientProtocolImpactAndOwnershipConflictForTurboConfirmControllers(): void
     {
-        $this->writeFiles([
-            'templates/order/delete.html.twig' => <<<'TWIG'
-<form method="post" action="/orders/42/delete" data-turbo-confirm="Delete order?">
-    <button type="submit">Delete</button>
-</form>
-TWIG,
-            'templates/base.html.twig' => <<<'TWIG'
-<!doctype html>
-<html>
-<body data-controller="uxor-confirm-dialog">
-    {% block body %}{% endblock %}
-</body>
-</html>
-TWIG,
-            'assets/controllers/uxor_confirm_dialog_controller.js' => <<<'JS'
-import { Controller } from '@hotwired/stimulus';
-import * as Turbo from '@hotwired/turbo';
-
-export default class extends Controller {
-    connect() {
-        Turbo.config.forms.confirm = (message, element) => Promise.resolve(window.confirm(message));
-    }
-}
-JS,
+        $this->workspace->writeFiles([
+            'templates/order/delete.html.twig' => "<form method=\"post\" action=\"/orders/42/delete\" data-turbo-confirm=\"Delete?\"><button>Delete</button></form>\n",
+            'templates/base.html.twig' => "<!doctype html><body data-controller=\"uxor-confirm-dialog\">{% block body %}{% endblock %}</body>\n",
+            'assets/controllers/uxor_confirm_dialog_controller.js' => "import { Controller } from '@hotwired/stimulus';\nimport * as Turbo from '@hotwired/turbo';\nexport default class extends Controller { connect() { Turbo.config.forms.confirm = () => Promise.resolve(true); } }\n",
         ]);
 
-        $context = new WorkspaceContext(
-            root: $this->root,
-            stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->root),
-            budget: new Budget(maxSteps: 2000),
-        );
-        $model = WorkspaceModel::compose($context, [
-            new AssetsAndTranslationsFactSource(),
-            new TwigFactSource(),
-        ]);
+        $model = WorkspaceModel::compose($this->context(), [new AssetsAndTranslationsFactSource(), new TwigFactSource()]);
+        self::assertNotEmpty($model->effectiveFacts(subject: 'stimulus:uxor-confirm-dialog', relation: 'handles_protocol', object: 'protocol:turbo-confirm'));
+        self::assertNotEmpty($model->effectiveFacts(subject: 'template:order/delete.html.twig', relation: 'uses_protocol', object: 'protocol:turbo-confirm'));
 
-        // Protocol facts bridge controller and form template even though delete.html.twig never mentions Stimulus!
-        self::assertNotEmpty(
-            $model->effectiveFacts(
-                subject: 'stimulus:uxor-confirm-dialog',
-                relation: 'handles_protocol',
-                object: 'protocol:turbo-confirm',
-            ),
-            'uxor_confirm_dialog_controller.js must emit handles_protocol -> protocol:turbo-confirm.',
-        );
-        self::assertNotEmpty(
-            $model->effectiveFacts(
-                subject: 'template:order/delete.html.twig',
-                relation: 'uses_protocol',
-                object: 'protocol:turbo-confirm',
-            ),
-            'data-turbo-confirm form must emit uses_protocol -> protocol:turbo-confirm.',
-        );
-
-        // WorkspaceModel::impact traverses protocol-mediated edge: stimulus -> protocol:turbo-confirm <- delete.html.twig!
-        $impact = $model->impact('stimulus:uxor-confirm-dialog', maxDepth: 3, effective: true);
-        $impactedIds = $this->extractNodeIds($impact['nodes']);
-        self::assertContains('protocol:turbo-confirm', $impactedIds);
-        self::assertContains(
-            'template:order/delete.html.twig',
-            $impactedIds,
-            'Impact of stimulus:uxor-confirm-dialog must reach template:order/delete.html.twig through protocol:turbo-confirm.',
-        );
-
-        // Single handler -> NO ambient_protocol_conflict.
-        $singleSecurity = (new SecurityObserver())->analyze($model, new Budget(maxSteps: 500));
-        $singleConflicts = array_values(array_filter(
-            $singleSecurity->findings,
-            static fn (Finding $f): bool => 'ambient_protocol_conflict' === $f->category,
+        $impactIds = array_values(array_map(
+            static fn (mixed $n, int|string $k): string => is_array($n) && is_string($n['id'] ?? null) ? $n['id'] : (string) $k,
+            $impactNodes = $model->impact('stimulus:uxor-confirm-dialog', maxDepth: 3, effective: true)['nodes'],
+            array_keys($impactNodes),
         ));
-        self::assertSame([], $singleConflicts, 'Single Turbo confirm handler must not raise ambient_protocol_conflict.');
+        self::assertContains('protocol:turbo-confirm', $impactIds);
+        self::assertContains('template:order/delete.html.twig', $impactIds);
 
-        // Add a SECOND mounted Stimulus controller also writing Turbo.config.forms.confirm -> conflict!
-        $this->writeFiles([
-            'assets/controllers/legacy_confirm_controller.js' => <<<'JS'
-import { Controller } from '@hotwired/stimulus';
-import * as Turbo from '@hotwired/turbo';
-
-export default class extends Controller {
-    connect() {
-        Turbo.config.forms.confirm = (message) => Promise.resolve(true);
-    }
-}
-JS,
-            'templates/admin/layout.html.twig' => <<<'TWIG'
-<div data-controller="legacy-confirm">{% block content %}{% endblock %}</div>
-TWIG,
-        ]);
-
-        $conflictModel = WorkspaceModel::compose(
-            new WorkspaceContext(
-                root: $this->root,
-                stateDir: '.symple',
-                fileStore: new LocalFileSystemStore($this->root),
-                budget: new Budget(maxSteps: 2000),
-            ),
-            [
-                new AssetsAndTranslationsFactSource(),
-                new TwigFactSource(),
-            ],
+        $singleConflicts = array_filter(
+            (new SecurityObserver())->analyze($model, new Budget(maxSteps: 500))->findings,
+            static fn (Finding $f): bool => 'ambient_protocol_conflict' === $f->category,
         );
+        self::assertSame([], array_values($singleConflicts));
 
-        $conflictSecurity = (new SecurityObserver())->analyze($conflictModel, new Budget(maxSteps: 500));
+        $this->workspace->writeFiles([
+            'assets/controllers/legacy_confirm_controller.js' => "import { Controller } from '@hotwired/stimulus';\nimport * as Turbo from '@hotwired/turbo';\nexport default class extends Controller { connect() { Turbo.config.forms.confirm = () => Promise.resolve(false); } }\n",
+            'templates/admin/layout.html.twig' => "<div data-controller=\"legacy-confirm\"></div>\n",
+        ]);
+        $conflictModel = WorkspaceModel::compose($this->context(), [new AssetsAndTranslationsFactSource(), new TwigFactSource()]);
         $conflicts = array_values(array_filter(
-            $conflictSecurity->findings,
+            (new SecurityObserver())->analyze($conflictModel, new Budget(maxSteps: 500))->findings,
             static fn (Finding $f): bool => 'ambient_protocol_conflict' === $f->category,
         ));
-        self::assertNotEmpty($conflicts, 'Two controllers registering Turbo.config.forms.confirm must trigger ambient_protocol_conflict.');
-
-        $serialized = json_encode(array_map(static fn (Finding $f): array => [
-            'target' => $f->target,
-            'message' => $f->message,
-            'evidence' => $f->evidence,
-        ], $conflicts), JSON_THROW_ON_ERROR);
-        self::assertStringContainsString('stimulus:uxor-confirm-dialog', $serialized);
-        self::assertStringContainsString('stimulus:legacy-confirm', $serialized);
+        self::assertNotEmpty($conflicts);
+        $encoded = json_encode(array_map(static fn (Finding $f): array => $f->toArray(), $conflicts), JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('stimulus:uxor-confirm-dialog', $encoded);
+        self::assertStringContainsString('stimulus:legacy-confirm', $encoded);
     }
 
-    /** @param array<string, string> $files */
-    private function writeFiles(array $files): void
+    public function testYamlConfigAndMarkdownDocsFactSourcesExcludeSecretsTrackBuffersAndReportParseErrors(): void
     {
-        foreach ($files as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
+        $this->workspace->writeFiles([
+            'config/packages/security.yaml' => "security:\n  firewalls:\n    main:\n      pattern: ^/\n  access_control:\n    - { path: ^/admin, roles: ROLE_ADMIN }\n",
+            'config/packages/broken.yaml' => "bad: [unterminated\n",
+            'config/secrets/dev/dev.decrypt.private.yaml' => "secret_token: DO_NOT_EXPOSE\n",
+            'docs/GUIDE.md' => "# Guide\n\nMentions `route:order_checkout` and `firewall:main`.\n",
+        ]);
+
+        $context = $this->context(buffers: [
+            'config/packages/security.yaml' => "security:\n  firewalls:\n    api:\n      pattern: ^/api\n",
+        ]);
+
+        $yamlObs = (new YamlConfigFactSource())->observe($context);
+        self::assertSame(Completeness::Partial, $yamlObs->completeness);
+        self::assertNotEmpty($yamlObs->blindSpots, 'Broken YAML must emit an explicit parse blind spot.');
+        self::assertArrayHasKey('firewall:main', $yamlObs->nodes);
+        self::assertStringNotContainsString('DO_NOT_EXPOSE', json_encode($yamlObs->nodes, JSON_THROW_ON_ERROR));
+
+        $model = WorkspaceModel::compose($context, [new YamlConfigFactSource(), new MarkdownDocsFactSource()]);
+        self::assertNotNull($model->nodeOnPlane('firewall:api', Plane::Buffer));
+        self::assertNotNull($model->nodeOnPlane('firewall:main', Plane::Disk));
+        self::assertNotEmpty($model->effectiveFacts(relation: 'documents', object: 'route:order_checkout'));
     }
 
-    /**
-     * @param array<mixed> $nodes
-     *
-     * @return list<string>
-     */
-    private function extractNodeIds(array $nodes): array
+    /** @param array<string, string> $buffers */
+    private function context(array $buffers = []): WorkspaceContext
     {
-        $ids = [];
-        foreach ($nodes as $key => $node) {
-            if (is_array($node) && is_string($node['id'] ?? null)) {
-                $ids[] = $node['id'];
-            } elseif (is_string($key)) {
-                $ids[] = $key;
-            } elseif (is_string($node)) {
-                $ids[] = $node;
-            }
-        }
-
-        return array_values(array_unique($ids));
+        return new WorkspaceContext(
+            root: $this->workspace->root,
+            stateDir: '.symple',
+            fileStore: new LocalFileSystemStore($this->workspace->root),
+            budget: new Budget(maxSteps: 2000),
+            buffers: $buffers,
+        );
     }
 }

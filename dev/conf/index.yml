@@ -1,8 +1,8 @@
 version: 1
 description: >-
-  Machine-readable configuration graph for minspec/symple development, CI,
-  packaging, harness, behavioral contracts, and test obligations. All files
-  under dev/conf/ are excluded from shipped Composer archives.
+  Machine-readable configuration graph for minspec/symple CI lanes, archive
+  containment, development harness runtime, cross-language resolution contracts,
+  and automated test/CI bloat policy. Excluded from shipped Composer archives.
 
 nodes:
   - id: conf.ci.lanes
@@ -11,19 +11,18 @@ nodes:
     title: CI lane classification and workflow triggers
     description: >-
       Fail-closed pull-request path classification, governance docs allowlist,
-      Mago provider workflow trigger paths, and verifiable selection examples.
+      Mago/Serena provider workflow trigger paths, and verifiable examples.
     depends_on: []
     consumers:
       - tools/ci-changes.py
+      - tools/verify.py
       - .github/workflows/ci.yml
       - .github/workflows/mago-providers.yml
     enforced_by:
       - tests/test_ci_changes.py
       - dev/tests/test_config_graph.py
     ci_lanes:
-      - lint
-      - test
-      - harness
+      - verify
     tags:
       - ci
       - selection
@@ -35,36 +34,34 @@ nodes:
     category: packaging
     title: Shipped Composer archive containment and consumer defaults
     description: >-
-      Allowlist and denylist for exported Composer archives, native provider
-      version pins, Mate tool inventory, and consumer acceptance fixture rules.
+      Independent allowlist/denylist for exported Composer archives, public
+      Mate tool catalog, and consumer acceptance fixture defaults.
     depends_on: []
     consumers:
-      - tools/check-package.py
+      - dev/harness/archive.py
+      - dev/harness/consumer.py
       - tools/validate-composer.py
-      - dev/environment_acceptance.py
     enforced_by:
       - dev/tests/test_config_graph.py
-      - dev/tests/test_obligations.py
+      - dev/tests/test_verify_runner.py
     ci_lanes:
-      - lint
-      - harness
+      - verify
       - archive_consumer
       - providers
     tags:
       - packaging
       - archive
       - composer
-      - pins
     exported: false
 
   - id: conf.harness.runtime
     path: dev/conf/harness/runtime.yml
     category: harness
-    title: Development harness paths, network bounds, timeouts, and lifecycle ops
+    title: Development harness paths, network bounds, and timeouts
     description: >-
-      Shared runtime configuration for the standalone Symfony consumer harness,
-      tmux lifecycle runner, live observer, headless browser check, and Serena
-      provider acceptance probes.
+      Shared runtime configuration for the standalone Symfony consumer stack,
+      optional local tmux lifecycle runner, headless browser check, and
+      provider acceptance checks.
     depends_on:
       - conf.packaging.archive
     consumers:
@@ -72,20 +69,17 @@ nodes:
       - dev/lifecycle-tmux.py
       - dev/check-mago.py
       - dev/check-headless.py
-      - dev/environment_acceptance.py
-      - dev/tests/test_live_consumer.py
+      - dev/harness/runtime.py
+      - tools/verify.py
     enforced_by:
       - dev/tests/test_config_graph.py
       - dev/tests/test_runner.py
-      - dev/tests/test_live_consumer.py
-      - dev/tests/test_check_mago.py
     ci_lanes:
-      - harness
+      - verify
       - archive_consumer
       - providers
     tags:
       - harness
-      - tmux
       - runtime
       - providers
     exported: false
@@ -93,149 +87,54 @@ nodes:
   - id: conf.contracts.resolution
     path: dev/conf/contracts/resolution.yml
     category: contracts
-    title: Authoritative cross-language resolution priority and ambiguity contract
+    title: Authoritative cross-language resolution priority and docs expansion contract
     description: >-
-      Independent 20-kind resolution priority order, discriminating cross-kind
-      collision scenarios, explicit per-surface ambiguity promises, and shared
-      docs target expansion fixtures consumed by PHPUnit and Python.
+      Independent 20-kind resolution priority order, discriminating collision
+      scenarios, and shared 20-kind Markdown target expansion fixtures consumed
+      by PHPUnit and Python.
     depends_on: []
     consumers:
       - tests/Contract/ResolutionParityContractTest.php
+      - tests/DocsIndexTest.php
       - dev/tests/test_ports_and_contracts.py
-      - dev/testkit/contracts.py
     enforced_by:
       - tests/Contract/ResolutionParityContractTest.php
+      - tests/DocsIndexTest.php
       - dev/tests/test_ports_and_contracts.py
-      - dev/tests/test_config_graph.py
     ci_lanes:
-      - test
-      - harness
+      - verify
       - providers
     tags:
       - contracts
       - resolution
-      - ambiguity
       - cross-language
     exported: false
 
-  - id: conf.contracts.stale_binding
-    path: dev/conf/contracts/stale_binding.yml
-    category: contracts
-    title: Stale-binding experience and controlled replay contract
-    description: >-
-      Shared prepare-edit-refuse-refresh lifecycle guarantee and controlled
-      replay payloads proving obsolete successful replies and unrelated errors
-      never pass as stale-preparation refusals.
-    depends_on:
-      - conf.harness.runtime
-    consumers:
-      - dev/testkit/contracts.py
-      - dev/testkit/adapters.py
-      - dev/check-mago.py
-      - dev/tests/test_check_mago.py
-      - dev/tests/test_fault_witnesses.py
-    enforced_by:
-      - dev/tests/test_check_mago.py
-      - dev/tests/test_fault_witnesses.py
-      - dev/tests/test_config_graph.py
-    ci_lanes:
-      - harness
-      - providers
-    tags:
-      - contracts
-      - freshness
-      - stale-binding
-      - serena
-    exported: false
-
-  - id: conf.contracts.multi_plane
-    path: dev/conf/contracts/multi_plane.yml
-    category: contracts
-    title: Multi-plane overlay drift and runtime route attribution contract
-    description: >-
-      Structured overlay drift findings across Buffer, Disk, Compiled, and
-      Runtime planes, negative fault cases for missing findings or swapped
-      targets, and HTTP method-sensitive route attribution rules.
-    depends_on: []
-    consumers:
-      - tests/Contract/MultiPlaneDriftContractTest.php
-      - tests/Contract/SurfaceParityContractTest.php
-      - tests/Contract/TestKitCalibrationTest.php
-      - dev/testkit/contracts.py
-      - dev/tests/test_fault_witnesses.py
-    enforced_by:
-      - tests/Contract/MultiPlaneDriftContractTest.php
-      - tests/Contract/SurfaceParityContractTest.php
-      - tests/Contract/TestKitCalibrationTest.php
-      - dev/tests/test_fault_witnesses.py
-    ci_lanes:
-      - test
-      - harness
-    tags:
-      - contracts
-      - multi-plane
-      - drift
-      - runtime-routes
-    exported: false
-
-  - id: conf.contracts.calibration
-    path: dev/conf/contracts/calibration.yml
-    category: contracts
-    title: Product observer calibration and test-kit fault-witness catalog
-    description: >-
-      Requirements for Symple's five production observers (minimum broken and
-      valid controls, orphan-control rejection) and the declarative test-kit
-      fault-witness catalog for calibrating assertions.
-    depends_on:
-      - conf.contracts.stale_binding
-      - conf.contracts.multi_plane
-    consumers:
-      - tests/Contract/CalibrationHarnessContractTest.php
-      - tests/Contract/SurfaceParityContractTest.php
-      - tests/Contract/TestKitCalibrationTest.php
-      - dev/tests/test_fault_witnesses.py
-    enforced_by:
-      - tests/Contract/CalibrationHarnessContractTest.php
-      - tests/Contract/TestKitCalibrationTest.php
-      - dev/tests/test_fault_witnesses.py
-    ci_lanes:
-      - test
-      - harness
-    tags:
-      - contracts
-      - calibration
-      - fault-witnesses
-    exported: false
-
-  - id: conf.tests.obligations
-    path: dev/conf/tests/obligations.yml
+  - id: conf.tests.policy
+    path: dev/conf/tests/policy.yml
     category: tests
-    title: Independent behavioral obligation and adapter coverage graph
+    title: Automated test and CI bloat, zero-regex, and boundary policy
     description: >-
-      Maps every behavioral guarantee family to its authoritative contract
-      node, required adapters/surfaces, discoverable PHP and Python test
-      targets, and CI lanes so missing obligations fail visibly.
+      Declarative AST and workflow policy enforced by `tools/verify.py bloat-check`
+      to detect test/CI bloat, regex creep, fixture duplication, and workflow
+      setup redundancy automatically.
     depends_on:
       - conf.ci.lanes
       - conf.packaging.archive
       - conf.harness.runtime
       - conf.contracts.resolution
-      - conf.contracts.stale_binding
-      - conf.contracts.multi_plane
-      - conf.contracts.calibration
     consumers:
-      - dev/tests/test_obligations.py
-      - tests/Contract/ObligationCoverageTest.php
+      - dev/testkit/inventory.py
+      - dev/testkit/bloat.py
+      - tools/verify.py
     enforced_by:
-      - dev/tests/test_obligations.py
-      - tests/Contract/ObligationCoverageTest.php
+      - dev/tests/test_verify_runner.py
       - dev/tests/test_config_graph.py
     ci_lanes:
-      - test
-      - harness
+      - verify
     tags:
       - tests
-      - obligations
-      - discovery
-      - hexagonal
+      - policy
+      - bloat-check
+      - ast
     exported: false

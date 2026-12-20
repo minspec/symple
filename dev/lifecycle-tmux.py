@@ -115,10 +115,12 @@ def worker(run: Path, record: dict) -> int:
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, request_stop)
 
-    args = [sys.executable, "-u", str(SUITE), "--consumer", "--revision", record["revision"],
+    args = [sys.executable, "-u", str(SUITE), "--revision", record["revision"],
             "--target-version", record["target_version"]]
     if record["story"] == "providers":
-        args.append("--providers")
+        args.append("--providers-only")
+    else:
+        args.append("--consumer")
     state, code = "failed", 1
     process = None
     journal = run / "events.jsonl"

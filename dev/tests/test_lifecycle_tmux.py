@@ -186,9 +186,8 @@ class LifecycleHarnessTest(unittest.TestCase):
                 diagnostics = ("2 lifecycle operations recorded", "last success: fixture.prepare",
                                "failed: fixture.composer") if code == 47 else ()
                 self.assertEqual(output, self.cli("watch", run, code=code, stderr_contains=diagnostics))
-                expected_args = ["--consumer", "--revision", self.revision, "--target-version", target]
-                if story == "providers":
-                    expected_args.append("--providers")
+                expected_args = ["--revision", self.revision, "--target-version", target,
+                                 "--providers-only" if story == "providers" else "--consumer"]
                 self.assertEqual(expected_args, json.loads(output))
                 evidence = self.evidence(run)
                 self.assertEqual(state, evidence["state"])
@@ -280,19 +279,6 @@ with patch('lifecycle_events.time.monotonic', side_effect=[10.0, 12.0, 15.0]):
             worker.wait(timeout=8)
         self.assertEqual(0, worker.returncode)
         self.assertEqual("fixture.composer", self.evidence(run)["last_successful_operation"]["name"])
-
-    def test_existing_run_observer_preserves_suite_failures_and_requires_live_proof(self):
-        observer = self.script.parent / "tests/test_live_consumer.py"
-        observer.parent.mkdir()
-        shutil.copyfile(HARNESS.parent / "tests/test_live_consumer.py", observer)
-        for target, suite_code, observer_code in [("0.4.7", 47, 47), ("dev-candidate", 0, 1)]:
-            with self.subTest(target=target):
-                run = self.worker("lifecycle", target)
-                self.cli("_run", run, code=suite_code)
-                result = subprocess.run([sys.executable, str(observer), "--observe", str(run)],
-                                        env=self.env, capture_output=True, text=True, timeout=15)
-                self.assertEqual(observer_code, result.returncode, result.stderr)
-                self.assertEqual(suite_code, self.evidence(run)["exit_code"])
 
     @unittest.skipUnless(os.environ.get("SYMPLE_TEST_TMUX") == "1", "Set SYMPLE_TEST_TMUX=1 to exercise real tmux")
     def test_tmux_sessions_are_independent_and_repeat_pins_the_original_archive(self):

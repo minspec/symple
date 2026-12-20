@@ -50,7 +50,7 @@ final class ServiceResolver
         }
 
         if (!is_array($data)
-            || !in_array($data['schema_version'] ?? null, ['2', '3'], true)
+            || '3' !== ($data['schema_version'] ?? null)
             || !is_array($data['definitions'] ?? null)
             || !is_array($data['aliases'] ?? null)) {
             return $this->incomplete($normalizedQuery, 'Prepared Symfony container reference has an unsupported schema.');

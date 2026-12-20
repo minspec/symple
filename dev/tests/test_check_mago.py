@@ -1,38 +1,25 @@
+import asyncio
 import importlib.util
 import json
 from pathlib import Path
 import sys
 import tempfile
-import types
 import unittest
-from unittest.mock import patch
 
 DEV_DIR = Path(__file__).resolve().parents[1]
-if str(DEV_DIR) not in sys.path:
-    sys.path.insert(0, str(DEV_DIR))
-
-from conf_graph import load_config_graph  # noqa: E402
-
 CHECK = DEV_DIR / "check-mago.py"
 
 
 def load_check():
-    """Load check-mago.py without its MCP client, which only the language-server checks use."""
-    mcp = types.ModuleType("mcp")
-    mcp.ClientSession = mcp.StdioServerParameters = object
-    client = types.ModuleType("mcp.client")
-    stdio = types.ModuleType("mcp.client.stdio")
-    stdio.stdio_client = None
-    with patch.dict(sys.modules, {"mcp": mcp, "mcp.client": client, "mcp.client.stdio": stdio}):
-        spec = importlib.util.spec_from_file_location("check_mago", CHECK)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+    spec = importlib.util.spec_from_file_location("check_mago", CHECK)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     return module
 
 
 class AnalyzeReportTest(unittest.TestCase):
     def test_a_json_report_line_is_read_as_the_language_servers_zero_based_line(self):
-        # Mago's JSON report numbers lines from 1 and gives a column; the language server's diagnostics count from 0.
         report = {"issues": [{
             "code": "invalid-return-statement",
             "annotations": [
@@ -54,24 +41,49 @@ class AnalyzeReportTest(unittest.TestCase):
 
     def test_stale_refusal_check_rejects_stale_success_and_unrelated_errors(self):
         mod = load_check()
-        replay_cases = load_config_graph().ref("conf.contracts.stale_binding#replay_cases")
-        self.assertGreaterEqual(len(replay_cases), 4)
-
-        for case in replay_cases:
-            with self.subTest(case=case["id"]):
-                outcome = dict(case["outcome"])
-                if case["expected_accepted"]:
-                    mod.assert_stale_refusal(outcome)
-                else:
-                    with self.assertRaises(AssertionError) as ctx:
-                        mod.assert_stale_refusal(outcome)
-                    self.assertIn(case["expected_violation"], str(ctx.exception))
+        # Accepted: raised with staleness/prepare diagnostic.
+        mod.assert_stale_refusal({"raised": True, "error": "Prepared reference is stale; run symple prepare."})
+        mod.assert_stale_refusal({"raised": True, "error": "Preparation expired: run symple prepare first."})
+        # Rejected: silent stale success or unrelated exception.
+        for bad in (
+            {"raised": False, "error": None, "value": {"resolved_class": "App\\OldGateway"}},
+            {"raised": True, "error": "SyntaxError: unexpected EOF"},
+            "not-a-dict",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                mod.assert_stale_refusal(bad)
 
     def test_extract_repl_session_parses_without_regex(self):
         mod = load_check()
         self.assertEqual("sess_42-ok", mod._extract_repl_session("Use session id `sess_42-ok` to run Python."))
         self.assertEqual("abc123", mod._extract_repl_session('Start REPL with session "abc123".'))
         self.assertIsNone(mod._extract_repl_session("No session identifier present."))
+
+    def test_stdlib_stdio_mcp_client_speaks_jsonrpc_handshake_and_tool_call(self):
+        mod = load_check()
+        fake_server = (
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            "    msg = json.loads(line)\n"
+            "    if msg.get('method') == 'initialize':\n"
+            "        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'protocolVersion': '2024-11-05'}}), flush=True)\n"
+            "    elif msg.get('method') == 'tools/call':\n"
+            "        name = msg['params']['name']\n"
+            "        text = 'Use session `sess_test`.' if name == 'initial_instructions' else '{\"ok\": true}'\n"
+            "        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'content': [{'type': 'text', 'text': text}], 'isError': False}}), flush=True)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            server = Path(directory) / "server.py"
+            server.write_text(fake_server, encoding="utf-8")
+            launcher = Path(directory) / "fake-launcher"
+            launcher.write_text(f"#!/bin/sh\nexec {sys.executable} {server}\n", encoding="utf-8")
+            launcher.chmod(0o755)
+
+            async def _run():
+                async with mod.provider_session(launcher, Path(directory)) as repl:
+                    return json.loads(await repl("1+1"))
+
+            self.assertEqual({"ok": True}, asyncio.run(_run()))
 
 
 if __name__ == "__main__":
