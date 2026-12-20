@@ -16,6 +16,7 @@ final class SymfonyGraph
     public const VALID_KINDS = [
         'service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute',
         'entity', 'permission', 'form', 'component', 'config', 'parameter',
+        'translation', 'stimulus', 'workflow', 'firewall', 'env_var', 'test',
     ];
     public const VALID_DIRECTIONS = ['in', 'out', 'both'];
 
@@ -23,17 +24,23 @@ final class SymfonyGraph
         'route' => 0,
         'template' => 1,
         'component' => 2,
-        'event' => 3,
-        'command' => 4,
-        'message' => 5,
-        'entity' => 6,
-        'form' => 7,
-        'permission' => 8,
-        'config' => 9,
-        'parameter' => 10,
-        'attribute' => 11,
-        'service' => 12,
-        'symbol' => 13,
+        'stimulus' => 3,
+        'event' => 4,
+        'command' => 5,
+        'message' => 6,
+        'entity' => 7,
+        'workflow' => 8,
+        'form' => 9,
+        'permission' => 10,
+        'firewall' => 11,
+        'translation' => 12,
+        'config' => 13,
+        'parameter' => 14,
+        'env_var' => 15,
+        'test' => 16,
+        'attribute' => 17,
+        'service' => 18,
+        'symbol' => 19,
     ];
 
     private readonly PreparationSnapshot $snapshot;

@@ -34,6 +34,8 @@ final class PreparationSnapshot
             'worker' => $directory.'/worker.php',
             'reference' => $directory.'/container-reference.dev.json',
             'graph' => $directory.'/symfony-graph.dev.json',
+            'evolution' => $directory.'/evolution-ledger.jsonl',
+            'invariants' => $directory.'/invariants.json',
             'manifest' => $directory.'/preparation.json',
             'lock' => $directory.'/.prepare.lock',
         ];
@@ -238,7 +240,7 @@ PHP;
         return [
             $paths['config'] => self::NATIVE_CONFIG,
             $paths['worker'] => $renderedWorker,
-            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
+            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/evolution-ledger.jsonl\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n",
         ];
     }
 
@@ -295,6 +297,7 @@ PHP;
         $composer = $this->readJson($root, 'composer.json', 16 * 1024 * 1024);
         $inputs = [
             'composer.json', 'composer.lock', 'bin/console', 'config', 'src', 'templates', 'tests',
+            'translations', 'assets/controllers',
             $magoConfig, $paths['config'], $paths['worker'], $vendor.'/autoload.php',
             $vendor.'/composer', $vendor.'/carthage-software/mago/composer/src',
             $vendor.'/byte-kitsune/mago-symfony-wiring/src',
@@ -340,9 +343,60 @@ PHP;
         if (null !== $configOverride) {
             $entries[$paths['config']] = hash('sha256', $configOverride);
         }
+        // Track ONLY declared variable key names from root `.env` template (NEVER values or `.env.*` files).
+        $entries['env_keys:.env'] = self::envTemplateKeys($root);
         ksort($entries, SORT_STRING);
 
         return ['sha256' => hash('sha256', self::json($entries)), 'files' => count($entries), 'bytes' => $bytes];
+    }
+
+    /**
+     * Extract ONLY declared variable key names from the root `.env` template file.
+     * Values, comments, `.env.local`, and all other `.env.*` files are never read or hashed.
+     *
+     * @return list<string>|null
+     */
+    public static function envTemplateKeys(string $root): ?array
+    {
+        $envFile = rtrim($root, '/').'/.env';
+        if (!file_exists($envFile) || is_link($envFile) || !is_file($envFile) || !is_readable($envFile)) {
+            return null;
+        }
+        $canonicalRoot = realpath($root);
+        $canonicalEnv = realpath($envFile);
+        if (false === $canonicalRoot || false === $canonicalEnv || $canonicalEnv !== rtrim($canonicalRoot, '/').'/.env') {
+            return null;
+        }
+        $size = filesize($envFile);
+        if (false === $size || $size > 256 * 1024) {
+            return null;
+        }
+        $lines = file($envFile, FILE_IGNORE_NEW_LINES);
+        if (!is_array($lines)) {
+            return null;
+        }
+        $declared = [];
+        foreach ($lines as $line) {
+            $trimmed = ltrim($line);
+            if ('' === $trimmed || str_starts_with($trimmed, '#')) {
+                continue;
+            }
+            if (str_starts_with($trimmed, 'export ')) {
+                $trimmed = ltrim(substr($trimmed, 7));
+            }
+            $eq = strpos($trimmed, '=');
+            if (false === $eq || $eq < 1) {
+                continue;
+            }
+            $key = trim(substr($trimmed, 0, $eq));
+            if ('' !== $key && strspn($key, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_') === strlen($key)) {
+                $declared[$key] = true;
+            }
+        }
+        $keys = array_keys($declared);
+        sort($keys, SORT_STRING);
+
+        return $keys;
     }
 
     private function collect(string $root, string $relative, string $vendor, string $stateTop, array &$entries, int &$bytes, array &$seen): void

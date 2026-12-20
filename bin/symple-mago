@@ -65,7 +65,7 @@ done
 command=${1:-}
 
 cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.61.0-php8.6.0}
-serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-12}
+serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-13}
 
 prepare_provider() {
     if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then

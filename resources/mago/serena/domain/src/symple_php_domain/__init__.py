@@ -42,6 +42,16 @@ from .graph import (
     search_graph_nodes,
     traverse_graph,
 )
+from .intelligence import (
+    intel_anomalies,
+    intel_briefing,
+    intel_domains,
+    intel_evolution,
+    intel_invariants,
+    intel_simulate,
+    intel_trace,
+    refactor_cross_layer,
+)
 from .models import (
     OPERATION_CONTRACTS,
     Diagnostic,
@@ -109,6 +119,13 @@ __all__ = [
     "doc_references_for_targets",
     "graph_summary",
     "insert_doc_section",
+    "intel_anomalies",
+    "intel_briefing",
+    "intel_domains",
+    "intel_evolution",
+    "intel_invariants",
+    "intel_simulate",
+    "intel_trace",
     "is_php_path",
     "is_project_code_authorized",
     "is_symfony_config_path",
@@ -124,6 +141,7 @@ __all__ = [
     "query_twig_ast",
     "query_yaml_ast",
     "read_doc_section",
+    "refactor_cross_layer",
     "replace_doc_section",
     "require_project_trust",
     "reset_project_code_authorization",

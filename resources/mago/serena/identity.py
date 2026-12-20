@@ -19,6 +19,7 @@ import symple_php_domain.diagnostics
 import symple_php_domain.docs
 import symple_php_domain.freshness
 import symple_php_domain.graph
+import symple_php_domain.intelligence
 import symple_php_domain.models
 import symple_php_domain.positions
 import symple_php_domain.symfony
@@ -28,6 +29,7 @@ import symple_serena_backend.backend
 import symple_serena_backend.composite_ls
 import symple_serena_backend.docs_api
 import symple_serena_backend.freshness
+import symple_serena_backend.intel_api
 import symple_serena_backend.lsp_api
 import symple_serena_backend.symfony_api
 
@@ -95,6 +97,7 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
             symple_php_domain.docs,
             symple_php_domain.freshness,
             symple_php_domain.graph,
+            symple_php_domain.intelligence,
             symple_php_domain.models,
             symple_php_domain.positions,
             symple_php_domain.symfony,
@@ -109,6 +112,7 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
             symple_serena_backend.composite_ls,
             symple_serena_backend.docs_api,
             symple_serena_backend.freshness,
+            symple_serena_backend.intel_api,
             symple_serena_backend.lsp_api,
             symple_serena_backend.symfony_api,
         )

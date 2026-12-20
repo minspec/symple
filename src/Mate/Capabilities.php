@@ -105,14 +105,14 @@ final class Capabilities
     /**
      * @param string $action      Graph action: summary, search, node, neighbors, or impact (blast radius).
      * @param string $query       Semantic node ID (e.g. route:app_home, service:App\Contract, entity:App\Entity\Order, template:base.html.twig, config:config/packages/framework.yaml#framework) or search substring.
-     * @param string $kind        Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter.
+     * @param string $kind        Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, parameter, translation, stimulus, workflow, firewall, env_var, or test.
      * @param string $direction   Traversal direction for neighbors: in, out, or both.
-     * @param string $edgeKinds   Optional comma-separated edge kinds (e.g. injects,aliases,calls,handled_by,renders,extends,references_route,listens_to,has_attribute,relates_to,requires_permission,uses_form,uses_component,configures).
+     * @param string $edgeKinds   Optional comma-separated edge kinds (e.g. injects,aliases,calls,handled_by,renders,extends,references_route,listens_to,has_attribute,relates_to,requires_permission,uses_form,uses_component,configures,uses_translation,uses_stimulus,governs_entity,governed_by_firewall,uses_env_var,tests_target).
      * @param int    $depth       Traversal depth (1-6; 0 uses action default: 1 for neighbors, 3 for impact).
      * @param int    $limit       Maximum nodes returned (1-200).
      * @param bool   $includeDocs Include live Markdown documentation cross-references on node/neighbors/impact results.
      */
-    #[MateTool('symple_graph', description: 'Traverse the compiled Symfony semantic graph by node ID (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references, without regex scanning or cursor offsets.')]
+    #[MateTool('symple_graph', description: 'Traverse the 20-kind compiled Symfony semantic graph by node ID (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters, translations, stimulus, workflows, firewalls, env_vars, tests) with live doc cross-references, without regex scanning or cursor offsets.')]
     public function graph(
         string $action = 'summary',
         string $query = '',
@@ -228,6 +228,71 @@ final class Capabilities
             'value' => $value,
             'path' => $path,
             'limit' => $limit,
+        ]));
+    }
+
+    /**
+     * @param string $action   Intelligence action: briefing, anomalies, domains, trace, simulate, evolution, or invariants.
+     * @param string $query    Target semantic node ID or file path (for trace or simulate).
+     * @param string $targets  Comma-separated semantic node IDs or project-relative file paths for simulate.
+     * @param string $severity Optional severity filter for anomalies: high, medium, or low.
+     * @param string $category Optional category filter for anomalies (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle).
+     * @param int    $depth    Traversal depth (1-6; 0 uses action default: 6 for trace, 3 for simulate).
+     * @param int    $limit    Maximum results (0 uses action default: 50 for anomalies, 10 for evolution).
+     * @param bool   $check    Enforce architectural invariants (returns status=incomplete when violations exist).
+     */
+    #[MateTool('symple_intel', description: 'Proactive whole-application intelligence: architectural briefing, 12 cross-plane anomaly detectors, bounded-context domain clustering, full multi-layer execution traces, pre-flight change simulation with exact required tests, temporal evolution deltas, and architectural invariant gates.')]
+    public function intel(
+        string $action = 'briefing',
+        string $query = '',
+        string $targets = '',
+        string $severity = '',
+        string $category = '',
+        int $depth = 0,
+        int $limit = 0,
+        bool $check = false,
+    ): string {
+        $args = [
+            'project_root' => $this->projectRoot,
+            'action' => $action,
+            'query' => $query,
+            'targets' => $targets,
+            'severity' => $severity,
+            'category' => $category,
+            'check' => $check,
+        ];
+        if (0 !== $depth) {
+            $args['depth'] = $depth;
+        }
+        if (0 !== $limit) {
+            $args['limit'] = $limit;
+        }
+
+        return ResponseEncoder::encodeUntrusted($this->operations->run('intel', $args));
+    }
+
+    /**
+     * @param string $action             Refactor action: rename-route, rename-template, or rename-parameter.
+     * @param string $from               Existing route name, logical template path, or parameter name.
+     * @param string $to                 New route name, logical template path, or parameter name.
+     * @param bool   $apply              Apply edits transactionally to disk (false returns AST-verified dry-run preview).
+     * @param bool   $acknowledgeDynamic Allow apply when dynamic expressions exist in the semantic graph or AST.
+     */
+    #[MateTool('symple_refactor', description: 'Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter). Defaults to dry-run preview.')]
+    public function refactor(
+        string $action,
+        string $from,
+        string $to,
+        bool $apply = false,
+        bool $acknowledgeDynamic = false,
+    ): string {
+        return ResponseEncoder::encodeUntrusted($this->operations->run('refactor', [
+            'project_root' => $this->projectRoot,
+            'action' => $action,
+            'from' => $from,
+            'to' => $to,
+            'apply' => $apply,
+            'acknowledge_dynamic' => $acknowledgeDynamic,
         ]));
     }
 

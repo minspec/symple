@@ -152,14 +152,15 @@ final class SymfonyPreparation
                 $root,
                 $root.'/'.$temporary.'/twig.json',
             );
-            $graph = PreparationSnapshot::json((new SymfonyGraphBuilder())->build(
+            $graphData = (new SymfonyGraphBuilder())->build(
                 $root,
                 is_array($containerData) ? $containerData : [],
                 $routes,
                 $events,
                 $messenger,
                 $twigDebug,
-            ));
+            );
+            $graph = PreparationSnapshot::json($graphData);
 
             $after = $this->snapshot->snapshot($root, $vendor, $activeConfig, $stateDir, $magoConfig);
             if (!hash_equals($before['sha256'], $after['sha256'])
@@ -191,6 +192,29 @@ final class SymfonyPreparation
             }
             $this->publish($root, $stateDir, $paths, $paths['manifest'], PreparationSnapshot::json($manifest), $changes);
 
+            $evolution = null;
+            try {
+                $intel = new ApplicationIntelligence($this->inspector);
+                $ecosystem = $intel->detectEcosystem($root);
+                $anomalies = $intel->detectAnomalies($root, $stateDir, $graphData, $ecosystem);
+                $recorded = (new EvolutionLedger())->record(
+                    $root,
+                    $stateDir,
+                    $id,
+                    $manifest['graph_sha256'],
+                    $graphData,
+                    $ecosystem,
+                    $anomalies,
+                );
+                $evolution = [
+                    'recorded_at' => $recorded['recorded_at'] ?? null,
+                    'anomaly_counts' => $recorded['anomaly_counts'] ?? null,
+                    'delta' => $recorded['delta'] ?? null,
+                ];
+            } catch (\Throwable) {
+                // Evolution ledger recording is additive and never blocks preparation publication.
+            }
+
             return array_replace($result, [
                 'status' => 'completed',
                 'state' => 'ready',
@@ -201,6 +225,7 @@ final class SymfonyPreparation
                 'summary' => 'Prepared sanitized Symfony development-container facts and enabled the wiring worker.',
                 'changes' => array_values($changes),
                 'source_files' => $after['files'],
+                'evolution' => $evolution,
                 'next_steps' => [
                     'Ensure '.$magoConfig.' extends "'.$paths['config'].'".',
                     'The packaged Serena graph interface restarts its language server for this preparation.',
@@ -360,12 +385,14 @@ final class SymfonyPreparation
                 'worker' => $paths['worker'],
                 'reference' => $paths['reference'],
                 'graph' => $paths['graph'],
+                'evolution' => $paths['evolution'],
+                'invariants' => $paths['invariants'],
                 'manifest' => $paths['manifest'],
             ],
             'inputs_scope' => [
-                'Application src/config/templates/tests and Composer autoload paths, Composer metadata, SDK/wiring source, root Mago config, and owned Mago configuration.',
+                'Application src/config/templates/tests/translations/assets/controllers and Composer autoload paths, Composer metadata, SDK/wiring source, root Mago config, and owned Mago configuration.',
                 'Imported service or Mago configuration outside those tracked paths requires an explicit refresh after changes.',
-                'Environment variables, .env files and Symfony’s secrets directory are not inspected. Prepare again after runtime environment changes.',
+                'Environment variable values, .env.local/override files and Symfony’s secrets directory are not inspected (only root .env template key names are tracked). Prepare again after runtime environment changes.',
                 'Compiled facts describe the dev container; profiles and logs remain historical observations.',
             ],
             'next_steps' => ['Run symple prepare --trust-project-code in the application’s PHP environment.'],

@@ -27,9 +27,11 @@ final class OperationCommand extends Command
             'environment' => 'Inspect development capabilities and optionally probe native entry points.',
             'prepare' => 'Refresh sanitized compiled Symfony wiring for Mago/Serena.',
             'resolve-service' => 'Resolve a Symfony service ID, interface alias, or class binding from fresh prepared container facts.',
-            'graph' => 'Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters) with live doc cross-references.',
+            'graph' => 'Traverse Symple’s 20-kind compiled Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes, entities, permissions, forms, components, config, parameters, translations, stimulus, workflows, firewalls, env_vars, tests) with live doc cross-references.',
             'docs' => 'Navigate, search, verify links, find semantic references, and edit project Markdown docs by heading AST without regex.',
             'ast' => 'Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\\Node), and YAML config trees without regex.',
+            'intel' => 'Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, temporal evolution ledger, and invariant gates.',
+            'refactor' => 'Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter).',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
         })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text')
@@ -68,7 +70,7 @@ final class OperationCommand extends Command
         if ('graph' === $this->operation) {
             $this->addArgument('action', InputArgument::OPTIONAL, 'summary, search, node, neighbors, or impact', 'summary')
                 ->addArgument('query', InputArgument::OPTIONAL, 'Semantic node ID (e.g. route:app_home, service:App\\Contract, entity:App\\Entity\\Order, template:base.html.twig) or search term', '')
-                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, or parameter', '')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'Optional node kind filter: service, symbol, route, template, event, command, message, attribute, entity, permission, form, component, config, parameter, translation, stimulus, workflow, firewall, env_var, or test', '')
                 ->addOption('direction', null, InputOption::VALUE_REQUIRED, 'Traversal direction for neighbors: in, out, or both', 'both')
                 ->addOption('edge', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Optional edge kind filter (repeatable)', [])
                 ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)', '')
@@ -102,6 +104,23 @@ final class OperationCommand extends Command
                 ->addOption('path', null, InputOption::VALUE_REQUIRED, 'Project-relative file or directory scope (defaults to src, templates, or config)', '')
                 ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 50);
         }
+        if ('intel' === $this->operation) {
+            $this->addArgument('action', InputArgument::OPTIONAL, 'briefing, anomalies, domains, trace, simulate, evolution, or invariants', 'briefing')
+                ->addArgument('query', InputArgument::OPTIONAL, 'Target semantic node ID or file path (for trace or simulate)', '')
+                ->addOption('targets', null, InputOption::VALUE_REQUIRED, 'Comma-separated semantic node IDs or project-relative file paths for simulate', '')
+                ->addOption('severity', null, InputOption::VALUE_REQUIRED, 'Filter anomalies by severity: high, medium, or low', '')
+                ->addOption('category', null, InputOption::VALUE_REQUIRED, 'Filter anomalies by category (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle)', '')
+                ->addOption('depth', null, InputOption::VALUE_REQUIRED, 'Traversal depth (1–6; defaults to 6 for trace, 3 for simulate)', '')
+                ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200 for anomalies; 1–100 for evolution)', '')
+                ->addOption('check', null, InputOption::VALUE_NONE, 'Enforce architectural invariants (exit code 2 / status=incomplete when violations exist)');
+        }
+        if ('refactor' === $this->operation) {
+            $this->addArgument('action', InputArgument::REQUIRED, 'rename-route, rename-template, or rename-parameter')
+                ->addArgument('from', InputArgument::REQUIRED, 'Existing route name, logical template path, or parameter name')
+                ->addArgument('to', InputArgument::REQUIRED, 'New route name, logical template path, or parameter name')
+                ->addOption('apply', null, InputOption::VALUE_NONE, 'Execute the AST-verified transactional refactor on disk (defaults to dry-run preview)')
+                ->addOption('acknowledge-dynamic', null, InputOption::VALUE_NONE, 'Permit apply even when dynamic expressions exist in the semantic graph or AST');
+        }
         if ('browser-diagnostics' === $this->operation) {
             $this->addArgument('path', InputArgument::OPTIONAL, 'Project-relative path to browser-diagnostics.json (defaults to extra.symple.browser-output)', '');
         }
@@ -115,7 +134,7 @@ final class OperationCommand extends Command
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
             'compose-service', 'application-root', 'direction', 'depth', 'path', 'heading', 'after', 'body',
             'level', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
-            'key-path', 'value',
+            'key-path', 'value', 'targets', 'severity', 'category', 'check', 'acknowledge-dynamic',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
                 $arguments[str_replace('-', '_', $name)] = $input->getOption($name);
@@ -147,13 +166,25 @@ final class OperationCommand extends Command
         if ($this->getDefinition()->hasArgument('path')) {
             $arguments['path'] = (string) $input->getArgument('path');
         }
+        if ($this->getDefinition()->hasArgument('from')) {
+            $arguments['from'] = (string) $input->getArgument('from');
+        }
+        if ($this->getDefinition()->hasArgument('to')) {
+            $arguments['to'] = (string) $input->getArgument('to');
+        }
         $format = $input->getOption('format');
         $invalid = !in_array($format, ['text', 'json'], true);
-        if (isset($arguments['limit']) && false === filter_var($arguments['limit'], FILTER_VALIDATE_INT)) {
+        if (isset($arguments['limit']) && '' !== $arguments['limit'] && false === filter_var($arguments['limit'], FILTER_VALIDATE_INT)) {
             $invalid = true;
+        }
+        if (isset($arguments['limit']) && '' === $arguments['limit']) {
+            unset($arguments['limit']);
         }
         if (isset($arguments['depth']) && '' !== $arguments['depth'] && false === filter_var($arguments['depth'], FILTER_VALIDATE_INT)) {
             $invalid = true;
+        }
+        if (isset($arguments['depth']) && '' === $arguments['depth']) {
+            unset($arguments['depth']);
         }
         if (isset($arguments['level']) && '' !== $arguments['level'] && false === filter_var($arguments['level'], FILTER_VALIDATE_INT)) {
             $invalid = true;

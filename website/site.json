@@ -45,7 +45,7 @@
             { "term": "Package", "value": "`minspec/symple` (`type: composer-plugin`)" },
             { "term": "PHP & Symfony", "value": "PHP 8.4+, Symfony 7.4 LTS or 8.x" },
             { "term": "Executables", "value": "`vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`" },
-            { "term": "Mate tools", "value": "`symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_graph`, `symple_docs`, `symple_ast`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`" },
+            { "term": "Mate tools", "value": "`symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_intel`, `symple_refactor`, `symple_graph`, `symple_docs`, `symple_ast`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`" },
             { "term": "Mate skills", "value": "`mate-symple-setup`, `mate-symple-build`, `mate-symple-verify`" }
         ]
     },
