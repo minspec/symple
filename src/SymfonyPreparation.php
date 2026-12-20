@@ -392,7 +392,7 @@ final class SymfonyPreparation
             'inputs_scope' => [
                 'Application src/config/templates/tests/translations/assets/controllers and Composer autoload paths, Composer metadata, SDK/wiring source, root Mago config, and owned Mago configuration.',
                 'Imported service or Mago configuration outside those tracked paths requires an explicit refresh after changes.',
-                'Environment variables, .env files and Symfony’s secrets directory are not inspected. Prepare again after runtime environment changes.',
+                'Environment variable values, .env.local/override files and Symfony’s secrets directory are not inspected (only root .env template key names are tracked). Prepare again after runtime environment changes.',
                 'Compiled facts describe the dev container; profiles and logs remain historical observations.',
             ],
             'next_steps' => ['Run symple prepare --trust-project-code in the application’s PHP environment.'],

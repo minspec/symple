@@ -261,10 +261,10 @@ final class Capabilities
             'category' => $category,
             'check' => $check,
         ];
-        if ($depth > 0) {
+        if (0 !== $depth) {
             $args['depth'] = $depth;
         }
-        if ($limit > 0) {
+        if (0 !== $limit) {
             $args['limit'] = $limit;
         }
 

@@ -322,6 +322,50 @@ final class ApplicationIntelligenceTest extends TestCase
         self::assertSame('stale', $afterController['state']);
     }
 
+    public function testPreparationFreshnessTracksEnvTemplateKeysOnlyAndRejectsNegativeMateIntelArgs(): void
+    {
+        $this->prepareRichApplication();
+        $snapshot = new PreparationSnapshot();
+        self::assertTrue($snapshot->readiness($this->root)['fresh']);
+
+        $envPath = $this->root.'/.env';
+        $originalEnv = (string) file_get_contents($envPath);
+
+        // 1. Value-only change in .env MUST remain fresh (values are never hashed).
+        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=pk_test_rotated_value\n");
+        self::assertTrue($snapshot->readiness($this->root)['fresh'], 'Value-only change in .env must not invalidate preparation.');
+
+        // 2. Editing .env.local MUST remain fresh (local secrets are never inspected).
+        file_put_contents($this->root.'/.env.local', "STRIPE_KEY=ANOTHER_SECRET\nNEW_LOCAL_ONLY_KEY=secret\n");
+        self::assertTrue($snapshot->readiness($this->root)['fresh'], '.env.local changes must remain excluded.');
+
+        // 3. Adding a new key declaration in .env MUST mark preparation stale.
+        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=pk_test_rotated_value\nMISSING_WEBHOOK_SECRET=placeholder\n");
+        $afterAdd = $snapshot->readiness($this->root);
+        self::assertFalse($afterAdd['fresh'], 'Adding a key declaration to .env must invalidate preparation freshness.');
+        self::assertSame('stale', $afterAdd['state']);
+
+        // 4. Removing a declared key from .env MUST also mark preparation stale.
+        file_put_contents($envPath, "APP_ENV=dev\n");
+        $afterRemove = $snapshot->readiness($this->root);
+        self::assertFalse($afterRemove['fresh'], 'Removing a key declaration from .env must invalidate preparation freshness.');
+        self::assertSame('stale', $afterRemove['state']);
+
+        // 5. Restoring the exact key set returns to fresh even with a different value.
+        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=different_placeholder\n");
+        self::assertTrue($snapshot->readiness($this->root)['fresh']);
+
+        // 6. Negative depth or negative limit via Mate symple_intel MUST fail with invalid_input.
+        $mate = new Capabilities($this->operations, $this->root);
+        $negDepth = ResponseEncoder::decode($mate->intel(action: 'trace', query: 'route:order_submit', depth: -1))['untrusted_data'];
+        self::assertSame('failed', $negDepth['status'], 'Mate symple_intel must reject negative depth.');
+        self::assertSame('invalid_input', $negDepth['error']['type']);
+
+        $negLimit = ResponseEncoder::decode($mate->intel(action: 'anomalies', limit: -1))['untrusted_data'];
+        self::assertSame('failed', $negLimit['status'], 'Mate symple_intel must reject negative limit.');
+        self::assertSame('invalid_input', $negLimit['error']['type']);
+    }
+
     /** @return array<string, mixed> */
     private function prepareRichApplication(bool $workerMode = false): array
     {

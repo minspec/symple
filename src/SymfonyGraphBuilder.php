@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Preparation\PreparationSnapshot;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\AttributeGroup;
@@ -2282,30 +2283,7 @@ final class SymfonyGraphBuilder
      */
     private function annotateEnvVarDeclarations(string $root, array &$nodes, callable $addNode): void
     {
-        $envFile = $root.'/.env';
-        $declared = [];
-        if (is_file($envFile) && !is_link($envFile) && is_readable($envFile) && (int) filesize($envFile) <= 256 * 1024) {
-            $lines = file($envFile, FILE_IGNORE_NEW_LINES);
-            if (is_array($lines)) {
-                foreach ($lines as $line) {
-                    $trimmed = ltrim($line);
-                    if ('' === $trimmed || str_starts_with($trimmed, '#')) {
-                        continue;
-                    }
-                    if (str_starts_with($trimmed, 'export ')) {
-                        $trimmed = ltrim(substr($trimmed, 7));
-                    }
-                    $eq = strpos($trimmed, '=');
-                    if (false === $eq || $eq < 1) {
-                        continue;
-                    }
-                    $key = trim(substr($trimmed, 0, $eq));
-                    if ('' !== $key && strspn($key, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_') === strlen($key)) {
-                        $declared[$key] = true;
-                    }
-                }
-            }
-        }
+        $declared = array_fill_keys(PreparationSnapshot::envTemplateKeys($root) ?? [], true);
 
         foreach ($nodes as $nodeId => $node) {
             if (($node['kind'] ?? null) !== 'env_var') {
