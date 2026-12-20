@@ -106,13 +106,31 @@ final class LocalFileSystemStore implements FileStore
             throw new \RuntimeException('Target directory escapes project root: '.$rel);
         }
 
+        $existingMode = null;
+        if (file_exists($full) && is_file($full)) {
+            clearstatcache(true, $full);
+            $perms = fileperms($full);
+            if (false !== $perms) {
+                $existingMode = $perms & 07777;
+            }
+        }
+        $isJournalFile = str_starts_with(basename($rel), '.refactor-journal-');
+
         $tmp = $dir.'/.symple-tmp-'.bin2hex(random_bytes(8));
         $handle = fopen($tmp, 'xb');
         if (false === $handle) {
             throw new \RuntimeException('Cannot create temporary staging file for: '.$rel);
         }
         try {
-            chmod($tmp, 0644);
+            // Restrict permissions BEFORE writing any bytes to disk:
+            // - recovery journals are always owner-only (0600),
+            // - existing target files retain their exact file mode (e.g. 0600 or 0755),
+            // - other new files keep the umask-respecting mode created by fopen().
+            if ($isJournalFile) {
+                chmod($tmp, 0600);
+            } elseif (null !== $existingMode) {
+                chmod($tmp, $existingMode);
+            }
             if (fwrite($handle, $content) !== strlen($content) || !fflush($handle)) {
                 throw new \RuntimeException('Failed to flush staged file for: '.$rel);
             }
@@ -191,8 +209,13 @@ final class LocalFileSystemStore implements FileStore
             if (is_link($current)) {
                 throw new \RuntimeException('Directory component is a symlink: '.$rel);
             }
-            if (!is_dir($current) && !mkdir($current, 0755) && !is_dir($current)) {
+            $isPrivate = '.refactor-journals' === $part;
+            $mode = $isPrivate ? 0700 : 0755;
+            if (!is_dir($current) && !mkdir($current, $mode) && !is_dir($current)) {
                 throw new \RuntimeException('Failed to create directory: '.$rel);
+            }
+            if ($isPrivate) {
+                @chmod($current, 0700);
             }
         }
     }

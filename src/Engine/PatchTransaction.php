@@ -19,6 +19,7 @@ use Minspec\Symple\Contract\TransactionResult;
 final class PatchTransaction
 {
     private const JOURNAL_PREFIX = '.refactor-journal-';
+    private const PRIVATE_JOURNAL_SUBDIR = '.refactor-journals';
 
     public function __construct(
         private readonly FileStore $fileStore,
@@ -44,13 +45,32 @@ final class PatchTransaction
     public function commit(PatchPlan $plan, bool $acknowledgeBlindSpots = false): TransactionResult
     {
         $pending = $this->pendingJournals();
-        if ([] !== $pending) {
+        $blockingPending = [];
+        foreach ($pending as $pendingPath) {
+            if ('committed' === $this->readJournalState($pendingPath)) {
+                try {
+                    $this->fileStore->remove($pendingPath);
+                    continue;
+                } catch (\Throwable $e) {
+                    return new TransactionResult(
+                        status: TransactionResult::STATUS_REFUSED,
+                        applied: false,
+                        recoveryPending: false,
+                        journalPath: $pendingPath,
+                        errors: ['Refused commit: previously committed journal could not be cleaned up at '.$pendingPath.' (do not roll back): '.$e->getMessage()],
+                        plan: $plan,
+                    );
+                }
+            }
+            $blockingPending[] = $pendingPath;
+        }
+        if ([] !== $blockingPending) {
             return new TransactionResult(
                 status: TransactionResult::STATUS_REFUSED,
                 applied: false,
                 recoveryPending: true,
-                journalPath: $pending[0],
-                errors: ['Refused commit: pending refactor recovery journal exists at '.$pending[0].'. Run recover() first.'],
+                journalPath: $blockingPending[0],
+                errors: ['Refused commit: pending refactor recovery journal exists at '.$blockingPending[0].'. Run recover() first.'],
                 plan: $plan,
             );
         }
@@ -163,12 +183,14 @@ final class PatchTransaction
             ];
         }
 
-        // Write durable pre-commit journal BEFORE touching any target file.
+        // Write durable pre-commit journal inside a private 0700 directory BEFORE touching any target file.
         $txId = bin2hex(random_bytes(8));
-        $journalPath = rtrim($this->journalDirectory, '/').'/'.self::JOURNAL_PREFIX.$txId.'.json';
+        $privateDir = rtrim($this->journalDirectory, '/').'/'.self::PRIVATE_JOURNAL_SUBDIR;
+        $journalPath = $privateDir.'/'.self::JOURNAL_PREFIX.$txId.'.json';
         $journalPayload = [
             'schema_version' => 1,
             'tx_id' => $txId,
+            'state' => 'pending',
             'created_at' => gmdate('c'),
             'writes' => array_map(static fn (array $s): array => [
                 'path' => $s['path'],
@@ -183,7 +205,7 @@ final class PatchTransaction
             ], $moveSnapshots),
         ];
 
-        $this->fileStore->mkdir($this->journalDirectory);
+        $this->fileStore->mkdir($privateDir);
         $this->fileStore->writeAtomic(
             $journalPath,
             json_encode($journalPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
@@ -213,9 +235,28 @@ final class PatchTransaction
             return $this->rollbackAfterFailure($journalPath, $appliedWrites, $appliedMoves, $primaryError->getMessage(), $plan);
         }
 
-        // All writes & moves succeeded; delete journal cleanly (never throw uncaught after commit).
+        // All writes & moves succeeded. Atomically mark journal committed (scrubbing backups)
+        // BEFORE removing it so a remove() failure can never cause recover() to undo committed work.
         $cleanupErrors = [];
         $remainingJournal = null;
+        $markedCommitted = false;
+        $committedPayload = [
+            'schema_version' => 1,
+            'tx_id' => $txId,
+            'state' => 'committed',
+            'committed_at' => gmdate('c'),
+            'writes' => [],
+            'moves' => [],
+        ];
+        try {
+            $this->fileStore->writeAtomic(
+                $journalPath,
+                json_encode($committedPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
+            );
+            $markedCommitted = true;
+        } catch (\Throwable $e) {
+            $cleanupErrors[] = 'Committed changes, but failed to finalize journal '.$journalPath.': '.$e->getMessage();
+        }
         try {
             $this->fileStore->remove($journalPath);
         } catch (\Throwable $e) {
@@ -228,7 +269,7 @@ final class PatchTransaction
         return new TransactionResult(
             status: TransactionResult::STATUS_COMMITTED,
             applied: true,
-            recoveryPending: false,
+            recoveryPending: !$markedCommitted && null !== $remainingJournal,
             journalPath: $remainingJournal,
             changes: $changes,
             errors: $cleanupErrors,
@@ -274,6 +315,30 @@ final class PatchTransaction
                 recoveryPending: true,
                 journalPath: $journalPath,
                 errors: ['Malformed recovery journal schema: '.$journalPath],
+            );
+        }
+
+        // A journal marked `committed` already succeeded on disk; cleanup-only, NEVER roll back!
+        if ('committed' === ($journal['state'] ?? 'pending')) {
+            try {
+                $this->fileStore->remove($journalPath);
+            } catch (\Throwable $e) {
+                return new TransactionResult(
+                    status: TransactionResult::STATUS_ROLLBACK_FAILED,
+                    applied: false,
+                    recoveryPending: false,
+                    journalPath: $journalPath,
+                    failedRestores: [['path' => $journalPath, 'reason' => $e->getMessage()]],
+                    errors: ['Failed to remove already-committed journal '.$journalPath.': '.$e->getMessage()],
+                );
+            }
+
+            return new TransactionResult(
+                status: TransactionResult::STATUS_RECOVERED,
+                applied: false,
+                recoveryPending: false,
+                journalPath: null,
+                rolledBack: [],
             );
         }
 
@@ -467,5 +532,18 @@ final class PatchTransaction
             errors: $errors,
             plan: $plan,
         );
+    }
+
+    private function readJournalState(string $journalPath): string
+    {
+        try {
+            $decoded = json_decode($this->fileStore->read($journalPath), true, 64, JSON_THROW_ON_ERROR);
+            if (is_array($decoded) && 1 === ($decoded['schema_version'] ?? null) && is_string($decoded['state'] ?? null)) {
+                return $decoded['state'];
+            }
+        } catch (\Throwable) {
+        }
+
+        return 'pending';
     }
 }

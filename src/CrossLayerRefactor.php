@@ -402,25 +402,37 @@ final class CrossLayerRefactor
             throw new \RuntimeException(implode('; ', $txResult->errors) ?: 'Transactional refactor commit failed.');
         }
 
-        return [
+        $nextSteps = [
+            'Run vendor/bin/symple prepare --trust-project-code to refresh the compiled Symfony graph and record the evolution delta.',
+            'Run impacted PHPUnit / functional tests to verify runtime behavior.',
+        ];
+        if (null !== $txResult->journalPath) {
+            $nextSteps[] = 'Remove committed transaction journal '.$txResult->journalPath.' (or run PatchTransaction::recover() for cleanup-only removal).';
+        }
+
+        $resultPayload = [
             'status' => 'completed',
             'summary' => sprintf(
-                'Applied %s (%s -> %s): %d AST-verified edit(s) across %d file(s) and %d file move(s).',
+                'Applied %s (%s -> %s): %d AST-verified edit(s) across %d file(s) and %d file move(s).%s',
                 $action,
                 $from,
                 $to,
                 $totalEdits,
                 count($publicFiles),
                 count($fileMoves),
+                [] !== $txResult->errors ? ' Warning: '.implode('; ', $txResult->errors) : '',
             ),
             'applied' => true,
             'preview' => false,
             'changes' => $txResult->changes,
-            'next_steps' => [
-                'Run vendor/bin/symple prepare --trust-project-code to refresh the compiled Symfony graph and record the evolution delta.',
-                'Run impacted PHPUnit / functional tests to verify runtime behavior.',
-            ],
-        ] + $basePayload;
+            'warnings' => $txResult->errors,
+            'next_steps' => $nextSteps,
+        ];
+        if (null !== $txResult->journalPath) {
+            $resultPayload['journal_path'] = $txResult->journalPath;
+        }
+
+        return $resultPayload + $basePayload;
     }
 
     private function validateIdentifiers(string $action, string $from, string $to): void
@@ -560,6 +572,14 @@ final class CrossLayerRefactor
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $files = $this->collectFiles($root, ['src', 'tests', 'config'], '.php');
 
+        // Pass 1: parse all PHP files once with NameResolver and collect full class-parent ancestry
+        // so multi-level controller hierarchies (`Child -> BaseController -> AbstractController`)
+        // resolve accurately across files and external unknown base classes fail closed.
+        /** @var array<string, array{code: string, ast: array<Node>}> $parsedFiles */
+        $parsedFiles = [];
+        /** @var array<string, ?string> $classParents */
+        $classParents = [];
+
         foreach ($files as $rel => $abs) {
             $code = file_get_contents($abs);
             if (false === $code || '' === $code) {
@@ -573,26 +593,36 @@ final class CrossLayerRefactor
             if (!is_array($ast)) {
                 continue;
             }
+            $resolver = new NodeTraverser();
+            $resolver->addVisitor(new NameResolver());
+            $resolvedAst = $resolver->traverse($ast);
+            $parsedFiles[$rel] = ['code' => $code, 'ast' => $resolvedAst];
+            PhpAstFactSource::collectClassParents($resolvedAst, $classParents);
+        }
+
+        // Pass 2: plan receiver-typed edits using the resolved cross-file inheritance graph.
+        foreach ($parsedFiles as $rel => $entry) {
+            $code = $entry['code'];
+            $ast = $entry['ast'];
 
             $fileEdits = [];
             $fileConflicts = [];
             $fileDynamics = [];
 
             $traverser = new NodeTraverser();
-            $traverser->addVisitor(new NameResolver());
-            $traverser->addVisitor(new class($rel, $code, $action, $from, $to, $fileEdits, $fileConflicts, $fileDynamics) extends NodeVisitorAbstract {
+            $traverser->addVisitor(new class($rel, $code, $action, $from, $to, $classParents, $fileEdits, $fileConflicts, $fileDynamics) extends NodeVisitorAbstract {
                 private ?string $classRoutePrefix = null;
                 private ?string $currentClass = null;
-                private bool $classExtendsController = false;
                 /** @var array<string, string> */
                 private array $propertyTypes = [];
                 /** @var array<string, string> */
                 private array $localTypes = [];
 
                 /**
+                 * @param array<string, ?string>                                                                   $classParents
                  * @param list<array{start: int, end: int, line: int, kind: string, before: string, after: string}> $edits
-                 * @param list<array<string, mixed>> $conflicts
-                 * @param list<array<string, mixed>> $dynamics
+                 * @param list<array<string, mixed>>                                                               $conflicts
+                 * @param list<array<string, mixed>>                                                               $dynamics
                  */
                 public function __construct(
                     private readonly string $rel,
@@ -600,6 +630,7 @@ final class CrossLayerRefactor
                     private readonly string $action,
                     private readonly string $from,
                     private readonly string $to,
+                    private readonly array $classParents,
                     private array &$edits,
                     private array &$conflicts,
                     private array &$dynamics,
@@ -614,12 +645,7 @@ final class CrossLayerRefactor
                         }
                         $this->classRoutePrefix = null;
                         $this->propertyTypes = [];
-                        $this->classExtendsController = false;
                         $this->currentClass = isset($node->namespacedName) ? ltrim($node->namespacedName->toString(), '\\') : (null !== $node->name ? $node->name->toString() : null);
-                        if (null !== $node->extends) {
-                            $parent = ltrim($node->extends->toString(), '\\');
-                            $this->classExtendsController = isset(PhpAstFactSource::CONTROLLER_BASES[$parent]);
-                        }
                         foreach ($node->getProperties() as $prop) {
                             $t = $this->resolveTypeString($prop->type);
                             foreach ($prop->props as $p) {
@@ -716,13 +742,14 @@ final class CrossLayerRefactor
                                         ];
                                     }
                                 } else {
-                                    $isController = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
-                                        || (null !== $recvType && isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]));
+                                    $ancestry = PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
+                                    $isController = 'controller' === $ancestry;
+                                    $isAmbiguousController = 'unknown' === $ancestry;
                                     if ($arg->value instanceof String_) {
                                         if ($arg->value->value === $this->from) {
                                             if ($isController) {
                                                 $this->recordStringReplace($arg->value, $this->to, 'php_route_call');
-                                            } elseif ($isAmbiguous) {
+                                            } elseif ($isAmbiguousController) {
                                                 $this->dynamics[] = [
                                                     'source' => 'php_ast',
                                                     'kind' => 'ambiguous_receiver',
@@ -732,7 +759,7 @@ final class CrossLayerRefactor
                                                     'receiver_type' => $recvType ?: 'unknown',
                                                     'method' => $methodName,
                                                     'argument' => $this->from,
-                                                    'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                                    'reason' => sprintf('Ambiguous receiver (%s) on ->%s(%s) at %s:%d; refusing silent rewrite.', $recvType ?: 'unknown', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
                                                 ];
                                             }
                                         }
@@ -752,14 +779,15 @@ final class CrossLayerRefactor
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['view', 'name', 'template']);
                             if (null !== $arg) {
                                 $recvType = $this->inferReceiverType($node->var);
-                                $isTwigOrController = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
-                                    || (null !== $recvType && (isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]) || isset(PhpAstFactSource::TWIG_TYPES[$recvType])));
-                                $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
+                                $isTwig = null !== $recvType && isset(PhpAstFactSource::TWIG_TYPES[$recvType]);
+                                $ancestry = $isTwig ? 'controller' : PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
+                                $isTwigOrController = $isTwig || 'controller' === $ancestry;
+                                $isAmbiguousReceiver = !$isTwig && 'unknown' === $ancestry;
                                 if ($arg->value instanceof String_) {
                                     if ($arg->value->value === $this->from) {
                                         if ($isTwigOrController) {
                                             $this->recordStringReplace($arg->value, $this->to, 'php_template_call');
-                                        } elseif ($isAmbiguous) {
+                                        } elseif ($isAmbiguousReceiver) {
                                             $this->dynamics[] = [
                                                 'source' => 'php_ast',
                                                 'kind' => 'ambiguous_receiver',
@@ -769,7 +797,7 @@ final class CrossLayerRefactor
                                                 'receiver_type' => $recvType ?: 'unknown',
                                                 'method' => $methodName,
                                                 'argument' => $this->from,
-                                                'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent template rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                                'reason' => sprintf('Ambiguous receiver (%s) on ->%s(%s) at %s:%d; refusing silent template rewrite.', $recvType ?: 'unknown', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
                                             ];
                                         }
                                     }
@@ -788,14 +816,15 @@ final class CrossLayerRefactor
                             $arg = $this->firstArgOrNamed($node->getArgs(), ['name']);
                             if (null !== $arg) {
                                 $recvType = $this->inferReceiverType($node->var);
-                                $isParamOwner = ($node->var instanceof Variable && 'this' === $node->var->name && $this->classExtendsController)
-                                    || (null !== $recvType && isset(PhpAstFactSource::PARAM_BAG_TYPES[$recvType]));
-                                $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
+                                $isParamBag = null !== $recvType && isset(PhpAstFactSource::PARAM_BAG_TYPES[$recvType]);
+                                $ancestry = $isParamBag ? 'controller' : PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
+                                $isParamOwner = $isParamBag || 'controller' === $ancestry;
+                                $isAmbiguousReceiver = !$isParamBag && 'unknown' === $ancestry;
                                 if ($arg->value instanceof String_) {
                                     if ($arg->value->value === $this->from) {
                                         if ($isParamOwner) {
                                             $this->recordStringReplace($arg->value, $this->to, 'php_parameter_call');
-                                        } elseif ($isAmbiguous) {
+                                        } elseif ($isAmbiguousReceiver) {
                                             $this->dynamics[] = [
                                                 'source' => 'php_ast',
                                                 'kind' => 'ambiguous_receiver',
@@ -805,7 +834,7 @@ final class CrossLayerRefactor
                                                 'receiver_type' => $recvType ?: 'unknown',
                                                 'method' => $methodName,
                                                 'argument' => $this->from,
-                                                'reason' => sprintf('Ambiguous receiver on ->%s(%s) at %s:%d; refusing silent rewrite.', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
+                                                'reason' => sprintf('Ambiguous receiver (%s) on ->%s(%s) at %s:%d; refusing silent rewrite.', $recvType ?: 'unknown', $methodName, var_export($this->from, true), $this->rel, $node->getStartLine()),
                                             ];
                                         }
                                     }
@@ -845,7 +874,6 @@ final class CrossLayerRefactor
                     } elseif ($node instanceof Class_) {
                         $this->classRoutePrefix = null;
                         $this->currentClass = null;
-                        $this->classExtendsController = false;
                         $this->propertyTypes = [];
                     }
 

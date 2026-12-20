@@ -240,7 +240,7 @@ PHP;
         return [
             $paths['config'] => self::NATIVE_CONFIG,
             $paths['worker'] => $renderedWorker,
-            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/evolution-ledger.jsonl\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n/.refactor-journal-*.json\n",
+            $paths['directory'].'/.gitignore' => "/container-reference.dev.json\n/symfony-graph.dev.json\n/evolution-ledger.jsonl\n/preparation.json\n/.prepare.lock\n/.prepare-*/\n/.tmp-*\n/.refactor-journal-*.json\n/.refactor-journals/\n",
         ];
     }
 

@@ -212,6 +212,94 @@ final class PatchTransactionFaultTest extends TestCase
         self::assertSame($this->initialContents['templates/old.html.twig'], $store->read('templates/new.html.twig'));
     }
 
+    public function testPostCommitJournalRemovalFailureMarksJournalCommittedAndRecoverNeverUndoesCommittedWork(): void
+    {
+        $store = FaultInjectingFileStore::forRoot($this->root);
+        $store->failRemoveOnCall(1, 'Simulated EACCES removing journal after commit');
+
+        $tx = new PatchTransaction($store);
+        $plan = $this->buildThreeWriteOneMovePlan();
+
+        $result = $tx->commit($plan);
+
+        self::assertSame(TransactionResult::STATUS_COMMITTED, $result->status);
+        self::assertTrue($result->applied);
+        self::assertFalse($result->recoveryPending);
+        self::assertNotNull($result->journalPath);
+        self::assertNotEmpty($result->errors);
+        self::assertTrue($store->exists($result->journalPath));
+
+        // The leftover journal MUST be marked committed with backups scrubbed.
+        $journal = json_decode($store->read($result->journalPath), true, 64, JSON_THROW_ON_ERROR);
+        self::assertSame('committed', $journal['state'] ?? null);
+        self::assertSame([], $journal['writes'] ?? null);
+        self::assertSame([], $journal['moves'] ?? null);
+
+        // All committed edits and move are live on disk.
+        self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
+        self::assertStringContainsString('second updated', $store->read('src/B_Second.php'));
+        self::assertStringContainsString('third updated', $store->read('src/C_Third.php'));
+        self::assertFalse($store->exists('templates/old.html.twig'));
+        self::assertTrue($store->exists('templates/new.html.twig'));
+
+        // Calling recover() on a committed journal MUST clean up ONLY and NEVER undo the commit!
+        $store->clearFaults();
+        $recovered = $tx->recover($result->journalPath);
+        self::assertSame(TransactionResult::STATUS_RECOVERED, $recovered->status);
+        self::assertFalse($recovered->recoveryPending);
+        self::assertSame([], $recovered->rolledBack);
+        self::assertFalse($store->exists($result->journalPath));
+        self::assertSame([], $tx->pendingJournals());
+        self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
+        self::assertStringContainsString('second updated', $store->read('src/B_Second.php'));
+        self::assertStringContainsString('third updated', $store->read('src/C_Third.php'));
+        self::assertFalse($store->exists('templates/old.html.twig'));
+        self::assertTrue($store->exists('templates/new.html.twig'));
+
+        // Verify a stale committed journal is also auto-cleaned on a subsequent commit().
+        $store->resetCounters();
+        $store->failRemoveOnCall(1, 'Second simulated EACCES removing journal');
+        $followUp1 = new PatchPlan(
+            intent: new EditIntent('rename-route', 'a', 'b'),
+            writes: [
+                new FileWrite(
+                    path: 'src/A_First.php',
+                    layer: 'php',
+                    beforeSha256: $store->sha256('src/A_First.php'),
+                    afterContent: "<?php\ndeclare(strict_types=1);\n// first follow-up 1\n",
+                ),
+            ],
+            moves: [],
+            conflicts: [],
+            blindSpots: [],
+            verifiedSyntax: true,
+        );
+        $r1 = $tx->commit($followUp1);
+        self::assertSame(TransactionResult::STATUS_COMMITTED, $r1->status);
+        self::assertNotNull($r1->journalPath);
+
+        $store->clearFaults();
+        $followUp2 = new PatchPlan(
+            intent: new EditIntent('rename-route', 'b', 'c'),
+            writes: [
+                new FileWrite(
+                    path: 'src/A_First.php',
+                    layer: 'php',
+                    beforeSha256: $store->sha256('src/A_First.php'),
+                    afterContent: "<?php\ndeclare(strict_types=1);\n// first follow-up 2\n",
+                ),
+            ],
+            moves: [],
+            conflicts: [],
+            blindSpots: [],
+            verifiedSyntax: true,
+        );
+        $r2 = $tx->commit($followUp2);
+        self::assertSame(TransactionResult::STATUS_COMMITTED, $r2->status);
+        self::assertSame([], $tx->pendingJournals());
+        self::assertStringContainsString('first follow-up 2', $store->read('src/A_First.php'));
+    }
+
     private function buildThreeWriteOneMovePlan(): PatchPlan
     {
         return new PatchPlan(

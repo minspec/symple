@@ -139,7 +139,14 @@ final class PhpAstFactSource implements FactSource
             }
         }
 
-        // 1. Observe Disk files cleanly onto Plane::Disk.
+        // 1. Parse Disk PHP files once with NameResolver and collect full class-parent map
+        //    so multi-level controller inheritance (Child -> BaseController -> AbstractController)
+        //    resolves accurately across files.
+        /** @var array<string, array<Node>> $diskAsts */
+        $diskAsts = [];
+        /** @var array<string, ?string> $diskClassParents */
+        $diskClassParents = [];
+
         foreach ($diskFiles as $rel) {
             if (!$context->budget->consume(1)) {
                 $completeness = Completeness::Partial;
@@ -154,13 +161,25 @@ final class PhpAstFactSource implements FactSource
                 continue;
             }
             $hashEntries['disk:'.$rel] = hash('sha256', $code);
-            $ok = $this->parsePhpIntoPlane($parser, $rel, $code, Plane::Disk, $diskNodes, $facts, $blindSpots);
-            if (!$ok) {
+            $ast = $this->parseAndResolve($parser, $rel, $code, Plane::Disk, $blindSpots);
+            if (null === $ast) {
                 $completeness = Completeness::Partial;
+                continue;
             }
+            $diskAsts[$rel] = $ast;
+            self::collectClassParents($ast, $diskClassParents);
         }
 
-        // 2. Observe unsaved Buffer files cleanly onto Plane::Buffer (without erasing Plane::Disk).
+        foreach ($diskAsts as $rel => $ast) {
+            $this->analyzeResolvedAst($ast, $rel, Plane::Disk, $diskClassParents, $diskNodes, $facts, $blindSpots);
+        }
+
+        // 2. Observe unsaved Buffer files cleanly onto Plane::Buffer (without erasing Plane::Disk),
+        //    overlaying buffer-declared class inheritance onto disk class parents.
+        /** @var array<string, array<Node>> $bufferAsts */
+        $bufferAsts = [];
+        $bufferClassParents = $diskClassParents;
+
         foreach (array_keys($bufferFiles) as $rel) {
             if (!$context->budget->consume(1)) {
                 $completeness = Completeness::Partial;
@@ -169,10 +188,17 @@ final class PhpAstFactSource implements FactSource
             }
             $code = $context->buffers[$rel];
             $hashEntries['buffer:'.$rel] = hash('sha256', $code);
-            $ok = $this->parsePhpIntoPlane($parser, $rel, $code, Plane::Buffer, $bufferNodes, $facts, $blindSpots);
-            if (!$ok) {
+            $ast = $this->parseAndResolve($parser, $rel, $code, Plane::Buffer, $blindSpots);
+            if (null === $ast) {
                 $completeness = Completeness::Partial;
+                continue;
             }
+            $bufferAsts[$rel] = $ast;
+            self::collectClassParents($ast, $bufferClassParents);
+        }
+
+        foreach ($bufferAsts as $rel => $ast) {
+            $this->analyzeResolvedAst($ast, $rel, Plane::Buffer, $bufferClassParents, $bufferNodes, $facts, $blindSpots);
         }
 
         ksort($hashEntries, SORT_STRING);
@@ -194,39 +220,128 @@ final class PhpAstFactSource implements FactSource
     }
 
     /**
-     * @param array<string, array<string, mixed>> $nodes
-     * @param list<Fact>                          $facts
-     * @param list<BlindSpot>                     $blindSpots
+     * Collect `FQCN => parent FQCN|null` from a NameResolver-resolved PHP AST.
+     *
+     * @param array<Node>            $ast
+     * @param array<string, ?string> $classParents
      */
-    private function parsePhpIntoPlane(
+    public static function collectClassParents(array $ast, array &$classParents): void
+    {
+        $traverser = new NodeTraverser();
+        $traverser->addVisitor(new class ($classParents) extends NodeVisitorAbstract {
+            /** @param array<string, ?string> $classParents */
+            public function __construct(private array &$classParents)
+            {
+            }
+
+            public function enterNode(Node $node): null
+            {
+                if ($node instanceof Class_ && null !== $node->name) {
+                    $fqcn = isset($node->namespacedName)
+                        ? ltrim($node->namespacedName->toString(), '\\')
+                        : $node->name->toString();
+                    if ('' !== $fqcn) {
+                        $this->classParents[$fqcn] = null !== $node->extends
+                            ? ltrim($node->extends->toString(), '\\')
+                            : null;
+                    }
+                }
+
+                return null;
+            }
+        });
+        $traverser->traverse($ast);
+    }
+
+    /**
+     * Classify whether a PHP class FQCN inherits from a Symfony controller base.
+     *
+     * Returns:
+     * - `'controller'`: `$fqcn` is or transitively extends a known `CONTROLLER_BASES` class.
+     * - `'non_controller'`: `$fqcn` has a complete known ancestor chain terminating with no parent.
+     * - `'unknown'`: `$fqcn` is ambiguous/null or its ancestor chain reaches an unindexed external class.
+     *
+     * @param array<string, ?string> $classParents
+     */
+    public static function classifyControllerAncestry(?string $fqcn, array $classParents): string
+    {
+        if (null === $fqcn || '' === $fqcn || isset(self::AMBIGUOUS_TYPES[$fqcn])) {
+            return 'unknown';
+        }
+        $current = ltrim($fqcn, '\\');
+        $visited = [];
+        while ('' !== $current) {
+            if (isset(self::CONTROLLER_BASES[$current])) {
+                return 'controller';
+            }
+            if (isset($visited[$current])) {
+                return 'non_controller';
+            }
+            $visited[$current] = true;
+            if (!array_key_exists($current, $classParents)) {
+                return 'unknown';
+            }
+            $parent = $classParents[$current];
+            if (null === $parent || '' === $parent) {
+                return 'non_controller';
+            }
+            $current = $parent;
+        }
+
+        return 'non_controller';
+    }
+
+    /**
+     * @param list<BlindSpot> $blindSpots
+     *
+     * @return array<Node>|null
+     */
+    private function parseAndResolve(
         \PhpParser\Parser $parser,
         string $rel,
         string $code,
         Plane $plane,
-        array &$nodes,
-        array &$facts,
         array &$blindSpots,
-    ): bool {
+    ): ?array {
         try {
             $ast = $parser->parse($code);
         } catch (\Throwable $e) {
             $blindSpots[] = new BlindSpot($this->name(), $plane, 'parse_incomplete', 'PHP parse error: '.$e->getMessage(), $rel);
 
-            return false;
+            return null;
         }
         if (!is_array($ast)) {
-            return true;
+            return [];
         }
+        $resolver = new NodeTraverser();
+        $resolver->addVisitor(new NameResolver());
 
+        return $resolver->traverse($ast);
+    }
+
+    /**
+     * @param array<Node>                         $ast
+     * @param array<string, ?string>              $classParents
+     * @param array<string, array<string, mixed>> $nodes
+     * @param list<Fact>                          $facts
+     * @param list<BlindSpot>                     $blindSpots
+     */
+    private function analyzeResolvedAst(
+        array $ast,
+        string $rel,
+        Plane $plane,
+        array $classParents,
+        array &$nodes,
+        array &$facts,
+        array &$blindSpots,
+    ): void {
         $isTestFile = str_starts_with($rel, 'tests/');
         $sourceName = $this->name();
 
         $traverser = new NodeTraverser();
-        $traverser->addVisitor(new NameResolver());
-        $traverser->addVisitor(new class ($rel, $plane, $isTestFile, $sourceName, $nodes, $facts, $blindSpots) extends NodeVisitorAbstract {
+        $traverser->addVisitor(new class ($rel, $plane, $isTestFile, $sourceName, $classParents, $nodes, $facts, $blindSpots) extends NodeVisitorAbstract {
             private ?string $currentClass = null;
             private int $anonymousClassDepth = 0;
-            private bool $currentClassIsController = false;
             private bool $currentClassIsReadonly = false;
             private string $classRoutePrefix = '';
             private string $classPathPrefix = '';
@@ -246,6 +361,7 @@ final class PhpAstFactSource implements FactSource
             private array $testTargets = [];
 
             /**
+             * @param array<string, ?string>              $classParents
              * @param array<string, array<string, mixed>> $nodes
              * @param list<Fact>                          $facts
              * @param list<BlindSpot>                     $blindSpots
@@ -255,6 +371,7 @@ final class PhpAstFactSource implements FactSource
                 private readonly Plane $plane,
                 private readonly bool $isTestFile,
                 private readonly string $sourceName,
+                private readonly array $classParents,
                 private array &$nodes,
                 private array &$facts,
                 private array &$blindSpots,
@@ -282,7 +399,6 @@ final class PhpAstFactSource implements FactSource
                     $this->classRoutePrefix = '';
                     $this->classPathPrefix = '';
                     $this->classPermissions = [];
-                    $this->currentClassIsController = false;
                     $this->currentClassIsReadonly = $node instanceof Class_ && $node->isReadonly();
                     $this->testTargets = [];
 
@@ -308,10 +424,6 @@ final class PhpAstFactSource implements FactSource
                     }
 
                     if ($node instanceof Class_) {
-                        if (null !== $node->extends) {
-                            $parent = ltrim($node->extends->toString(), '\\');
-                            $this->currentClassIsController = isset(PhpAstFactSource::CONTROLLER_BASES[$parent]);
-                        }
                         foreach ($node->attrGroups as $group) {
                             $route = $this->extractRouteAttr($group);
                             if (null !== $route) {
@@ -453,9 +565,9 @@ final class PhpAstFactSource implements FactSource
 
                     if ('generateUrl' === $method || 'redirectToRoute' === $method) {
                         $recvType = $this->inferReceiverType($node->var);
-                        $isValidReceiver = ($node->var instanceof Variable && 'this' === $node->var->name && $this->currentClassIsController)
-                            || (null !== $recvType && isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]));
-                        $isAmbiguousReceiver = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
+                        $ancestry = PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
+                        $isValidReceiver = 'controller' === $ancestry;
+                        $isAmbiguousReceiver = 'unknown' === $ancestry;
                         $arg = $this->firstArgOrNamed($node->getArgs(), ['route', 'name']);
 
                         if (null !== $arg) {
@@ -478,7 +590,7 @@ final class PhpAstFactSource implements FactSource
                                         meta: ['file' => $this->file, 'line' => $node->getStartLine(), 'method' => $method, 'route' => $arg->value->value, 'receiver_type' => $recvType ?? 'unknown', 'class' => $this->currentClass],
                                     );
                                 }
-                            } else {
+                            } elseif ($isValidReceiver) {
                                 $this->blindSpots[] = new BlindSpot(
                                     source: $this->sourceName,
                                     plane: $this->plane,
@@ -528,18 +640,31 @@ final class PhpAstFactSource implements FactSource
                         }
                     } elseif (isset(PhpAstFactSource::RENDER_METHODS[$method])) {
                         $recvType = $this->inferReceiverType($node->var);
-                        $isTwigOrController = ($node->var instanceof Variable && 'this' === $node->var->name && $this->currentClassIsController)
-                            || (null !== $recvType && (isset(PhpAstFactSource::CONTROLLER_BASES[$recvType]) || isset(PhpAstFactSource::TWIG_TYPES[$recvType])));
+                        $isTwig = null !== $recvType && isset(PhpAstFactSource::TWIG_TYPES[$recvType]);
+                        $ancestry = $isTwig ? 'controller' : PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
+                        $isTwigOrController = $isTwig || 'controller' === $ancestry;
+                        $isAmbiguousReceiver = !$isTwig && 'unknown' === $ancestry;
                         $arg = $this->firstArgOrNamed($node->getArgs(), ['view', 'name', 'template']);
-                        if ($isTwigOrController && null !== $arg) {
+                        if (null !== $arg) {
                             if ($arg->value instanceof String_) {
-                                $tplId = NodeId::canonical('template', $arg->value->value);
-                                $this->facts[] = new Fact($ownerId, 'renders', $tplId, $this->plane, Certainty::Proven, $this->sourceName, [
-                                    'file' => $this->file,
-                                    'line' => $node->getStartLine(),
-                                    'method' => $method,
-                                ]);
-                            } else {
+                                if ($isTwigOrController) {
+                                    $tplId = NodeId::canonical('template', $arg->value->value);
+                                    $this->facts[] = new Fact($ownerId, 'renders', $tplId, $this->plane, Certainty::Proven, $this->sourceName, [
+                                        'file' => $this->file,
+                                        'line' => $node->getStartLine(),
+                                        'method' => $method,
+                                    ]);
+                                } elseif ($isAmbiguousReceiver) {
+                                    $this->blindSpots[] = new BlindSpot(
+                                        source: $this->sourceName,
+                                        plane: $this->plane,
+                                        kind: 'ambiguous_receiver',
+                                        reason: sprintf('Cannot prove receiver type for %s(%s) at %s:%d.', $method, var_export($arg->value->value, true), $this->file, $node->getStartLine()),
+                                        location: $this->file.':'.$node->getStartLine(),
+                                        meta: ['file' => $this->file, 'line' => $node->getStartLine(), 'method' => $method, 'template' => $arg->value->value, 'receiver_type' => $recvType ?? 'unknown', 'class' => $this->currentClass],
+                                    );
+                                }
+                            } elseif ($isTwigOrController) {
                                 $this->blindSpots[] = new BlindSpot(
                                     source: $this->sourceName,
                                     plane: $this->plane,
@@ -772,7 +897,5 @@ final class PhpAstFactSource implements FactSource
             }
         });
         $traverser->traverse($ast);
-
-        return true;
     }
 }
