@@ -297,6 +297,7 @@ PHP;
         $composer = $this->readJson($root, 'composer.json', 16 * 1024 * 1024);
         $inputs = [
             'composer.json', 'composer.lock', 'bin/console', 'config', 'src', 'templates', 'tests',
+            'translations', 'assets/controllers',
             $magoConfig, $paths['config'], $paths['worker'], $vendor.'/autoload.php',
             $vendor.'/composer', $vendor.'/carthage-software/mago/composer/src',
             $vendor.'/byte-kitsune/mago-symfony-wiring/src',

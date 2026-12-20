@@ -143,7 +143,21 @@ final class CrossLayerRefactor
         if ('rename-template' === $action) {
             $sourceTemplate = 'templates/'.$from;
             $targetTemplate = 'templates/'.$to;
-            if (is_file($root.'/'.$sourceTemplate) && !is_link($root.'/'.$sourceTemplate)) {
+            $sourcePathError = $this->checkContainedNoSymlinkPath($root, $sourceTemplate);
+            $targetPathError = $this->checkContainedNoSymlinkPath($root, $targetTemplate);
+            if (null !== $sourcePathError) {
+                $conflicts[] = [
+                    'path' => $sourceTemplate,
+                    'reason' => $sourcePathError,
+                ];
+            }
+            if (null !== $targetPathError) {
+                $conflicts[] = [
+                    'path' => $targetTemplate,
+                    'reason' => $targetPathError,
+                ];
+            }
+            if (null === $sourcePathError && null === $targetPathError && is_file($root.'/'.$sourceTemplate) && !is_link($root.'/'.$sourceTemplate)) {
                 if (file_exists($root.'/'.$targetTemplate) || is_link($root.'/'.$targetTemplate)) {
                     $conflicts[] = [
                         'path' => $targetTemplate,
@@ -294,6 +308,7 @@ final class CrossLayerRefactor
         $changedPaths = [];
         try {
             foreach ($preparedFiles as $rel => $file) {
+                $this->assertContainedNoSymlinkPath($root, $rel);
                 $fullPath = $root.'/'.$rel;
                 if (is_link($fullPath) || !is_file($fullPath)) {
                     throw new \RuntimeException('Refusing to edit non-regular or linked file: '.$rel);
@@ -310,12 +325,21 @@ final class CrossLayerRefactor
             }
 
             foreach ($fileMoves as $move) {
+                $this->assertContainedNoSymlinkPath($root, $move['from']);
+                $this->assertContainedNoSymlinkPath($root, $move['to']);
                 $srcFull = $root.'/'.$move['from'];
                 $dstFull = $root.'/'.$move['to'];
+                if (is_link($srcFull) || !is_file($srcFull)) {
+                    throw new \RuntimeException('Refusing to move non-regular or linked template: '.$move['from']);
+                }
+                if (file_exists($dstFull) || is_link($dstFull)) {
+                    throw new \RuntimeException('Destination template already exists: '.$move['to']);
+                }
                 $dstDir = dirname($dstFull);
                 if (!is_dir($dstDir) && !mkdir($dstDir, 0755, true) && !is_dir($dstDir)) {
                     throw new \RuntimeException('Failed to create destination directory for template move: '.$move['to']);
                 }
+                $this->assertContainedNoSymlinkPath($root, dirname($move['to']));
                 if (!rename($srcFull, $dstFull)) {
                     throw new \RuntimeException(sprintf('Failed to move %s to %s.', $move['from'], $move['to']));
                 }
@@ -381,6 +405,47 @@ final class CrossLayerRefactor
             if (str_contains($from, '%') || str_contains($to, '%')) {
                 throw new \InvalidArgumentException('Parameter names must not include surrounding % delimiters.');
             }
+        }
+    }
+
+    /**
+     * Check that every existing segment from $root down to $relative (inclusive) is a regular
+     * non-symlink path contained within the canonical project root. Returns an error message on violation.
+     */
+    private function checkContainedNoSymlinkPath(string $root, string $relative): ?string
+    {
+        try {
+            $cleanRel = ProjectPath::relative($relative);
+        } catch (\Throwable $e) {
+            return $e->getMessage();
+        }
+        $canonicalRoot = realpath($root);
+        if (false === $canonicalRoot) {
+            return 'Project root could not be resolved.';
+        }
+
+        $current = $canonicalRoot;
+        foreach (explode('/', $cleanRel) as $segment) {
+            $current .= '/'.$segment;
+            if (is_link($current)) {
+                return sprintf('Refusing to traverse or modify symbolic link path: %s.', $cleanRel);
+            }
+            if (file_exists($current)) {
+                $resolved = realpath($current);
+                if (false === $resolved || !str_starts_with($resolved, $canonicalRoot.'/')) {
+                    return sprintf('Refusing path escaping project root: %s.', $cleanRel);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function assertContainedNoSymlinkPath(string $root, string $relative): void
+    {
+        $error = $this->checkContainedNoSymlinkPath($root, $relative);
+        if (null !== $error) {
+            throw new \RuntimeException($error);
         }
     }
 
@@ -819,103 +884,12 @@ final class CrossLayerRefactor
                 continue;
             }
             try {
-                $stream = $twig->tokenize(new TwigSource($code, $rel, $rel));
+                $twig->tokenize(new TwigSource($code, $rel, $rel));
             } catch (TwigError) {
                 continue;
             }
 
-            /** @var list<Token> $tokens */
-            $tokens = [];
-            while (!$stream->isEOF()) {
-                $tokens[] = $stream->next();
-            }
-
-            /** @var array<int, list<string>> $targetsByLine line (1-based) => list of kinds to replace matching $from */
-            $targetsByLine = [];
-            $count = count($tokens);
-
-            for ($i = 0; $i < $count; ++$i) {
-                $tok = $tokens[$i];
-                if ('rename-route' === $action) {
-                    if ($tok->test(Token::NAME_TYPE) && in_array((string) $tok->getValue(), ['path', 'url'], true)) {
-                        $open = $tokens[$i + 1] ?? null;
-                        $first = $tokens[$i + 2] ?? null;
-                        if (null !== $open && '(' === $open->getValue() && null !== $first) {
-                            if ($first->test(Token::STRING_TYPE) && $first->getValue() === $from) {
-                                $targetsByLine[$first->getLine()][] = 'twig_route_'.$tok->getValue();
-                            } elseif (!$first->test(Token::STRING_TYPE)) {
-                                $dynamicWarnings[] = [
-                                    'source' => 'twig_tokens',
-                                    'kind' => 'references_route',
-                                    'from' => $rel,
-                                    'file' => $rel,
-                                    'line' => $first->getLine(),
-                                    'reason' => sprintf('Dynamic route argument in Twig %s() at %s:%d.', (string) $tok->getValue(), $rel, $first->getLine()),
-                                ];
-                            }
-                        }
-                    }
-                } elseif ('rename-template' === $action) {
-                    // Tag references: {% extends/include/embed/import/from/use/form_theme ... %}
-                    if ($tok->test(Token::BLOCK_START_TYPE)) {
-                        $tagTok = $tokens[$i + 1] ?? null;
-                        if (null !== $tagTok && $tagTok->test(Token::NAME_TYPE) && isset(self::TWIG_TEMPLATE_TAGS[(string) $tagTok->getValue()])) {
-                            $tagName = (string) $tagTok->getValue();
-                            $j = $i + 2;
-                            $sawString = false;
-                            while ($j < $count && !$tokens[$j]->test(Token::BLOCK_END_TYPE)) {
-                                $t = $tokens[$j];
-                                if ($t->test(Token::STRING_TYPE)) {
-                                    $sawString = true;
-                                    if ($t->getValue() === $from) {
-                                        $targetsByLine[$t->getLine()][] = 'twig_tag_'.$tagName;
-                                    }
-                                } elseif ($t->test(Token::NAME_TYPE) && in_array((string) $t->getValue(), ['with', 'only', 'as', 'import', 'ignore', 'missing'], true)) {
-                                    if ('form_theme' !== $tagName && 'use' !== $tagName) {
-                                        break;
-                                    }
-                                }
-                                ++$j;
-                            }
-                            if (!$sawString && in_array($tagName, ['extends', 'include', 'embed'], true)) {
-                                $dynamicWarnings[] = [
-                                    'source' => 'twig_tokens',
-                                    'kind' => 'extends' === $tagName ? 'extends' : 'includes',
-                                    'from' => $rel,
-                                    'file' => $rel,
-                                    'line' => $tagTok->getLine(),
-                                    'reason' => sprintf('Dynamic Twig {%% %s %%} target at %s:%d.', $tagName, $rel, $tagTok->getLine()),
-                                ];
-                            }
-                        }
-                    }
-                    // Function call: {{ include('...') }}
-                    if ($tok->test(Token::NAME_TYPE, 'include')) {
-                        $open = $tokens[$i + 1] ?? null;
-                        $first = $tokens[$i + 2] ?? null;
-                        if (null !== $open && '(' === $open->getValue() && null !== $first) {
-                            if ($first->test(Token::STRING_TYPE) && $first->getValue() === $from) {
-                                $targetsByLine[$first->getLine()][] = 'twig_include_function';
-                            } elseif (!$first->test(Token::STRING_TYPE)) {
-                                $dynamicWarnings[] = [
-                                    'source' => 'twig_tokens',
-                                    'kind' => 'includes',
-                                    'from' => $rel,
-                                    'file' => $rel,
-                                    'line' => $first->getLine(),
-                                    'reason' => sprintf('Dynamic Twig include() argument at %s:%d.', $rel, $first->getLine()),
-                                ];
-                            }
-                        }
-                    }
-                }
-            }
-
-            if ([] === $targetsByLine) {
-                continue;
-            }
-
-            $fileEdits = $this->locateTwigStringSpans($code, $from, $to, $targetsByLine);
+            $fileEdits = $this->scanTwigEdits($code, $rel, $action, $from, $to, $dynamicWarnings);
             if ([] !== $fileEdits) {
                 $plan[$rel] = [
                     'path' => $rel,
@@ -928,64 +902,308 @@ final class CrossLayerRefactor
     }
 
     /**
-     * Locate exact quoted Twig string spans on token-verified lines using a deterministic character scanner.
+     * Full-file delimiter-aware Twig token scanner with exact byte offsets.
      *
-     * @param array<int, list<string>> $targetsByLine
+     * Handles multiline expressions/tags, multiline `{# ... #}` comments, `{% verbatim %}` blocks,
+     * and expression-scoped tag/function matching so unrelated literals (e.g. `with {label: ...}`
+     * or second function arguments) are never rewritten.
+     *
+     * @param list<array<string, mixed>> $dynamicWarnings
      *
      * @return list<array{start: int, end: int, line: int, kind: string, before: string, after: string}>
      */
-    private function locateTwigStringSpans(string $code, string $from, string $to, array $targetsByLine): array
-    {
-        $lineOffsets = $this->lineByteOffsets($code);
+    private function scanTwigEdits(
+        string $code,
+        string $rel,
+        string $action,
+        string $from,
+        string $to,
+        array &$dynamicWarnings,
+    ): array {
         $edits = [];
+        $blocks = $this->lexTwigBlocks($code);
 
-        foreach ($targetsByLine as $lineNo => $kinds) {
-            if (!isset($lineOffsets[$lineNo])) {
+        foreach ($blocks as $block) {
+            $blockKind = $block['kind'];
+            $tokens = $block['tokens'];
+            $count = count($tokens);
+            if (0 === $count) {
                 continue;
             }
-            [$lineStart, $lineEnd] = $lineOffsets[$lineNo];
-            $lineText = substr($code, $lineStart, $lineEnd - $lineStart);
-            $len = strlen($lineText);
-            $kindIdx = 0;
 
-            // Scan ONLY inside Twig delimiters (`{{ ... }}` and `{% ... %}`), skipping HTML quotes & `{# ... #}` comments.
-            $i = 0;
-            while ($i < $len) {
-                $two = substr($lineText, $i, 2);
-                if ('{#' === $two) {
-                    $commentEnd = strpos($lineText, '#}', $i + 2);
-                    if (false === $commentEnd) {
-                        break;
+            if ('rename-route' === $action) {
+                for ($i = 0; $i < $count; ++$i) {
+                    $tok = $tokens[$i];
+                    if ('name' !== $tok['type'] || !in_array($tok['value'], ['path', 'url'], true)) {
+                        continue;
                     }
-                    $i = $commentEnd + 2;
-                    continue;
+                    $prev = $i > 0 ? $tokens[$i - 1] : null;
+                    if (null !== $prev && 'punct' === $prev['type'] && '.' === $prev['value']) {
+                        continue;
+                    }
+                    $open = $tokens[$i + 1] ?? null;
+                    $first = $tokens[$i + 2] ?? null;
+                    if (null === $open || 'punct' !== $open['type'] || '(' !== $open['value'] || null === $first) {
+                        continue;
+                    }
+                    if ('string' === $first['type']) {
+                        if ($first['decoded'] === $from) {
+                            $edits[] = $this->makeTwigStringEdit($code, $first, $to, 'twig_route_'.$tok['value']);
+                        }
+                    } else {
+                        $dynamicWarnings[] = [
+                            'source' => 'twig_tokens',
+                            'kind' => 'references_route',
+                            'from' => $rel,
+                            'file' => $rel,
+                            'line' => $first['line'],
+                            'reason' => sprintf('Dynamic route argument in Twig %s() at %s:%d.', $tok['value'], $rel, $first['line']),
+                        ];
+                    }
                 }
-                if ('{{' !== $two && '{%' !== $two) {
+            } elseif ('rename-template' === $action) {
+                // 1. Tag references: {% extends/include/embed/import/from/use/form_theme ... %}
+                if ('block' === $blockKind && 'name' === $tokens[0]['type'] && isset(self::TWIG_TEMPLATE_TAGS[$tokens[0]['value']])) {
+                    $tagName = $tokens[0]['value'];
+                    $sawString = false;
+                    $parenDepth = 0;
+                    $braceDepth = 0;
+                    $bracketIsSubscript = [];
+
+                    for ($j = 1; $j < $count; ++$j) {
+                        $t = $tokens[$j];
+                        if ('punct' === $t['type']) {
+                            if ('(' === $t['value']) {
+                                ++$parenDepth;
+                            } elseif (')' === $t['value']) {
+                                $parenDepth = max(0, $parenDepth - 1);
+                            } elseif ('{' === $t['value']) {
+                                ++$braceDepth;
+                            } elseif ('}' === $t['value']) {
+                                $braceDepth = max(0, $braceDepth - 1);
+                            } elseif ('[' === $t['value']) {
+                                $prev = $tokens[$j - 1];
+                                $isSubscript = ('name' === $prev['type'] && !in_array($prev['value'], ['with', 'include', 'extends', 'embed', 'import', 'from', 'use', 'form_theme'], true))
+                                    || ('punct' === $prev['type'] && in_array($prev['value'], [')', ']'], true));
+                                $bracketIsSubscript[] = $isSubscript;
+                            } elseif (']' === $t['value']) {
+                                array_pop($bracketIsSubscript);
+                            }
+                            continue;
+                        }
+
+                        $inSubscript = in_array(true, $bracketIsSubscript, true);
+                        $atTopExpr = 0 === $braceDepth && !$inSubscript
+                            && (0 === $parenDepth || (1 === $parenDepth && 'punct' === ($tokens[1]['type'] ?? '') && '(' === ($tokens[1]['value'] ?? '')));
+
+                        if ('name' === $t['type'] && 0 === $parenDepth && 0 === $braceDepth && [] === $bracketIsSubscript) {
+                            if ('form_theme' === $tagName) {
+                                if ('only' === $t['value']) {
+                                    break;
+                                }
+                            } elseif (in_array($t['value'], ['with', 'only', 'as', 'import', 'ignore', 'missing'], true)) {
+                                break;
+                            }
+                            continue;
+                        }
+
+                        if ('string' === $t['type'] && $atTopExpr) {
+                            $sawString = true;
+                            if ($t['decoded'] === $from) {
+                                $edits[] = $this->makeTwigStringEdit($code, $t, $to, 'twig_tag_'.$tagName);
+                            }
+                        }
+                    }
+
+                    if (!$sawString && in_array($tagName, ['extends', 'include', 'embed'], true)) {
+                        $dynamicWarnings[] = [
+                            'source' => 'twig_tokens',
+                            'kind' => 'extends' === $tagName ? 'extends' : 'includes',
+                            'from' => $rel,
+                            'file' => $rel,
+                            'line' => $tokens[0]['line'],
+                            'reason' => sprintf('Dynamic Twig {%% %s %%} target at %s:%d.', $tagName, $rel, $tokens[0]['line']),
+                        ];
+                    }
+                }
+
+                // 2. Function calls: {{ include('...') }} or {% set x = include('...') %}
+                $startIdx = ('block' === $blockKind && 'name' === $tokens[0]['type'] && 'include' === $tokens[0]['value']) ? 1 : 0;
+                for ($i = $startIdx; $i < $count; ++$i) {
+                    $tok = $tokens[$i];
+                    if ('name' !== $tok['type'] || 'include' !== $tok['value']) {
+                        continue;
+                    }
+                    $prev = $i > 0 ? $tokens[$i - 1] : null;
+                    if (null !== $prev && 'punct' === $prev['type'] && '.' === $prev['value']) {
+                        continue;
+                    }
+                    $open = $tokens[$i + 1] ?? null;
+                    $first = $tokens[$i + 2] ?? null;
+                    if (null === $open || 'punct' !== $open['type'] || '(' !== $open['value'] || null === $first) {
+                        continue;
+                    }
+                    if ('string' === $first['type']) {
+                        if ($first['decoded'] === $from) {
+                            $edits[] = $this->makeTwigStringEdit($code, $first, $to, 'twig_include_function');
+                        }
+                    } else {
+                        $dynamicWarnings[] = [
+                            'source' => 'twig_tokens',
+                            'kind' => 'includes',
+                            'from' => $rel,
+                            'file' => $rel,
+                            'line' => $first['line'],
+                            'reason' => sprintf('Dynamic Twig include() argument at %s:%d.', $rel, $first['line']),
+                        ];
+                    }
+                }
+            }
+        }
+
+        return $edits;
+    }
+
+    /**
+     * @param array{type: string, value: string, decoded: string, quote: string, start: int, end: int, line: int} $token
+     *
+     * @return array{start: int, end: int, line: int, kind: string, before: string, after: string}
+     */
+    private function makeTwigStringEdit(string $code, array $token, string $to, string $kind): array
+    {
+        $quote = $token['quote'];
+        $before = substr($code, $token['start'], $token['end'] - $token['start']);
+        $after = $quote.str_replace(['\\', $quote], ['\\\\', '\\'.$quote], $to).$quote;
+
+        return [
+            'start' => $token['start'],
+            'end' => $token['end'],
+            'line' => $token['line'],
+            'kind' => $kind,
+            'before' => $before,
+            'after' => $after,
+        ];
+    }
+
+    /**
+     * Deterministically lex all Twig `{{ ... }}` and `{% ... %}` blocks across a full file with exact byte offsets.
+     *
+     * @return list<array{kind: string, tokens: list<array{type: string, value: string, decoded: string, quote: string, start: int, end: int, line: int}>}>
+     */
+    private function lexTwigBlocks(string $code): array
+    {
+        $blocks = [];
+        $len = strlen($code);
+        $i = 0;
+        $line = 1;
+        $inVerbatim = false;
+
+        while ($i < $len) {
+            $nextOpen = strpos($code, '{', $i);
+            if (false === $nextOpen || $nextOpen + 1 >= $len) {
+                break;
+            }
+            $line += substr_count($code, "\n", $i, $nextOpen - $i);
+            $i = $nextOpen;
+            $two = substr($code, $i, 2);
+
+            if ('{#' === $two) {
+                if ($inVerbatim) {
                     ++$i;
                     continue;
                 }
-                $closeDelim = '{{' === $two ? '}}' : '%}';
-                $i += 2;
-                while ($i < $len) {
-                    if (substr($lineText, $i, 2) === $closeDelim) {
-                        $i += 2;
-                        break;
+                $commentEnd = strpos($code, '#}', $i + 2);
+                if (false === $commentEnd) {
+                    break;
+                }
+                $line += substr_count($code, "\n", $i, ($commentEnd + 2) - $i);
+                $i = $commentEnd + 2;
+                continue;
+            }
+
+            if ('{{' !== $two && '{%' !== $two) {
+                ++$i;
+                continue;
+            }
+
+            $blockKind = '{{' === $two ? 'var' : 'block';
+            $closeDelim = '{{' === $two ? '}}' : '%}';
+            $i += 2;
+            if ($i < $len && ('-' === $code[$i] || '~' === $code[$i])) {
+                ++$i;
+            }
+
+            $tokens = [];
+            while ($i < $len) {
+                $ch = $code[$i];
+                if (" " === $ch || "\t" === $ch || "\r" === $ch || "\n" === $ch) {
+                    if ("\n" === $ch) {
+                        ++$line;
                     }
-                    $ch = $lineText[$i];
-                    if ("'" !== $ch && '"' !== $ch) {
-                        ++$i;
-                        continue;
-                    }
+                    ++$i;
+                    continue;
+                }
+                if (('-' === $ch || '~' === $ch) && $i + 2 < $len && substr($code, $i + 1, 2) === $closeDelim) {
+                    $i += 3;
+                    break;
+                }
+                if ($i + 1 < $len && substr($code, $i, 2) === $closeDelim) {
+                    $i += 2;
+                    break;
+                }
+
+                if ("'" === $ch || '"' === $ch) {
                     $quote = $ch;
                     $start = $i;
+                    $tokLine = $line;
                     ++$i;
                     $decoded = '';
                     $closed = false;
+                    $interpolated = false;
                     while ($i < $len) {
-                        $c = $lineText[$i];
+                        $c = $code[$i];
+                        if ("\n" === $c) {
+                            ++$line;
+                        }
                         if ('\\' === $c && $i + 1 < $len) {
-                            $decoded .= $lineText[$i + 1];
+                            if ("\n" === $code[$i + 1]) {
+                                ++$line;
+                            }
+                            $decoded .= $code[$i + 1];
                             $i += 2;
+                            continue;
+                        }
+                        if ('"' === $quote && '#' === $c && $i + 1 < $len && '{' === $code[$i + 1]) {
+                            $interpolated = true;
+                            $i += 2;
+                            $interpDepth = 1;
+                            while ($i < $len && $interpDepth > 0) {
+                                $ic = $code[$i];
+                                if ("\n" === $ic) {
+                                    ++$line;
+                                } elseif ('{' === $ic) {
+                                    ++$interpDepth;
+                                } elseif ('}' === $ic) {
+                                    --$interpDepth;
+                                } elseif ("'" === $ic || '"' === $ic) {
+                                    $iq = $ic;
+                                    ++$i;
+                                    while ($i < $len) {
+                                        if ("\n" === $code[$i]) {
+                                            ++$line;
+                                        }
+                                        if ('\\' === $code[$i] && $i + 1 < $len) {
+                                            $i += 2;
+                                            continue;
+                                        }
+                                        if ($code[$i] === $iq) {
+                                            break;
+                                        }
+                                        ++$i;
+                                    }
+                                }
+                                ++$i;
+                            }
                             continue;
                         }
                         if ($c === $quote) {
@@ -996,66 +1214,87 @@ final class CrossLayerRefactor
                         $decoded .= $c;
                         ++$i;
                     }
-                    if (!$closed || $decoded !== $from) {
-                        continue;
+                    if ($closed) {
+                        $tokens[] = [
+                            'type' => $interpolated ? 'interpolated_string' : 'string',
+                            'value' => substr($code, $start, $i - $start),
+                            'decoded' => $decoded,
+                            'quote' => $quote,
+                            'start' => $start,
+                            'end' => $i,
+                            'line' => $tokLine,
+                        ];
                     }
-                    if (!$this->isTwigTargetContext($lineText, $start, $kinds)) {
-                        continue;
+                    continue;
+                }
+
+                if (ctype_alpha($ch) || '_' === $ch) {
+                    $start = $i;
+                    $tokLine = $line;
+                    ++$i;
+                    while ($i < $len && (ctype_alnum($code[$i]) || '_' === $code[$i])) {
+                        ++$i;
                     }
-                    $before = substr($lineText, $start, $i - $start);
-                    $after = $quote.str_replace(['\\', $quote], ['\\\\', '\\'.$quote], $to).$quote;
-                    $kind = $kinds[$kindIdx] ?? end($kinds);
-                    ++$kindIdx;
-                    $edits[] = [
-                        'start' => $lineStart + $start,
-                        'end' => $lineStart + $i,
-                        'line' => $lineNo,
-                        'kind' => (string) $kind,
-                        'before' => $before,
-                        'after' => $after,
+                    $val = substr($code, $start, $i - $start);
+                    $tokens[] = [
+                        'type' => 'name',
+                        'value' => $val,
+                        'decoded' => $val,
+                        'quote' => '',
+                        'start' => $start,
+                        'end' => $i,
+                        'line' => $tokLine,
                     ];
+                    continue;
                 }
+
+                if (ctype_digit($ch)) {
+                    $start = $i;
+                    $tokLine = $line;
+                    ++$i;
+                    while ($i < $len && (ctype_digit($code[$i]) || '.' === $code[$i])) {
+                        ++$i;
+                    }
+                    $val = substr($code, $start, $i - $start);
+                    $tokens[] = [
+                        'type' => 'number',
+                        'value' => $val,
+                        'decoded' => $val,
+                        'quote' => '',
+                        'start' => $start,
+                        'end' => $i,
+                        'line' => $tokLine,
+                    ];
+                    continue;
+                }
+
+                $tokens[] = [
+                    'type' => 'punct',
+                    'value' => $ch,
+                    'decoded' => $ch,
+                    'quote' => '',
+                    'start' => $i,
+                    'end' => $i + 1,
+                    'line' => $line,
+                ];
+                ++$i;
             }
+
+            if ($inVerbatim) {
+                if ('block' === $blockKind && 'name' === ($tokens[0]['type'] ?? '') && 'endverbatim' === ($tokens[0]['value'] ?? '')) {
+                    $inVerbatim = false;
+                }
+                continue;
+            }
+            if ('block' === $blockKind && 'name' === ($tokens[0]['type'] ?? '') && 'verbatim' === ($tokens[0]['value'] ?? '')) {
+                $inVerbatim = true;
+                continue;
+            }
+
+            $blocks[] = ['kind' => $blockKind, 'tokens' => $tokens];
         }
 
-        return $edits;
-    }
-
-
-    /**
-     * Confirm a quoted literal on a token-verified Twig line sits in a route/template call or tag context.
-     *
-     * @param list<string> $kinds
-     */
-    private function isTwigTargetContext(string $lineText, int $quoteOffset, array $kinds): bool
-    {
-        $prefix = rtrim(substr($lineText, 0, $quoteOffset));
-        foreach ($kinds as $kind) {
-            if (str_starts_with($kind, 'twig_route_') || 'twig_include_function' === $kind) {
-                $fn = 'twig_include_function' === $kind ? 'include' : substr($kind, strlen('twig_route_'));
-                if (str_ends_with($prefix, '(')) {
-                    $beforeParen = rtrim(substr($prefix, 0, -1));
-                    if (str_ends_with($beforeParen, $fn)) {
-                        $charBeforeIdx = strlen($beforeParen) - strlen($fn) - 1;
-                        if ($charBeforeIdx < 0 || !ctype_alnum($beforeParen[$charBeforeIdx]) && '_' !== $beforeParen[$charBeforeIdx]) {
-                            return true;
-                        }
-                    }
-                }
-            } elseif (str_starts_with($kind, 'twig_tag_')) {
-                $tag = substr($kind, strlen('twig_tag_'));
-                $tagStart = strrpos($prefix, '{%');
-                $tagEnd = strrpos($prefix, '%}');
-                if (false !== $tagStart && (false === $tagEnd || $tagStart > $tagEnd)) {
-                    $insideTag = ltrim(substr($prefix, $tagStart + 2), " \t-");
-                    if (str_starts_with($insideTag, $tag) && (strlen($insideTag) === strlen($tag) || !ctype_alnum($insideTag[strlen($tag)]))) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
+        return $blocks;
     }
 
     /**
@@ -1101,8 +1340,8 @@ final class CrossLayerRefactor
                     $fileEdits = array_merge($fileEdits, $this->locateYamlTopLevelKeyEdit($code, $from, $to, 'yaml_route_key'));
                 }
             } elseif ('rename-template' === $action) {
-                if ($this->yamlContainsString($parsed['twig']['form_themes'] ?? null, $from)) {
-                    $fileEdits = array_merge($fileEdits, $this->locateYamlScalarEdits($code, $from, $to, 'yaml_form_theme'));
+                if ($this->yamlHasTwigFormTheme($parsed, $from)) {
+                    $fileEdits = array_merge($fileEdits, $this->locateYamlFormThemeEdits($code, $from, $to));
                 }
             } elseif ('rename-parameter' === $action) {
                 if (is_array($parsed['parameters'] ?? null) && array_key_exists($from, $parsed['parameters'])) {
@@ -1341,53 +1580,324 @@ final class CrossLayerRefactor
     }
 
 
-    /** @return list<array{start: int, end: int, line: int, kind: string, before: string, after: string}> */
-    private function locateYamlScalarEdits(string $code, string $from, string $to, string $kind): array
+    /**
+     * Restrict template scalar edits strictly to `twig.form_themes` (top-level or under `when@<env>:`).
+     *
+     * @return list<array{start: int, end: int, line: int, kind: string, before: string, after: string}>
+     */
+    private function locateYamlFormThemeEdits(string $code, string $from, string $to): array
     {
         $edits = [];
+        $inWhen = false;
+        $whenChildIndent = null;
+        $inTwig = false;
+        $twigIndent = -1;
+        $twigChildIndent = null;
+        $inFormThemes = false;
+        $formThemesIndent = -1;
+        $inFlowSeq = false;
+
         foreach ($this->lineByteOffsets($code) as $lineNo => [$start, $end]) {
             $line = substr($code, $start, $end - $start);
             $trimmed = ltrim($line, ' ');
             if ('' === $trimmed || '#' === $trimmed[0]) {
                 continue;
             }
-            // Strip unquoted inline comment portion conservatively only when scanning quoted or list item scalars.
-            $candidates = ["'".$from."'", '"'.$from.'"'];
-            $matchedOnLine = false;
-            foreach ($candidates as $quoted) {
-                $pos = strpos($line, $quoted);
-                if (false !== $pos) {
-                    $q = $quoted[0];
-                    $edits[] = [
-                        'start' => $start + $pos,
-                        'end' => $start + $pos + strlen($quoted),
-                        'line' => $lineNo,
-                        'kind' => $kind,
-                        'before' => $quoted,
-                        'after' => $q.$to.$q,
-                    ];
-                    $matchedOnLine = true;
+            $indent = strlen($line) - strlen($trimmed);
+
+            if ($inFormThemes && $inFlowSeq) {
+                $closed = $this->scanYamlFlowSequenceLine($line, $start, $lineNo, $from, $to, 'yaml_form_theme', $edits, 0);
+                if ($closed) {
+                    $inFlowSeq = false;
+                    $inFormThemes = false;
                 }
+                continue;
             }
-            if (!$matchedOnLine && str_starts_with($trimmed, '- ')) {
-                $valPart = trim(substr($trimmed, 2));
-                if ($valPart === $from) {
-                    $pos = strpos($line, $from);
-                    if (false !== $pos) {
-                        $edits[] = [
-                            'start' => $start + $pos,
-                            'end' => $start + $pos + strlen($from),
-                            'line' => $lineNo,
-                            'kind' => $kind,
-                            'before' => $from,
-                            'after' => $to,
-                        ];
-                    }
+
+            if ($inFormThemes && $indent <= $formThemesIndent) {
+                $inFormThemes = false;
+                $formThemesIndent = -1;
+            }
+            if ($inTwig && $indent <= $twigIndent) {
+                $inTwig = false;
+                $twigIndent = -1;
+                $twigChildIndent = null;
+            }
+            if ($inWhen && 0 === $indent) {
+                $inWhen = false;
+                $whenChildIndent = null;
+            }
+
+            if ($inFormThemes) {
+                $this->scanYamlBlockSequenceItem($line, $start, $indent, $lineNo, $from, $to, 'yaml_form_theme', $edits);
+                continue;
+            }
+
+            if (0 === $indent) {
+                if (null !== $this->matchYamlMappingKey($trimmed, 'twig', 'twig')) {
+                    $inTwig = true;
+                    $twigIndent = 0;
+                    $twigChildIndent = null;
+                } elseif (str_starts_with($trimmed, 'when@') && str_contains($trimmed, ':')) {
+                    $inWhen = true;
+                    $whenChildIndent = null;
+                }
+                continue;
+            }
+
+            if ($inWhen && !$inTwig) {
+                $whenChildIndent ??= $indent;
+                if ($indent === $whenChildIndent && null !== $this->matchYamlMappingKey($trimmed, 'twig', 'twig')) {
+                    $inTwig = true;
+                    $twigIndent = $indent;
+                    $twigChildIndent = null;
+                }
+                continue;
+            }
+
+            if (!$inTwig) {
+                continue;
+            }
+
+            $twigChildIndent ??= $indent;
+            if ($indent !== $twigChildIndent) {
+                continue;
+            }
+            $matched = $this->matchYamlMappingKey($trimmed, 'form_themes', 'form_themes');
+            if (null === $matched) {
+                continue;
+            }
+
+            $afterColonOffset = $indent + $matched['offset'] + $matched['length'] + 1;
+            $rest = ltrim(substr($line, $afterColonOffset), " \t");
+            $restOffset = strlen($line) - strlen($rest);
+            if ('' === $rest || '#' === $rest[0]) {
+                $inFormThemes = true;
+                $formThemesIndent = $indent;
+                $inFlowSeq = false;
+            } elseif ('[' === $rest[0]) {
+                $closed = $this->scanYamlFlowSequenceLine($line, $start, $lineNo, $from, $to, 'yaml_form_theme', $edits, $restOffset + 1);
+                if (!$closed) {
+                    $inFormThemes = true;
+                    $formThemesIndent = $indent;
+                    $inFlowSeq = true;
                 }
             }
         }
 
         return $edits;
+    }
+
+    /**
+     * Scan a single YAML block sequence item (`- 'foo'` / `- "foo"` / `- foo`) for an exact scalar match.
+     *
+     * @param list<array{start: int, end: int, line: int, kind: string, before: string, after: string}> $edits
+     */
+    private function scanYamlBlockSequenceItem(
+        string $line,
+        int $lineStart,
+        int $indent,
+        int $lineNo,
+        string $from,
+        string $to,
+        string $kind,
+        array &$edits,
+    ): void {
+        $trimmed = substr($line, $indent);
+        if (!str_starts_with($trimmed, '- ') && !str_starts_with($trimmed, "-\t")) {
+            return;
+        }
+        $pos = $indent + 1;
+        $len = strlen($line);
+        while ($pos < $len && (' ' === $line[$pos] || "\t" === $line[$pos])) {
+            ++$pos;
+        }
+        if ($pos >= $len || '#' === $line[$pos]) {
+            return;
+        }
+        $ch = $line[$pos];
+        if ("'" === $ch || '"' === $ch) {
+            $endQuote = $this->findYamlClosingQuote($line, $pos);
+            if (null === $endQuote) {
+                return;
+            }
+            $rawQuoted = substr($line, $pos, $endQuote - $pos + 1);
+            $decoded = $this->decodeYamlQuotedScalar($rawQuoted);
+            if ($decoded === $from) {
+                $edits[] = [
+                    'start' => $lineStart + $pos,
+                    'end' => $lineStart + $endQuote + 1,
+                    'line' => $lineNo,
+                    'kind' => $kind,
+                    'before' => $rawQuoted,
+                    'after' => $this->encodeYamlQuotedScalar($to, $ch),
+                ];
+            }
+
+            return;
+        }
+
+        // Unquoted scalar up to optional inline comment (` #...`).
+        $valEnd = $len;
+        for ($i = $pos; $i < $len; ++$i) {
+            if ('#' === $line[$i] && $i > $pos && (' ' === $line[$i - 1] || "\t" === $line[$i - 1])) {
+                $valEnd = $i;
+                break;
+            }
+        }
+        while ($valEnd > $pos && (' ' === $line[$valEnd - 1] || "\t" === $line[$valEnd - 1])) {
+            --$valEnd;
+        }
+        $scalar = substr($line, $pos, $valEnd - $pos);
+        if ($scalar === $from) {
+            $edits[] = [
+                'start' => $lineStart + $pos,
+                'end' => $lineStart + $valEnd,
+                'line' => $lineNo,
+                'kind' => $kind,
+                'before' => $scalar,
+                'after' => $to,
+            ];
+        }
+    }
+
+    /**
+     * Scan items inside a YAML flow sequence (`['a.html.twig', b.html.twig]`). Returns true once closing `]` is seen.
+     *
+     * @param list<array{start: int, end: int, line: int, kind: string, before: string, after: string}> $edits
+     */
+    private function scanYamlFlowSequenceLine(
+        string $line,
+        int $lineStart,
+        int $lineNo,
+        string $from,
+        string $to,
+        string $kind,
+        array &$edits,
+        int $offset,
+    ): bool {
+        $len = strlen($line);
+        $i = $offset;
+        while ($i < $len) {
+            $ch = $line[$i];
+            if (' ' === $ch || "\t" === $ch || ',' === $ch) {
+                ++$i;
+                continue;
+            }
+            if ('#' === $ch) {
+                return false;
+            }
+            if (']' === $ch) {
+                return true;
+            }
+            if ("'" === $ch || '"' === $ch) {
+                $endQuote = $this->findYamlClosingQuote($line, $i);
+                if (null === $endQuote) {
+                    return false;
+                }
+                $rawQuoted = substr($line, $i, $endQuote - $i + 1);
+                if ($this->decodeYamlQuotedScalar($rawQuoted) === $from) {
+                    $edits[] = [
+                        'start' => $lineStart + $i,
+                        'end' => $lineStart + $endQuote + 1,
+                        'line' => $lineNo,
+                        'kind' => $kind,
+                        'before' => $rawQuoted,
+                        'after' => $this->encodeYamlQuotedScalar($to, $ch),
+                    ];
+                }
+                $i = $endQuote + 1;
+                continue;
+            }
+
+            $startItem = $i;
+            while ($i < $len && ',' !== $line[$i] && ']' !== $line[$i] && '#' !== $line[$i]) {
+                ++$i;
+            }
+            $itemEnd = $i;
+            while ($itemEnd > $startItem && (' ' === $line[$itemEnd - 1] || "\t" === $line[$itemEnd - 1])) {
+                --$itemEnd;
+            }
+            $scalar = substr($line, $startItem, $itemEnd - $startItem);
+            if ($scalar === $from) {
+                $edits[] = [
+                    'start' => $lineStart + $startItem,
+                    'end' => $lineStart + $itemEnd,
+                    'line' => $lineNo,
+                    'kind' => $kind,
+                    'before' => $scalar,
+                    'after' => $to,
+                ];
+            }
+        }
+
+        return false;
+    }
+
+    private function findYamlClosingQuote(string $line, int $openOffset): ?int
+    {
+        $quote = $line[$openOffset];
+        $len = strlen($line);
+        $i = $openOffset + 1;
+        while ($i < $len) {
+            if ("'" === $quote) {
+                if ("'" === $line[$i]) {
+                    if ($i + 1 < $len && "'" === $line[$i + 1]) {
+                        $i += 2;
+                        continue;
+                    }
+
+                    return $i;
+                }
+            } else {
+                if ('\\' === $line[$i] && $i + 1 < $len) {
+                    $i += 2;
+                    continue;
+                }
+                if ('"' === $line[$i]) {
+                    return $i;
+                }
+            }
+            ++$i;
+        }
+
+        return null;
+    }
+
+    private function decodeYamlQuotedScalar(string $raw): string
+    {
+        $quote = $raw[0];
+        $inner = substr($raw, 1, -1);
+        if ("'" === $quote) {
+            return str_replace("''", "'", $inner);
+        }
+
+        return stripcslashes($inner);
+    }
+
+    private function encodeYamlQuotedScalar(string $value, string $quote): string
+    {
+        if ("'" === $quote) {
+            return "'".str_replace("'", "''", $value)."'";
+        }
+
+        return '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $value).'"';
+    }
+
+    /** @param array<mixed> $parsed */
+    private function yamlHasTwigFormTheme(array $parsed, string $needle): bool
+    {
+        if ($this->yamlContainsString($parsed['twig']['form_themes'] ?? null, $needle)) {
+            return true;
+        }
+        foreach ($parsed as $key => $value) {
+            if (is_string($key) && str_starts_with($key, 'when@') && is_array($value)
+                && $this->yamlContainsString($value['twig']['form_themes'] ?? null, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
 

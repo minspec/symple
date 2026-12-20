@@ -365,6 +365,127 @@ PHP,
         self::assertStringContainsString("name: 'billing_checkout'", (string) file_get_contents($this->root.'/src/Controller/DynamicController.php'));
     }
 
+    public function testMultilineTwigCallsAndScopedTagAndYamlFormThemeEdits(): void
+    {
+        $this->writeFiles([
+            'templates/multiline.html.twig' => <<<'TWIG'
+{#
+  {{ path('order_checkout') }}
+  {% include 'order/show.html.twig' %}
+#}
+{% verbatim %}
+  {{ path('order_checkout') }}
+{% endverbatim %}
+<a href="{{ path(
+    'order_checkout',
+    {fallback: 'order_checkout'}
+) }}">Checkout</a>
+<a href="{{ url(
+    "order_checkout"
+) }}">Absolute</a>
+{% include
+    'order/show.html.twig'
+    with {label: 'order/show.html.twig'}
+%}
+{% include ['fallback.html.twig', 'order/show.html.twig'] with {label: 'order/show.html.twig'} %}
+{{ include(
+    'order/show.html.twig',
+    {label: 'order/show.html.twig'}
+) }}
+TWIG,
+            'config/packages/twig.yaml' => <<<'YAML'
+twig:
+  globals:
+    example_label: 'order/show.html.twig'
+  form_themes:
+    - 'order/show.html.twig'
+    - order/show.html.twig # keep comment 'order/show.html.twig'
+parameters:
+  example_label: 'order/show.html.twig'
+when@dev:
+  twig:
+    form_themes: ['order/show.html.twig', 'keep.html.twig']
+YAML,
+        ]);
+
+        // 1. Multiline route calls update ONLY first arg and preserve comments/verbatim/second arg.
+        $routeRes = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => true,
+        ]);
+        self::assertSame('completed', $routeRes['status']);
+        self::assertTrue($routeRes['data']['applied']);
+
+        $twigAfterRoute = (string) file_get_contents($this->root.'/templates/multiline.html.twig');
+        self::assertStringContainsString("  {{ path('order_checkout') }}\n  {% include", $twigAfterRoute);
+        self::assertStringContainsString("{% verbatim %}\n  {{ path('order_checkout') }}\n{% endverbatim %}", $twigAfterRoute);
+        self::assertStringContainsString("path(\n    'billing_checkout',\n    {fallback: 'order_checkout'}\n)", $twigAfterRoute);
+        self::assertStringContainsString("url(\n    \"billing_checkout\"\n)", $twigAfterRoute);
+
+        // 2. Template rename rewrites ONLY template target expressions, NOT `with {label: ...}` or unrelated YAML keys.
+        $tplRes = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-template',
+            'from' => 'order/show.html.twig',
+            'to' => 'billing/order_show.html.twig',
+            'apply' => true,
+        ]);
+        self::assertSame('completed', $tplRes['status']);
+        self::assertTrue($tplRes['data']['applied']);
+
+        $twigAfterTpl = (string) file_get_contents($this->root.'/templates/multiline.html.twig');
+        self::assertStringContainsString("{% include\n    'billing/order_show.html.twig'\n    with {label: 'order/show.html.twig'}\n%}", $twigAfterTpl);
+        self::assertStringContainsString("{% include ['fallback.html.twig', 'billing/order_show.html.twig'] with {label: 'order/show.html.twig'} %}", $twigAfterTpl);
+        self::assertStringContainsString("include(\n    'billing/order_show.html.twig',\n    {label: 'order/show.html.twig'}\n)", $twigAfterTpl);
+
+        $yamlAfter = (string) file_get_contents($this->root.'/config/packages/twig.yaml');
+        self::assertStringContainsString("  globals:\n    example_label: 'order/show.html.twig'", $yamlAfter);
+        self::assertStringContainsString("  form_themes:\n    - 'billing/order_show.html.twig'\n    - billing/order_show.html.twig # keep comment 'order/show.html.twig'", $yamlAfter);
+        self::assertStringContainsString("parameters:\n  example_label: 'order/show.html.twig'", $yamlAfter);
+        self::assertStringContainsString("    form_themes: ['billing/order_show.html.twig', 'keep.html.twig']", $yamlAfter);
+    }
+
+    public function testRenameTemplateRefusesSymlinkedAncestorOutsideProjectRoot(): void
+    {
+        $outside = $this->directory.'/outside';
+        mkdir($outside, 0777, true);
+        file_put_contents($outside.'/secret.html.twig', "secret\n");
+        mkdir($this->root.'/templates', 0777, true);
+        symlink($outside, $this->root.'/templates/link');
+
+        // Refuses moving FROM a symlinked ancestor directory.
+        $fromLink = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-template',
+            'from' => 'link/secret.html.twig',
+            'to' => 'stolen.html.twig',
+            'apply' => true,
+        ]);
+        self::assertSame('incomplete', $fromLink['status']);
+        self::assertFalse($fromLink['data']['applied']);
+        self::assertNotEmpty($fromLink['data']['conflicts']);
+        self::assertFileExists($outside.'/secret.html.twig');
+        self::assertFileDoesNotExist($this->root.'/templates/stolen.html.twig');
+
+        // Refuses moving TO a symlinked ancestor directory.
+        file_put_contents($this->root.'/templates/local.html.twig', "local\n");
+        $toLink = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-template',
+            'from' => 'local.html.twig',
+            'to' => 'link/escaped.html.twig',
+            'apply' => true,
+        ]);
+        self::assertSame('incomplete', $toLink['status']);
+        self::assertFalse($toLink['data']['applied']);
+        self::assertNotEmpty($toLink['data']['conflicts']);
+        self::assertFileExists($this->root.'/templates/local.html.twig');
+        self::assertFileDoesNotExist($outside.'/escaped.html.twig');
+    }
+
     /** @param array<string, string> $files */
     private function writeFiles(array $files): void
     {

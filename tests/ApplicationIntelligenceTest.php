@@ -297,6 +297,31 @@ final class ApplicationIntelligenceTest extends TestCase
         self::assertSame(0, $passPayload['data']['violations_count']);
     }
 
+    public function testPreparationFreshnessInvalidatesWhenTranslationsOrStimulusControllersChange(): void
+    {
+        $this->prepareRichApplication();
+        $snapshot = new PreparationSnapshot();
+        self::assertTrue($snapshot->readiness($this->root)['fresh']);
+
+        // Editing a translation file must mark preparation stale.
+        $translationFile = $this->root.'/translations/messages.en.yaml';
+        $originalTranslation = (string) file_get_contents($translationFile);
+        file_put_contents($translationFile, $originalTranslation."  cancel: Cancel order\n");
+        $afterTranslation = $snapshot->readiness($this->root);
+        self::assertFalse($afterTranslation['fresh']);
+        self::assertSame('stale', $afterTranslation['state']);
+
+        // Restoring the translation returns to fresh.
+        file_put_contents($translationFile, $originalTranslation);
+        self::assertTrue($snapshot->readiness($this->root)['fresh']);
+
+        // Deleting a Stimulus controller must also mark preparation stale.
+        unlink($this->root.'/assets/controllers/unused_widget_controller.js');
+        $afterController = $snapshot->readiness($this->root);
+        self::assertFalse($afterController['fresh']);
+        self::assertSame('stale', $afterController['state']);
+    }
+
     /** @return array<string, mixed> */
     private function prepareRichApplication(bool $workerMode = false): array
     {
