@@ -17,7 +17,8 @@ indexed by `dev/conf/index.yml` as a directed acyclic graph of nodes and edges (
 | Node ID | File | Purpose |
 | --- | --- | --- |
 | `conf.ci.lanes` | `dev/conf/ci/lanes.yml` | Fail-closed CI lane rules, governance docs allowlist, provider workflow paths, and selection examples |
-| `conf.packaging.archive` | `dev/conf/packaging/archive.yml` | Shipped Composer archive allowlist/denylist, native provider pins, Mate tools, and consumer fixture defaults |
+| `conf.deps.pins` | `dev/conf/deps/pins.yml` | Single inventory of exact Composer/npm pins, Docker image digests, provider tags, CI tool hashes, and GitHub Action SHAs (`tools/sync-deps.py`) |
+| `conf.packaging.archive` | `dev/conf/packaging/archive.yml` | Shipped Composer archive allowlist/denylist, native provider allowlist, Mate tools, and consumer fixture defaults |
 | `conf.harness.runtime` | `dev/conf/harness/runtime.yml` | Dev harness paths, loopback/port bounds, timeouts, tmux lifecycle stages, and Serena identity |
 | `conf.contracts.resolution` | `dev/conf/contracts/resolution.yml` | Authoritative 20-kind priority order, discriminating collision scenarios, surface ambiguity promises, and docs target expansion |
 | `conf.contracts.stale_binding` | `dev/conf/contracts/stale_binding.yml` | Prepare-edit-refuse-refresh lifecycle scenario and controlled replay outcomes |

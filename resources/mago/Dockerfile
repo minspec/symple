@@ -2,7 +2,7 @@ ARG MAGO_RELEASE=ghcr.io/carthage-software/mago:1.61.0@sha256:3f35d3d63c99524dd3
 FROM ${MAGO_RELEASE} AS release
 
 # Provide the PHP runtime and extensions used by project-configured analyzer workers.
-FROM php:8.6.0-cli-trixie@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
+FROM php:8.6.1-cli-trixie@sha256:e07e7ea88a64660705bd6e63c6d2386d56fa8bc969e3d3be1eb2702e287c7903
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev libzip-dev \
     && docker-php-ext-install -j4 intl zip \

@@ -150,6 +150,21 @@ obligations:
       - lint
       - harness
 
+  - id: dependency_pin_alignment
+    guarantee: All Composer, npm, Docker, provider tag, tool hash, and GitHub Action pins match dev/conf/deps/pins.yml and can be synced in one pass.
+    contract_ref: conf.deps.pins
+    adapters:
+      - sync_deps_cli
+      - workflow_yaml_parser
+    php_tests: []
+    python_tests:
+      - dev/tests/test_deps_pins.py::DependencyPinsConsolidationTest::test_repository_pins_match_single_source_of_truth
+      - dev/tests/test_deps_pins.py::DependencyPinsConsolidationTest::test_sync_deps_detects_and_repairs_drift_across_ecosystems
+    ci_lanes:
+      - lint
+      - harness
+      - providers
+
   - id: live_consumer_observation
     guarantee: Installed archive consumer lifecycle is observed live via tmux, correlating active operations with final timeline and distinguishing missing observation from consumer failure.
     contract_ref: conf.harness.runtime

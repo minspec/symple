@@ -17,6 +17,12 @@ import unittest
 from unittest.mock import patch
 
 
+DEV_DIR = Path(__file__).resolve().parents[1]
+if str(DEV_DIR) not in sys.path:
+    sys.path.insert(0, str(DEV_DIR))
+
+from conf_graph import load_config_graph  # noqa: E402
+
 HELPER = Path(__file__).resolve().parents[2] / "resources/mago/serena/start.py"
 
 
@@ -122,8 +128,8 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             vendor + "/autoload.php": "<?php file_put_contents("
                 + json.dumps(str(self.project / "autoload-canary")) + ", 'executed');\n",
             vendor + "/composer/installed.json": json.dumps({"packages": [
-                {"name": "carthage-software/mago", "version": "1.61.0"},
-                {"name": "byte-kitsune/mago-symfony-wiring", "version": "1.3.1"},
+                {"name": pkg, "version": ver}
+                for pkg, ver in load_config_graph().ref("conf.deps.pins#composer_exact_pins").items()
             ]}),
             vendor + "/carthage-software/mago/composer/src/Sdk/Worker.php": "<?php // SDK input\n",
             vendor + "/byte-kitsune/mago-symfony-wiring/src/Extension.php": "<?php // wiring input\n",

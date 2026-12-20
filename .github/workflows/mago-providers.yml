@@ -27,6 +27,7 @@ on:
             - dev/check-mago.py
             - dev/conf/index.yml
             - dev/conf/ci/lanes.yml
+            - dev/conf/deps/pins.yml
             - dev/conf/packaging/archive.yml
             - dev/conf/harness/runtime.yml
             - dev/conf/contracts/**
@@ -34,12 +35,14 @@ on:
             - dev/testkit/**
             - dev/environment_acceptance.py
             - dev/tests/test_check_mago.py
+            - dev/tests/test_deps_pins.py
             - dev/tests/test_mago.py
             - dev/tests/test_php_domain.py
             - dev/tests/test_ports_and_contracts.py
             - dev/tests/test_serena_provider.py
             - dev/tests/test_verify.py
             - tools/check-package.py
+            - tools/sync-deps.py
             - dev/app/**
             - composer.json
             - composer.lock
@@ -66,7 +69,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: intl, mbstring, pdo_sqlite, zip
@@ -94,11 +97,11 @@ jobs:
 
             - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
-                  version: '0.13.10'
+                  version: '0.14.0'
                   enable-cache: false
 
             - name: Enable containerd image store for BuildKit cache export
-              uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5
+              uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
               with:
                   daemon-config: '{"features":{"containerd-snapshotter":true}}'
 

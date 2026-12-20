@@ -24,7 +24,7 @@ _PATHS = _RUNTIME_CONF["paths"]
 
 # This standalone application installs the Symfony pack without Flex unpacking it.
 NON_FLEX_DEBUG_PACKAGES = set(_ARCHIVE_CONF["fixture"]["non_flex_debug_packages"])
-PINNED_NATIVE_VERSIONS = dict(_ARCHIVE_CONF["pinned_native_versions"])
+PINNED_NATIVE_VERSIONS = dict(_GRAPH.ref("conf.deps.pins#composer_exact_pins"))
 AUTO_SETUP_FILES = tuple(_PATHS["auto_setup_files"])
 SETUP_APPLY_FILES = tuple(_PATHS["setup_apply_files"])
 _LOWER_HEX = frozenset("0123456789abcdef")
