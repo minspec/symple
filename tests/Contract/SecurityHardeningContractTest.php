@@ -237,6 +237,41 @@ final class SecurityHardeningContractTest extends TestCase
         self::assertSame(TransactionResult::STATUS_RECOVERED, $recovered->status);
         clearstatcache(true, $secretFile);
         self::assertSame(0600, fileperms($secretFile) & 0777, 'Rolled-back 0600 file must preserve its mode.');
+
+        // Also test recreating a DELETED 0600 target (and deleted 0755 move source) during recovery under umask 0022!
+        $prevUmask = umask(0022);
+        try {
+            $faultStore->resetCounters();
+            $faultStore->failWriteOnPath('bin/console-helper.php', occurrence: 1, message: 'Primary write fault #2');
+            $faultStore->failWriteOnPath('src/Secret.php', occurrence: 2, message: 'Rollback fault #2');
+            $plan2 = new \Minspec\Symple\Contract\PatchPlan(
+                intent: new \Minspec\Symple\Contract\EditIntent('rename-route', 'a', 'b'),
+                writes: [
+                    new \Minspec\Symple\Contract\FileWrite('src/Secret.php', 'php', $store->sha256('src/Secret.php'), "<?php\n// secret v4\n"),
+                    new \Minspec\Symple\Contract\FileWrite('bin/console-helper.php', 'php', $store->sha256('bin/console-helper.php'), "#!/usr/bin/env php\n<?php\n// exec v4\n"),
+                ],
+                moves: [],
+                conflicts: [],
+                blindSpots: [],
+                verifiedSyntax: true,
+            );
+            $res2 = $tx->commit($plan2);
+            self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $res2->status);
+            self::assertNotNull($res2->journalPath);
+
+            // Simulate deletion of the 0600 target file before recovery runs!
+            unlink($secretFile);
+            self::assertFileDoesNotExist($secretFile);
+
+            $faultStore->clearFaults();
+            $recreated = $tx->recover($res2->journalPath);
+            self::assertSame(TransactionResult::STATUS_RECOVERED, $recreated->status);
+            clearstatcache(true, $secretFile);
+            self::assertFileExists($secretFile);
+            self::assertSame(0600, fileperms($secretFile) & 0777, 'Recreated deleted 0600 recovery target must restore recorded 0600 mode (not 0644).');
+        } finally {
+            umask($prevUmask);
+        }
     }
 
     public function testMultiLevelControllerInheritanceRewritesAndUnknownExternalBaseFailsClosed(): void

@@ -376,7 +376,12 @@ final class WorkspaceModelContractTest extends TestCase
                 throw new \RuntimeException('In-memory test must never hash disk: '.$relativePath);
             }
 
-            public function writeAtomic(string $relativePath, string $content): void
+            public function mode(string $relativePath): ?int
+            {
+                return null;
+            }
+
+            public function writeAtomic(string $relativePath, string $content, ?int $mode = null): void
             {
                 throw new \RuntimeException('In-memory test must never write disk.');
             }

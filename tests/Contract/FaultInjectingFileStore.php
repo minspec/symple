@@ -177,7 +177,12 @@ final class FaultInjectingFileStore implements FileStore
         return $this->inner->sha256($relativePath);
     }
 
-    public function writeAtomic(string $relativePath, string $content): void
+    public function mode(string $relativePath): ?int
+    {
+        return $this->inner->mode($relativePath);
+    }
+
+    public function writeAtomic(string $relativePath, string $content, ?int $mode = null): void
     {
         $normalized = $this->normalizePath($relativePath);
         ++$this->writeCallIndex;
@@ -195,7 +200,7 @@ final class FaultInjectingFileStore implements FileStore
             throw new \RuntimeException($message);
         }
 
-        $this->inner->writeAtomic($relativePath, $content);
+        $this->inner->writeAtomic($relativePath, $content, $mode);
         $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => false];
     }
 

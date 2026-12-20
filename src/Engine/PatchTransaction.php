@@ -138,6 +138,7 @@ final class PatchTransaction
                 'path' => $write->path,
                 'original_sha256' => $write->beforeSha256,
                 'after_sha256' => hash('sha256', $write->afterContent),
+                'original_mode' => $this->fileStore->mode($write->path),
                 'original_b64' => base64_encode($originalBytes),
                 'original_bytes' => $originalBytes,
             ];
@@ -183,6 +184,7 @@ final class PatchTransaction
                 'from' => $move->from,
                 'to' => $move->to,
                 'original_sha256' => $move->beforeSha256,
+                'original_mode' => $this->fileStore->mode($move->from),
                 'original_b64' => base64_encode($originalBytes),
                 'original_bytes' => $originalBytes,
             ];
@@ -201,12 +203,14 @@ final class PatchTransaction
                 'path' => $s['path'],
                 'original_sha256' => $s['original_sha256'],
                 'after_sha256' => $s['after_sha256'],
+                'original_mode' => $s['original_mode'],
                 'original_b64' => $s['original_b64'],
             ], $writeSnapshots),
             'moves' => array_map(static fn (array $s): array => [
                 'from' => $s['from'],
                 'to' => $s['to'],
                 'original_sha256' => $s['original_sha256'],
+                'original_mode' => $s['original_mode'],
                 'original_b64' => $s['original_b64'],
             ], $moveSnapshots),
         ];
@@ -454,7 +458,8 @@ final class PatchTransaction
                         $this->fileStore->remove($to);
                     }
                 } else {
-                    $this->fileStore->writeAtomic($from, $origBytes);
+                    $origMode = is_int($move['original_mode'] ?? null) ? ($move['original_mode'] & 07777) : null;
+                    $this->fileStore->writeAtomic($from, $origBytes, $origMode);
                     $rolledBack[] = $from;
                 }
             } catch (\Throwable $e) {
@@ -467,6 +472,7 @@ final class PatchTransaction
             $path = (string) ($write['path'] ?? '');
             $origSha = (string) ($write['original_sha256'] ?? '');
             $afterSha = is_string($write['after_sha256'] ?? null) ? $write['after_sha256'] : null;
+            $origMode = is_int($write['original_mode'] ?? null) ? ($write['original_mode'] & 07777) : null;
             $origBytes = base64_decode((string) ($write['original_b64'] ?? ''), true);
             if (false === $origBytes) {
                 $failedRestores[] = ['path' => $path, 'reason' => 'Invalid base64 snapshot in journal.'];
@@ -474,14 +480,14 @@ final class PatchTransaction
             }
             try {
                 if (!$this->fileStore->exists($path)) {
-                    $this->fileStore->writeAtomic($path, $origBytes);
+                    $this->fileStore->writeAtomic($path, $origBytes, $origMode);
                     $rolledBack[] = $path;
                 } else {
                     $currentSha = $this->fileStore->sha256($path);
                     if (hash_equals($origSha, $currentSha)) {
                         // Already matches pre-transaction state; leave untouched.
                     } elseif (null === $afterSha || hash_equals($afterSha, $currentSha)) {
-                        $this->fileStore->writeAtomic($path, $origBytes);
+                        $this->fileStore->writeAtomic($path, $origBytes, $origMode);
                         $rolledBack[] = $path;
                     } else {
                         $msg = 'File was externally modified after transaction failure; refusing to overwrite external edits: '.$path;
@@ -586,7 +592,7 @@ final class PatchTransaction
 
         foreach (array_reverse($appliedWrites) as $write) {
             try {
-                $this->fileStore->writeAtomic($write['path'], $write['original_bytes']);
+                $this->fileStore->writeAtomic($write['path'], $write['original_bytes'], $write['original_mode']);
                 $rolledBack[] = $write['path'];
             } catch (\Throwable $e) {
                 $failedRestores[] = ['path' => $write['path'], 'reason' => $e->getMessage()];
@@ -610,12 +616,14 @@ final class PatchTransaction
                         'path' => $s['path'],
                         'original_sha256' => $s['original_sha256'],
                         'after_sha256' => $s['after_sha256'],
+                        'original_mode' => $s['original_mode'],
                         'original_b64' => $s['original_b64'],
                     ], $appliedWrites),
                     'moves' => array_map(static fn (array $s): array => [
                         'from' => $s['from'],
                         'to' => $s['to'],
                         'original_sha256' => $s['original_sha256'],
+                        'original_mode' => $s['original_mode'],
                         'original_b64' => $s['original_b64'],
                     ], $appliedMoves),
                 ];

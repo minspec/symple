@@ -87,7 +87,20 @@ final class LocalFileSystemStore implements FileStore
         return hash('sha256', $this->read($relativePath));
     }
 
-    public function writeAtomic(string $relativePath, string $content): void
+    public function mode(string $relativePath): ?int
+    {
+        $rel = ProjectPath::relative($relativePath);
+        $full = $this->resolveContainedPath($rel, allowMissingLeaf: false);
+        if (is_link($full) || !is_file($full)) {
+            return null;
+        }
+        clearstatcache(true, $full);
+        $perms = fileperms($full);
+
+        return false !== $perms ? ($perms & 07777) : null;
+    }
+
+    public function writeAtomic(string $relativePath, string $content, ?int $mode = null): void
     {
         $rel = ProjectPath::relative($relativePath);
         $full = $this->resolveContainedPath($rel, allowMissingLeaf: true);
@@ -124,10 +137,13 @@ final class LocalFileSystemStore implements FileStore
         try {
             // Restrict permissions BEFORE writing any bytes to disk:
             // - recovery journals are always owner-only (0600),
+            // - explicit requested mode (e.g. recreating a deleted 0600 recovery target) is applied,
             // - existing target files retain their exact file mode (e.g. 0600 or 0755),
             // - other new files keep the umask-respecting mode created by fopen().
             if ($isJournalFile) {
                 chmod($tmp, 0600);
+            } elseif (null !== $mode) {
+                chmod($tmp, $mode & 07777);
             } elseif (null !== $existingMode) {
                 chmod($tmp, $existingMode);
             }

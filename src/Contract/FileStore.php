@@ -22,7 +22,10 @@ interface FileStore
 
     public function sha256(string $relativePath): string;
 
-    public function writeAtomic(string $relativePath, string $content): void;
+    /** Return POSIX permission bits (`& 07777`) for a regular file, or null when unavailable. */
+    public function mode(string $relativePath): ?int;
+
+    public function writeAtomic(string $relativePath, string $content, ?int $mode = null): void;
 
     public function rename(string $fromRelative, string $toRelative): void;
 

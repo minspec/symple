@@ -221,7 +221,8 @@ final class CalibrationHarness
             public function isLink(string $relativePath): bool { return false; }
             public function read(string $relativePath): string { throw new \RuntimeException('In-memory calibration store.'); }
             public function sha256(string $relativePath): string { throw new \RuntimeException('In-memory calibration store.'); }
-            public function writeAtomic(string $relativePath, string $content): void { throw new \RuntimeException('In-memory calibration store.'); }
+            public function mode(string $relativePath): ?int { return null; }
+            public function writeAtomic(string $relativePath, string $content, ?int $mode = null): void { throw new \RuntimeException('In-memory calibration store.'); }
             public function rename(string $fromRelative, string $toRelative): void { throw new \RuntimeException('In-memory calibration store.'); }
             public function remove(string $relativePath): void { throw new \RuntimeException('In-memory calibration store.'); }
             public function mkdir(string $relativePath): void { throw new \RuntimeException('In-memory calibration store.'); }
