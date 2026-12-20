@@ -253,6 +253,185 @@ final class SymfonyGraphTest extends TestCase
         self::assertSame($nodeCli, ResponseEncoder::decode($mate->graph('node', 'route:app_home'))['untrusted_data']);
     }
 
+    public function testGraphExtractsFullSymfonyDomainLayersCrossLayerDocsAndBrowserCorrelation(): void
+    {
+        $this->writePreparedGraphProject();
+
+        // Add Doctrine Entity + Relation, Security IsGranted, FormType, Twig Component, YAML parameters/messenger, and Markdown doc.
+        mkdir($this->root.'/src/Entity', 0777, true);
+        mkdir($this->root.'/src/Form', 0777, true);
+        mkdir($this->root.'/src/Twig/Components', 0777, true);
+        mkdir($this->root.'/docs', 0777, true);
+        mkdir($this->root.'/config/packages', 0777, true);
+
+        file_put_contents($this->root.'/src/Entity/Customer.php', <<<'PHP'
+<?php
+namespace App\Entity;
+use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Entity]
+#[ORM\Table(name: 'customers')]
+final class Customer {}
+PHP);
+        file_put_contents($this->root.'/src/Entity/Order.php', <<<'PHP'
+<?php
+namespace App\Entity;
+use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Entity(repositoryClass: \App\Repository\OrderRepository::class)]
+#[ORM\Table(name: 'orders')]
+final class Order
+{
+    #[ORM\ManyToOne(targetEntity: Customer::class, inversedBy: 'orders')]
+    private ?Customer $customer = null;
+}
+PHP);
+        file_put_contents($this->root.'/src/Form/OrderType.php', <<<'PHP'
+<?php
+namespace App\Form;
+use App\Entity\Order;
+use Symfony\Component\Form\AbstractType;
+
+final class OrderType extends AbstractType
+{
+    public function configureOptions(object $resolver): void
+    {
+        $resolver->setDefaults(['data_class' => Order::class]);
+    }
+}
+PHP);
+        file_put_contents($this->root.'/src/Twig/Components/OrderBadge.php', <<<'PHP'
+<?php
+namespace App\Twig\Components;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
+
+#[AsTwigComponent(name: 'OrderBadge', template: 'components/order_badge.html.twig')]
+final class OrderBadge
+{
+    public function __construct(#[Autowire(param: 'app.currency')] private string $currency) {}
+}
+PHP);
+        mkdir($this->root.'/templates/components', 0777, true);
+        file_put_contents($this->root.'/templates/components/order_badge.html.twig', '<span>{{ currency }}</span>');
+        file_put_contents(
+            $this->root.'/templates/home.html.twig',
+            str_replace('{% endblock %}', "    {{ component('OrderBadge') }}\n{% endblock %}", (string) file_get_contents($this->root.'/templates/home.html.twig')),
+        );
+        file_put_contents($this->root.'/config/packages/messenger.yaml', <<<'YAML'
+parameters:
+    app.currency: USD
+framework:
+    messenger:
+        routing:
+            App\Message\OrderPlaced: async
+YAML);
+        file_put_contents($this->root.'/docs/CHECKOUT.md', <<<'MD'
+# Checkout Guide
+
+## Order Lifecycle
+
+Route `route:app_home` renders `template:home.html.twig` and persists `entity:App\Entity\Order`.
+MD);
+
+        // Rebuild prepared graph + manifest with the new domain files.
+        $paths = PreparationSnapshot::pathsFor();
+        $container = $this->sampleContainerReference();
+        $referenceBytes = json_encode($container, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
+        $graphBytes = PreparationSnapshot::json((new SymfonyGraphBuilder())->build(
+            $this->root,
+            $container,
+            $this->sampleRoutes(),
+            $this->sampleEvents(),
+            $this->sampleMessenger(),
+            $this->sampleTwigDebug(),
+        ));
+        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
+        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor');
+        $manifest = json_decode((string) file_get_contents($this->root.'/'.$paths['manifest']), true, 64, JSON_THROW_ON_ERROR);
+        $manifest['graph_sha256'] = hash('sha256', $graphBytes);
+        $manifest['inputs_sha256'] = $snapshot['sha256'];
+        $manifest['input_files'] = $snapshot['files'];
+        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+
+        $orderNode = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'node',
+            'query' => 'entity:App\\Entity\\Order',
+        ]);
+        self::assertSame('completed', $orderNode['status']);
+        self::assertTrue($orderNode['data']['found']);
+        self::assertSame('orders', $orderNode['data']['node']['table']);
+        self::assertSame('App\\Repository\\OrderRepository', $orderNode['data']['node']['repository']);
+        self::assertContains('relates_to', array_column($orderNode['data']['outgoing'], 'kind'));
+        self::assertContains('managed_by', array_column($orderNode['data']['outgoing'], 'kind'));
+        self::assertSame('docs/CHECKOUT.md', $orderNode['data']['doc_references'][0]['file']);
+
+        $permNode = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'node',
+            'query' => 'permission:ROLE_ADMIN',
+        ]);
+        self::assertTrue($permNode['data']['found']);
+        self::assertContains('symbol:App\\Controller\\AdminController::users', array_column($permNode['data']['incoming'], 'from'));
+
+        $formNode = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'node',
+            'query' => 'form:App\\Form\\OrderType',
+        ]);
+        self::assertTrue($formNode['data']['found']);
+        self::assertContains('binds_entity', array_column($formNode['data']['outgoing'], 'kind'));
+
+        $compImpact = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'impact',
+            'query' => 'component:OrderBadge',
+            'depth' => 3,
+        ]);
+        self::assertContains('template:home.html.twig', array_column($compImpact['data']['nodes'], 'id'));
+        self::assertSame('docs/CHECKOUT.md', $compImpact['data']['doc_references'][0]['file']);
+
+        $paramNode = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'node',
+            'query' => 'parameter:app.currency',
+        ]);
+        self::assertTrue($paramNode['data']['found']);
+        self::assertContains('uses_parameter', array_column($paramNode['data']['incoming'], 'kind'));
+        self::assertContains('defines_parameter', array_column($paramNode['data']['incoming'], 'kind'));
+
+        // Editing a Markdown doc updates live doc_references WITHOUT invalidating compiled PHP preparation!
+        file_put_contents($this->root.'/docs/CHECKOUT.md', "# Checkout\n\n## Updated Section\n\nStill uses `route:app_home`.\n");
+        $stillFresh = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'node',
+            'query' => 'route:app_home',
+        ]);
+        self::assertSame('completed', $stillFresh['status']);
+        self::assertSame('updated-section', $stillFresh['data']['doc_references'][0]['slug']);
+
+        // Browser diagnostics correlates captured HTTP responses with compiled semantic route/handler nodes.
+        mkdir($this->root.'/var/symple', 0777, true);
+        file_put_contents($this->root.'/var/symple/browser-diagnostics.json', json_encode([
+            'version' => 1,
+            'responses' => [[
+                'requestId' => 1,
+                'method' => 'GET',
+                'url' => 'http://127.0.0.1:8000/',
+                'turboFrame' => null,
+                'token' => 'abc123',
+                'status' => 200,
+            ]],
+            'requestFailures' => [],
+            'pageErrors' => [],
+        ], JSON_THROW_ON_ERROR));
+        $browser = $this->operations->run('browser-diagnostics', ['project_root' => $this->root]);
+        self::assertSame('completed', $browser['status']);
+        self::assertSame('route:app_home', $browser['data']['responses'][0]['semanticNode']);
+        self::assertSame('symbol:App\\Controller\\HomeController::index', $browser['data']['responses'][0]['handlerSymbol']);
+    }
+
     public function testGraphFailsClosedWhenTemplateChangesOrPreparationIsMissing(): void
     {
         $this->writePreparedGraphProject();

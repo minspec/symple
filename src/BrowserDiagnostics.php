@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Preparation\PreparationSnapshot;
+
 /** Reads project-local evidence recorded by symple-browser or the Playwright fixture. */
 final class BrowserDiagnostics
 {
@@ -36,9 +38,17 @@ final class BrowserDiagnostics
             throw new \InvalidArgumentException('The browser diagnostics artifact must use version 1.');
         }
 
+        $routeCorrelation = $this->loadRouteCorrelation($root);
         $responses = $this->rows($document, 'responses', self::REQUEST_FIELDS + ['token' => 'token', 'status' => 'status']);
         foreach ($responses as &$response) {
             $response['profileUri'] = 'symfony-profiler://profile/'.$response['token'];
+            $matched = $this->correlateRoute($response['url'], $response['method'], $routeCorrelation);
+            if (null !== $matched) {
+                $response['semanticNode'] = $matched['route_node'];
+                if (null !== $matched['handler_symbol']) {
+                    $response['handlerSymbol'] = $matched['handler_symbol'];
+                }
+            }
         }
         unset($response);
         $requestFailures = $this->rows($document, 'requestFailures', self::REQUEST_FIELDS + ['error' => 'string']);
@@ -147,5 +157,117 @@ final class BrowserDiagnostics
             'nullable status' => null === $value || $this->isValid($value, 'status'),
             'token' => is_string($value) && 1 === preg_match('/\A[A-Za-z0-9_-]{1,128}\z/', $value),
         };
+    }
+
+    /**
+     * Optionally load fresh route -> handler bindings from Symple's prepared
+     * semantic graph so browser captures link directly into semantic node IDs.
+     *
+     * @return list<array{route_node: string, path: string, methods: list<string>, handler_symbol: ?string}>
+     */
+    private function loadRouteCorrelation(string $root): array
+    {
+        try {
+            $snapshot = new PreparationSnapshot();
+            $readiness = $snapshot->readiness($root);
+            if (!$readiness['enabled'] || !$readiness['fresh']) {
+                return [];
+            }
+            $layout = $snapshot->layout($root);
+            $paths = PreparationSnapshot::pathsFor($layout['state_dir']);
+            $raw = $snapshot->readFile($root, $paths['graph'], PreparationSnapshot::MAX_OUTPUT_BYTES);
+            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
+            if (!is_array($data) || !is_array($data['nodes'] ?? null) || !is_array($data['edges'] ?? null)) {
+                return [];
+            }
+            $handlers = [];
+            foreach ($data['edges'] as $edge) {
+                if (is_array($edge) && 'handled_by' === ($edge['kind'] ?? null)
+                    && is_string($edge['from'] ?? null) && str_starts_with($edge['from'], 'route:')
+                    && is_string($edge['to'] ?? null)) {
+                    $handlers[$edge['from']] = $edge['to'];
+                }
+            }
+            $routes = [];
+            foreach ($data['nodes'] as $nodeId => $node) {
+                if (!is_string($nodeId) || !is_array($node) || 'route' !== ($node['kind'] ?? null)) {
+                    continue;
+                }
+                $routePath = is_string($node['path'] ?? null) ? $node['path'] : null;
+                if (null === $routePath || '' === $routePath) {
+                    continue;
+                }
+                $methods = is_array($node['methods'] ?? null) ? array_values(array_filter($node['methods'], 'is_string')) : [];
+                $routes[] = [
+                    'route_node' => $nodeId,
+                    'path' => $routePath,
+                    'methods' => array_map('strtoupper', $methods),
+                    'handler_symbol' => $handlers[$nodeId] ?? null,
+                ];
+            }
+
+            return $routes;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Match an HTTP request URL and method against compiled route templates using
+     * exact segment matching (literal segments preferred over `{param}` placeholders).
+     *
+     * @param list<array{route_node: string, path: string, methods: list<string>, handler_symbol: ?string}> $routes
+     *
+     * @return array{route_node: string, handler_symbol: ?string}|null
+     */
+    private function correlateRoute(string $url, string $method, array $routes): ?array
+    {
+        if ([] === $routes) {
+            return null;
+        }
+        $parsedPath = parse_url($url, PHP_URL_PATH);
+        if (!is_string($parsedPath) || '' === $parsedPath) {
+            return null;
+        }
+        $reqMethod = strtoupper($method);
+        $reqSegs = $this->splitUrlSegments($parsedPath);
+        $best = null;
+        $bestScore = -1;
+
+        foreach ($routes as $route) {
+            if ([] !== $route['methods'] && !in_array($reqMethod, $route['methods'], true)) {
+                continue;
+            }
+            $routeSegs = $this->splitUrlSegments($route['path']);
+            if (count($routeSegs) !== count($reqSegs)) {
+                continue;
+            }
+            $score = 0;
+            $matched = true;
+            foreach ($routeSegs as $idx => $rSeg) {
+                if (str_starts_with($rSeg, '{') && str_ends_with($rSeg, '}') && strlen($rSeg) > 2) {
+                    $score += 1;
+                } elseif ($rSeg === $reqSegs[$idx]) {
+                    $score += 10;
+                } else {
+                    $matched = false;
+                    break;
+                }
+            }
+            if ($matched && $score > $bestScore) {
+                $bestScore = $score;
+                $best = ['route_node' => $route['route_node'], 'handler_symbol' => $route['handler_symbol']];
+            }
+        }
+
+        return $best;
+    }
+
+    /** @return list<string> */
+    private function splitUrlSegments(string $path): array
+    {
+        $trimmed = trim($path, '/');
+
+        return '' === $trimmed ? [] : explode('/', $trimmed);
     }
 }

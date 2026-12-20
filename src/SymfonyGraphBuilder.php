@@ -123,6 +123,54 @@ final class SymfonyGraphBuilder
         'Symfony\\Component\\Console\\Attribute\\AsCommand' => true,
     ];
 
+    /** @internal */
+    public const ORM_ENTITY_ATTRIBUTES = [
+        'Doctrine\\ORM\\Mapping\\Entity' => 'entity',
+        'Doctrine\\ORM\\Mapping\\Embeddable' => 'embeddable',
+        'Doctrine\\ORM\\Mapping\\MappedSuperclass' => 'mapped_superclass',
+    ];
+
+    /** @internal */
+    public const ORM_TABLE_ATTRIBUTES = [
+        'Doctrine\\ORM\\Mapping\\Table' => true,
+    ];
+
+    /** @internal */
+    public const ORM_RELATION_ATTRIBUTES = [
+        'Doctrine\\ORM\\Mapping\\ManyToOne' => 'many_to_one',
+        'Doctrine\\ORM\\Mapping\\OneToMany' => 'one_to_many',
+        'Doctrine\\ORM\\Mapping\\OneToOne' => 'one_to_one',
+        'Doctrine\\ORM\\Mapping\\ManyToMany' => 'many_to_many',
+    ];
+
+    /** @internal */
+    public const SECURITY_ATTRIBUTES = [
+        'Symfony\\Component\\Security\\Http\\Attribute\\IsGranted' => true,
+    ];
+
+    /** @internal */
+    public const COMPONENT_ATTRIBUTES = [
+        'Symfony\\UX\\TwigComponent\\Attribute\\AsTwigComponent' => false,
+        'Symfony\\UX\\LiveComponent\\Attribute\\AsLiveComponent' => true,
+    ];
+
+    /** @internal */
+    public const AUTOWIRE_ATTRIBUTES = [
+        'Symfony\\Component\\DependencyInjection\\Attribute\\Autowire' => true,
+    ];
+
+    /** @internal */
+    public const FORM_BASES = [
+        'Symfony\\Component\\Form\\AbstractType' => true,
+        'Symfony\\Component\\Form\\FormTypeInterface' => true,
+    ];
+
+    /** @internal */
+    public const FORM_FACTORY_TYPES = [
+        'Symfony\\Component\\Form\\FormFactoryInterface' => true,
+        'Symfony\\Component\\Form\\FormFactory' => true,
+    ];
+
     /**
      * @param array<string, mixed>      $containerReference
      * @param array<string, mixed>|null $routes
@@ -420,11 +468,11 @@ final class SymfonyGraphBuilder
             $this->extractTwigAst($canonicalRoot, $twigRoots, $addNode, $addEdge, $addIncomplete, $addDynamic);
         }
 
-        // 7. Parsed YAML config provenance (routes & services; no regex).
+        // 7. Parsed YAML config nodes, parameters, and provenance (no regex, skips config/secrets/).
         $yamlCaptured = false;
         if (class_exists(Yaml::class) && is_dir($canonicalRoot.'/config')) {
             $yamlCaptured = true;
-            $this->extractYamlConfig($canonicalRoot, $nodes, $addNode, $addIncomplete);
+            $this->extractYamlConfig($canonicalRoot, $nodes, $addNode, $addEdge, $addIncomplete);
         }
 
         ksort($nodes, SORT_STRING);
@@ -675,15 +723,27 @@ final class SymfonyGraphBuilder
                             ]);
 
                             if ($node instanceof Class_) {
+                                $isForm = false;
                                 if ($node->extends instanceof Name) {
                                     $parent = $node->extends->toString();
                                     ($this->addNode)('symbol:'.$parent, 'symbol', $parent);
                                     ($this->addEdge)($symId, 'symbol:'.$parent, 'extends');
+                                    if (isset(SymfonyGraphBuilder::FORM_BASES[$parent])) {
+                                        $isForm = true;
+                                    }
                                 }
                                 foreach ($node->implements as $iface) {
                                     $ifaceName = $iface->toString();
                                     ($this->addNode)('symbol:'.$ifaceName, 'symbol', $ifaceName);
                                     ($this->addEdge)($symId, 'symbol:'.$ifaceName, 'implements');
+                                    if (isset(SymfonyGraphBuilder::FORM_BASES[$ifaceName])) {
+                                        $isForm = true;
+                                    }
+                                }
+                                if ($isForm) {
+                                    $formId = 'form:'.$fqcn;
+                                    ($this->addNode)($formId, 'form', $fqcn, ['file' => $this->file]);
+                                    ($this->addEdge)($formId, $symId, 'implemented_by');
                                 }
                             } elseif ($node instanceof Interface_) {
                                 foreach ($node->extends as $parentIface) {
@@ -706,6 +766,7 @@ final class SymfonyGraphBuilder
                             }
 
                             $routePrefix = $this->inspectClassAttributes($node->attrGroups, $symId, $fqcn, $isInvokable);
+                            $this->inspectClassProperties($node, $fqcn);
                         }
                         $this->routePrefixStack[] = $routePrefix;
 
@@ -736,6 +797,9 @@ final class SymfonyGraphBuilder
                                 if (null !== $type) {
                                     $locals[$param->var->name] = $type;
                                 }
+                            }
+                            if (null !== $currentClass) {
+                                $this->inspectAutowireParamAttributes($param->attrGroups, 'symbol:'.$currentClass);
                             }
                         }
                         $this->localTypesStack[] = $locals;
@@ -833,7 +897,37 @@ final class SymfonyGraphBuilder
                             return null;
                         }
 
-                        // 4. Typed Event Dispatcher / Message Bus dispatch calls (including variable-held objects).
+                        // 4. Form creation (`$this->createForm(FooType::class)` / `$formFactory->create(FooType::class)`) and `setDefaults(['data_class' => ...])`.
+                        if (('createForm' === $method && $receiverType === $currentClass && isset($this->controllerClasses[$currentClass]))
+                            || ('create' === $method && null !== $receiverType && isset(SymfonyGraphBuilder::FORM_FACTORY_TYPES[$receiverType]))) {
+                            $formType = $this->literalArg($args, 0, 'type');
+                            if (null !== $formType && '' !== $formType) {
+                                $formId = 'form:'.ltrim($formType, '\\');
+                                ($this->addNode)($formId, 'form', ltrim($formType, '\\'));
+                                ($this->addEdge)($ownerId, $formId, 'uses_form', [
+                                    'file' => $this->file,
+                                    'line' => $node->getStartLine(),
+                                ]);
+                            }
+                        } elseif ('setDefaults' === $method && isset($args[0]) && $args[0]->value instanceof Node\Expr\Array_) {
+                            foreach ($args[0]->value->items as $item) {
+                                if (null !== $item && $item->key instanceof String_ && 'data_class' === $item->key->value) {
+                                    $dataClass = $this->exprToLiteral($item->value);
+                                    if (null !== $dataClass && '' !== $dataClass) {
+                                        $normData = ltrim($dataClass, '\\');
+                                        $formId = 'form:'.$currentClass;
+                                        ($this->addNode)($formId, 'form', $currentClass, ['data_class' => $normData]);
+                                        ($this->addNode)('symbol:'.$normData, 'symbol', $normData);
+                                        ($this->addEdge)($formId, 'symbol:'.$normData, 'binds_entity', [
+                                            'file' => $this->file,
+                                            'line' => $node->getStartLine(),
+                                        ]);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5. Typed Event Dispatcher / Message Bus dispatch calls (including variable-held objects).
                         if ('dispatch' === $method) {
                             $eventName = $this->literalArg($args, 1, 'eventName');
                             if (null !== $eventName && '' !== $eventName) {
@@ -1040,6 +1134,10 @@ final class SymfonyGraphBuilder
                 private function inspectClassAttributes(array $groups, string $ownerId, string $fqcn, bool $isInvokable): string
                 {
                     $routePrefix = '';
+                    $entityKind = null;
+                    $entityRepo = null;
+                    $entityTable = null;
+
                     foreach ($groups as $group) {
                         foreach ($group->attrs as $attr) {
                             $attrName = ltrim($attr->name->toString(), '\\');
@@ -1083,11 +1181,137 @@ final class SymfonyGraphBuilder
                                         'line' => $attr->getStartLine(),
                                     ]);
                                 }
+                            } elseif (isset(SymfonyGraphBuilder::ORM_ENTITY_ATTRIBUTES[$attrName])) {
+                                $entityKind = SymfonyGraphBuilder::ORM_ENTITY_ATTRIBUTES[$attrName];
+                                $repo = $this->literalArg($args, 0, 'repositoryClass');
+                                if (null !== $repo && '' !== $repo) {
+                                    $entityRepo = ltrim($repo, '\\');
+                                }
+                            } elseif (isset(SymfonyGraphBuilder::ORM_TABLE_ATTRIBUTES[$attrName])) {
+                                $tbl = $this->literalArg($args, 0, 'name');
+                                if (null !== $tbl && '' !== $tbl) {
+                                    $entityTable = $tbl;
+                                }
+                            } elseif (isset(SymfonyGraphBuilder::SECURITY_ATTRIBUTES[$attrName])) {
+                                $perm = $this->literalArg($args, 0, 'attribute');
+                                if (null !== $perm && '' !== $perm) {
+                                    ($this->addNode)('permission:'.$perm, 'permission', $perm);
+                                    ($this->addEdge)($ownerId, 'permission:'.$perm, 'requires_permission', [
+                                        'file' => $this->file,
+                                        'line' => $attr->getStartLine(),
+                                    ]);
+                                }
+                            } elseif (isset(SymfonyGraphBuilder::COMPONENT_ATTRIBUTES[$attrName])) {
+                                $isLive = SymfonyGraphBuilder::COMPONENT_ATTRIBUTES[$attrName];
+                                $short = false !== ($pos = strrpos($fqcn, '\\')) ? substr($fqcn, $pos + 1) : $fqcn;
+                                $compName = $this->literalArg($args, 0, 'name') ?? $short;
+                                $compId = 'component:'.$compName;
+                                ($this->addNode)($compId, 'component', $compName, [
+                                    'live' => $isLive,
+                                    'class' => $fqcn,
+                                    'file' => $this->file,
+                                ]);
+                                ($this->addEdge)($compId, $ownerId, 'implemented_by');
+                                $tpl = $this->literalArg($args, 1, 'template');
+                                if (null !== $tpl && '' !== $tpl) {
+                                    ($this->addNode)('template:'.$tpl, 'template', $tpl);
+                                    ($this->addEdge)($compId, 'template:'.$tpl, 'renders', [
+                                        'file' => $this->file,
+                                        'line' => $attr->getStartLine(),
+                                    ]);
+                                }
                             }
                         }
                     }
 
+                    if (null !== $entityKind) {
+                        $entityId = 'entity:'.$fqcn;
+                        $fields = ['orm_kind' => $entityKind, 'file' => $this->file];
+                        if (null !== $entityTable) {
+                            $fields['table'] = $entityTable;
+                        }
+                        if (null !== $entityRepo) {
+                            $fields['repository'] = $entityRepo;
+                        }
+                        ($this->addNode)($entityId, 'entity', $fqcn, $fields);
+                        ($this->addEdge)($entityId, $ownerId, 'implemented_by');
+                        if (null !== $entityRepo) {
+                            ($this->addNode)('symbol:'.$entityRepo, 'symbol', $entityRepo);
+                            ($this->addEdge)($entityId, 'symbol:'.$entityRepo, 'managed_by');
+                        }
+                    }
+
                     return $routePrefix;
+                }
+
+                private function inspectClassProperties(ClassLike $node, string $fqcn): void
+                {
+                    foreach ($node->stmts as $stmt) {
+                        if (!$stmt instanceof Property) {
+                            continue;
+                        }
+                        $propName = isset($stmt->props[0]) ? $stmt->props[0]->name->toString() : null;
+                        $propType = $this->extractNamedType($stmt->type);
+                        $this->inspectAutowireParamAttributes($stmt->attrGroups, 'symbol:'.$fqcn);
+
+                        foreach ($stmt->attrGroups as $group) {
+                            foreach ($group->attrs as $attr) {
+                                $attrName = ltrim($attr->name->toString(), '\\');
+                                if (!isset(SymfonyGraphBuilder::ORM_RELATION_ATTRIBUTES[$attrName])) {
+                                    continue;
+                                }
+                                $relation = SymfonyGraphBuilder::ORM_RELATION_ATTRIBUTES[$attrName];
+                                $target = $this->literalArg($attr->args, 0, 'targetEntity') ?? $propType;
+                                if (null === $target || '' === $target) {
+                                    continue;
+                                }
+                                $normTarget = ltrim($target, '\\');
+                                $fromEntity = 'entity:'.$fqcn;
+                                $toEntity = 'entity:'.$normTarget;
+                                ($this->addNode)($fromEntity, 'entity', $fqcn, ['file' => $this->file]);
+                                ($this->addNode)($toEntity, 'entity', $normTarget);
+                                $meta = [
+                                    'relation' => $relation,
+                                    'file' => $this->file,
+                                    'line' => $attr->getStartLine(),
+                                ];
+                                if (null !== $propName) {
+                                    $meta['property'] = $propName;
+                                }
+                                $mappedBy = $this->literalArg($attr->args, -1, 'mappedBy');
+                                if (null !== $mappedBy && '' !== $mappedBy) {
+                                    $meta['mapped_by'] = $mappedBy;
+                                }
+                                $inversedBy = $this->literalArg($attr->args, -1, 'inversedBy');
+                                if (null !== $inversedBy && '' !== $inversedBy) {
+                                    $meta['inversed_by'] = $inversedBy;
+                                }
+                                ($this->addEdge)($fromEntity, $toEntity, 'relates_to', $meta);
+                            }
+                        }
+                    }
+                }
+
+                /** @param list<AttributeGroup> $groups */
+                private function inspectAutowireParamAttributes(array $groups, string $ownerId): void
+                {
+                    foreach ($groups as $group) {
+                        foreach ($group->attrs as $attr) {
+                            $attrName = ltrim($attr->name->toString(), '\\');
+                            if (!isset(SymfonyGraphBuilder::AUTOWIRE_ATTRIBUTES[$attrName])) {
+                                continue;
+                            }
+                            $param = $this->literalArg($attr->args, -1, 'param');
+                            if (null !== $param && '' !== $param) {
+                                $paramName = trim($param, '%');
+                                ($this->addNode)('parameter:'.$paramName, 'parameter', $paramName);
+                                ($this->addEdge)($ownerId, 'parameter:'.$paramName, 'uses_parameter', [
+                                    'file' => $this->file,
+                                    'line' => $attr->getStartLine(),
+                                ]);
+                            }
+                        }
+                    }
                 }
 
                 /** @param list<AttributeGroup> $groups */
@@ -1118,6 +1342,15 @@ final class SymfonyGraphBuilder
                                 if (null !== $tpl && '' !== $tpl) {
                                     ($this->addNode)('template:'.$tpl, 'template', $tpl);
                                     ($this->addEdge)($ownerId, 'template:'.$tpl, 'renders', [
+                                        'file' => $this->file,
+                                        'line' => $attr->getStartLine(),
+                                    ]);
+                                }
+                            } elseif (isset(SymfonyGraphBuilder::SECURITY_ATTRIBUTES[$attrName])) {
+                                $perm = $this->literalArg($args, 0, 'attribute');
+                                if (null !== $perm && '' !== $perm) {
+                                    ($this->addNode)('permission:'.$perm, 'permission', $perm);
+                                    ($this->addEdge)($ownerId, 'permission:'.$perm, 'requires_permission', [
                                         'file' => $this->file,
                                         'line' => $attr->getStartLine(),
                                     ]);
@@ -1431,10 +1664,10 @@ final class SymfonyGraphBuilder
                         }
                     } elseif ($node instanceof FunctionExpression) {
                         $fnName = $node->getAttribute('name');
-                        if (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source'], true) && $node->hasNode('arguments')) {
+                        if (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source', 'component'], true) && $node->hasNode('arguments')) {
                             $targetArg = null;
                             foreach ($node->getNode('arguments') as $argKey => $argNode) {
-                                if (('path' === $fnName || 'url' === $fnName) && 'name' === $argKey) {
+                                if (('path' === $fnName || 'url' === $fnName || 'component' === $fnName) && 'name' === $argKey) {
                                     $targetArg = $argNode;
                                     break;
                                 }
@@ -1445,10 +1678,17 @@ final class SymfonyGraphBuilder
                             if ($targetArg instanceof TwigNode) {
                                 $extracted = $extractStrings($targetArg);
                                 $isRoute = 'path' === $fnName || 'url' === $fnName;
+                                $isComponent = 'component' === $fnName;
                                 foreach ($extracted['literals'] as $val) {
                                     if ($isRoute) {
                                         $addNode('route:'.$val, 'route', $val);
                                         $addEdge($templateId, 'route:'.$val, 'references_route', [
+                                            'file' => $relativePath,
+                                            'line' => $node->getTemplateLine(),
+                                        ]);
+                                    } elseif ($isComponent) {
+                                        $addNode('component:'.$val, 'component', $val);
+                                        $addEdge($templateId, 'component:'.$val, 'uses_component', [
                                             'file' => $relativePath,
                                             'line' => $node->getTemplateLine(),
                                         ]);
@@ -1461,7 +1701,8 @@ final class SymfonyGraphBuilder
                                     }
                                 }
                                 if ($extracted['dynamic']) {
-                                    $addDynamic($templateId, $isRoute ? 'references_route' : 'includes', $relativePath, $node->getTemplateLine());
+                                    $edgeKind = $isRoute ? 'references_route' : ($isComponent ? 'uses_component' : 'includes');
+                                    $addDynamic($templateId, $edgeKind, $relativePath, $node->getTemplateLine());
                                 }
                             }
                         }
@@ -1524,14 +1765,15 @@ final class SymfonyGraphBuilder
     }
 
     /**
-     * Attach YAML configuration file provenance to route and service nodes using
-     * Symfony's YAML parser (no regex scraping).
+     * Extract structured YAML configuration nodes, parameter definitions, and
+     * config provenance edges using Symfony's YAML parser (no regex; skips config/secrets/).
      *
      * @param array<string, array<string, mixed>>                           $nodes
      * @param callable(string, string, string, array<string, mixed>=): void $addNode
+     * @param callable(string, string, string, array<string, mixed>=): void $addEdge
      * @param callable(string, string, string): void                        $addIncomplete
      */
-    private function extractYamlConfig(string $root, array &$nodes, callable $addNode, callable $addIncomplete): void
+    private function extractYamlConfig(string $root, array &$nodes, callable $addNode, callable $addEdge, callable $addIncomplete): void
     {
         $yamlFiles = array_merge(
             $this->collectFiles($root, ['config'], '.yaml'),
@@ -1556,7 +1798,16 @@ final class SymfonyGraphBuilder
             $isRoutesFile = 'config/routes.yaml' === $relativePath
                 || 'config/routes.yml' === $relativePath
                 || str_starts_with($relativePath, 'config/routes/');
+
             if ($isRoutesFile) {
+                $cfgId = 'config:'.$relativePath.'#routes';
+                $routeKeys = array_values(array_filter(array_keys($parsed), static fn (mixed $k): bool => is_string($k) && '' !== $k));
+                sort($routeKeys, SORT_STRING);
+                $addNode($cfgId, 'config', $relativePath.'#routes', [
+                    'file' => $relativePath,
+                    'extension' => 'routes',
+                    'keys' => $routeKeys,
+                ]);
                 foreach ($parsed as $key => $value) {
                     if (!is_string($key) || '' === $key || str_starts_with($key, 'when@') || !is_array($value)) {
                         continue;
@@ -1564,18 +1815,66 @@ final class SymfonyGraphBuilder
                     $routeId = 'route:'.$key;
                     if (isset($nodes[$routeId]) || isset($value['path']) || isset($value['controller'])) {
                         $addNode($routeId, 'route', $key, ['config_file' => $relativePath]);
+                        $addEdge($cfgId, $routeId, 'configures', ['file' => $relativePath]);
                     }
                 }
+                continue;
             }
 
-            if (isset($parsed['services']) && is_array($parsed['services'])) {
-                foreach ($parsed['services'] as $serviceKey => $_) {
-                    if (!is_string($serviceKey) || '' === $serviceKey || str_starts_with($serviceKey, '_') || str_ends_with($serviceKey, '\\')) {
-                        continue;
+            foreach ($parsed as $extKey => $extVal) {
+                if (!is_string($extKey) || '' === $extKey || !is_array($extVal)) {
+                    continue;
+                }
+                $cfgName = $relativePath.'#'.$extKey;
+                $cfgId = 'config:'.$cfgName;
+                $subKeys = array_values(array_filter(array_keys($extVal), static fn (mixed $k): bool => is_string($k) && '' !== $k));
+                sort($subKeys, SORT_STRING);
+                $meta = [
+                    'file' => $relativePath,
+                    'extension' => $extKey,
+                    'keys' => $subKeys,
+                ];
+                if ('security' === $extKey && is_array($extVal['firewalls'] ?? null)) {
+                    $firewalls = array_values(array_filter(array_keys($extVal['firewalls']), 'is_string'));
+                    sort($firewalls, SORT_STRING);
+                    $meta['firewalls'] = $firewalls;
+                }
+                $addNode($cfgId, 'config', $cfgName, $meta);
+
+                if ('parameters' === $extKey) {
+                    foreach ($extVal as $paramName => $_) {
+                        if (!is_string($paramName) || '' === $paramName) {
+                            continue;
+                        }
+                        $paramId = 'parameter:'.$paramName;
+                        $addNode($paramId, 'parameter', $paramName, ['config_file' => $relativePath]);
+                        $addEdge($cfgId, $paramId, 'defines_parameter', ['file' => $relativePath]);
                     }
-                    $serviceId = 'service:'.ltrim($serviceKey, '\\');
-                    if (isset($nodes[$serviceId])) {
-                        $addNode($serviceId, 'service', ltrim($serviceKey, '\\'), ['config_file' => $relativePath]);
+                }
+
+                if ('services' === $extKey) {
+                    foreach ($extVal as $serviceKey => $_) {
+                        if (!is_string($serviceKey) || '' === $serviceKey || str_starts_with($serviceKey, '_') || str_ends_with($serviceKey, '\\')) {
+                            continue;
+                        }
+                        $normService = ltrim($serviceKey, '\\');
+                        $serviceId = 'service:'.$normService;
+                        if (isset($nodes[$serviceId])) {
+                            $addNode($serviceId, 'service', $normService, ['config_file' => $relativePath]);
+                            $addEdge($cfgId, $serviceId, 'configures', ['file' => $relativePath]);
+                        }
+                    }
+                }
+
+                if ('framework' === $extKey && is_array($extVal['messenger']['routing'] ?? null)) {
+                    foreach ($extVal['messenger']['routing'] as $msgClass => $_) {
+                        if (!is_string($msgClass) || '' === $msgClass) {
+                            continue;
+                        }
+                        $normMsg = ltrim($msgClass, '\\');
+                        $msgId = 'message:'.$normMsg;
+                        $addNode($msgId, 'message', $normMsg, ['config_file' => $relativePath]);
+                        $addEdge($cfgId, $msgId, 'configures', ['file' => $relativePath]);
                     }
                 }
             }

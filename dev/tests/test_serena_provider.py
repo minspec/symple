@@ -801,11 +801,24 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             "symfony.get_file_diagnostics",
             "symfony.diagnose_project",
             "symfony.check_status",
+            "docs.list",
+            "docs.outline",
+            "docs.read_section",
+            "docs.search",
+            "docs.check_links",
+            "docs.references",
+            "docs.replace_section",
+            "docs.insert_section",
+            "ast.php",
+            "ast.twig",
+            "ast.yaml",
+            "ast.config_outline",
             "edit.delete_lines",
             "edit.insert_at_line",
             "edit.replace_lines",
         ):
             self.assertIn(api, config["included_apis"])
+        self.assertEqual(["fs.search_for_pattern", "edit.replace_in_files"], config["excluded_apis"])
         for forbidden_cursor_api in (
             "symfony.resolve_at_position",
             "symfony.references_at_position",
@@ -817,6 +830,13 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         launch_args = calls[0]["args"]
         self.assertIn(str(self.project), launch_args)
         self.assertEqual("symple-mago", launch_args[launch_args.index("--language-backend") + 1])
+
+        # Consumer opt-in via extra.symple.allow-regex-search: true clears excluded_apis.
+        (self.project / "composer.json").write_text(json.dumps({
+            "name": "fixture/opt-in",
+            "extra": {"symple": {"allow-regex-search": True}},
+        }))
+        self.assertEqual([], self.helper.configured_excluded_apis(self.project))
 
 
 if __name__ == "__main__":

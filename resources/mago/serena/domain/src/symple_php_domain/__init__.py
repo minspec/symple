@@ -1,13 +1,26 @@
 """Host-agnostic PHP and Symfony domain core for Symple (and future Exor adapters)."""
 from __future__ import annotations
 
-from .container import configured_state_dir, resolve_service_binding
+from .ast_query import config_outline, query_php_ast, query_twig_ast, query_yaml_ast
+from .container import allow_regex_search, configured_state_dir, resolve_service_binding
 from .diagnostics import (
     compose_file_diagnostics,
     is_php_path,
     is_symfony_config_path,
     is_symfony_supported_path,
     is_twig_path,
+)
+from .docs import (
+    check_doc_links,
+    doc_outline,
+    doc_references,
+    doc_references_for_targets,
+    insert_doc_section,
+    list_docs,
+    parse_markdown,
+    read_doc_section,
+    replace_doc_section,
+    search_docs,
 )
 from .freshness import (
     PHP_BINARY,
@@ -83,25 +96,40 @@ __all__ = [
     "ServiceConsumer",
     "ServiceDependency",
     "SymfonyDiagnosticsProvider",
+    "allow_regex_search",
     "authorize_project_code",
+    "check_doc_links",
     "codepoint_to_utf16",
     "compose_file_diagnostics",
+    "config_outline",
     "configured_state_dir",
     "convert_range_utf16_to_codepoint",
+    "doc_outline",
+    "doc_references",
+    "doc_references_for_targets",
     "graph_summary",
+    "insert_doc_section",
     "is_php_path",
     "is_project_code_authorized",
     "is_symfony_config_path",
     "is_symfony_supported_path",
     "is_symfony_workspace",
     "is_twig_path",
+    "list_docs",
     "normalize_project_target",
     "normalize_relative_path",
+    "parse_markdown",
     "preparation_generation",
+    "query_php_ast",
+    "query_twig_ast",
+    "query_yaml_ast",
+    "read_doc_section",
+    "replace_doc_section",
     "require_project_trust",
     "reset_project_code_authorization",
     "resolve_graph_node",
     "resolve_service_binding",
+    "search_docs",
     "search_graph_nodes",
     "severity_from_name",
     "traverse_graph",

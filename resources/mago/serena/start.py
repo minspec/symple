@@ -41,10 +41,34 @@ INCLUDED_APIS = [
     "symfony.get_file_diagnostics",
     "symfony.diagnose_project",
     "symfony.check_status",
+    "docs.list",
+    "docs.outline",
+    "docs.read_section",
+    "docs.search",
+    "docs.check_links",
+    "docs.references",
+    "docs.replace_section",
+    "docs.insert_section",
+    "ast.php",
+    "ast.twig",
+    "ast.yaml",
+    "ast.config_outline",
     "edit.delete_lines",
     "edit.insert_at_line",
     "edit.replace_lines",
 ]
+EXCLUDED_REGEX_APIS = [
+    "fs.search_for_pattern",
+    "edit.replace_in_files",
+]
+
+
+def allow_regex_search(project=PROJECT):
+    return container_domain.allow_regex_search(Path(project))
+
+
+def configured_excluded_apis(project=PROJECT):
+    return [] if allow_regex_search(project) else list(EXCLUDED_REGEX_APIS)
 
 
 def require_project_trust(trust_project_code):
@@ -111,6 +135,7 @@ def main():
             "read_only": False,
             "ignored_paths": ignored_paths,
             "included_apis": list(INCLUDED_APIS),
+            "excluded_apis": configured_excluded_apis(PROJECT),
         })
         from serena.cli import top_level
 

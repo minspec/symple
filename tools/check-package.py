@@ -65,8 +65,10 @@ REQUIRED_FILES = (
 ALLOWED_ROOT_FILES = {"INSTRUCTIONS.md", "LICENSE", "OPERATIONS.md", "README.md", "composer.json"}
 PACKAGE_INSTRUCTIONS_HEADING = "Symfony development tooling"
 MATE_TOOLS = (
+    "symple_ast",
     "symple_browser_diagnostics",
     "symple_detach",
+    "symple_docs",
     "symple_environment",
     "symple_graph",
     "symple_prepare",
@@ -451,6 +453,14 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
             properties = schema["input_schema"].get("properties", {})
             if properties.get("action", {}).get("type") != "string" or properties.get("query", {}).get("type") != "string":
                 raise RuntimeError("symple_graph must expose string action and query parameters")
+        if name == "symple_docs":
+            properties = schema["input_schema"].get("properties", {})
+            if properties.get("action", {}).get("type") != "string" or properties.get("path", {}).get("type") != "string":
+                raise RuntimeError("symple_docs must expose string action and path parameters")
+        if name == "symple_ast":
+            properties = schema["input_schema"].get("properties", {})
+            if properties.get("language", {}).get("type") != "string":
+                raise RuntimeError("symple_ast must expose a string language parameter")
     setup = call("symple_setup", "setup")
     if (setup["data"]["mode"] != "plan" or setup["data"]["mcp_binding"]["requested_saved_project_trust"]
             or setup["changes"] or setup["data"]["executions"]):
@@ -467,6 +477,12 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
     graph = call("symple_graph", "graph", "--action=summary")
     if graph["status"] != "incomplete" or graph["data"]["complete"] is not False:
         raise RuntimeError("Mate's symple_graph must report incomplete before preparation")
+    docs = call("symple_docs", "docs", "--action=list")
+    if docs["status"] != "completed" or docs["data"]["total"] < 1:
+        raise RuntimeError("Mate's symple_docs must list project Markdown docs live before preparation")
+    ast_yaml = call("symple_ast", "ast", "--language=yaml")
+    if ast_yaml["status"] != "completed" or ast_yaml["data"]["files_scanned"] < 1:
+        raise RuntimeError("Mate's symple_ast must query Symfony YAML config live before preparation")
 
 
 def check_mate_application(application: Path, mate: list[str], vendor: str, binaries: str) -> None:

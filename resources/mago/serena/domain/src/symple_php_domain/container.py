@@ -44,6 +44,18 @@ def configured_state_dir(workspace_root: Path) -> str:
     return normalized
 
 
+def allow_regex_search(workspace_root: Path) -> bool:
+    """Return True only when composer.json explicitly enables extra.symple.allow-regex-search."""
+    composer = workspace_root / "composer.json"
+    try:
+        if composer.is_symlink() or not composer.is_file() or composer.stat().st_size > 1_048_576:
+            return False
+        raw = json.loads(composer.read_text(encoding="utf-8"))["extra"]["symple"]["allow-regex-search"]
+    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
+        return False
+    return raw is True
+
+
 def _resolve_alias_chain(
     start_id: str,
     definitions: dict[str, dict[str, Any]],

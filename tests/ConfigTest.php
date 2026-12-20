@@ -20,6 +20,7 @@ final class ConfigTest extends TestCase
         self::assertSame('.symple/browser.mjs', $config->browserBridge);
         self::assertSame('var/symple/browser-diagnostics.json', $config->browserOutput);
         self::assertTrue($config->autoSetup);
+        self::assertFalse($config->allowRegexSearch);
         self::assertSame((new Config())->toArray(), $config->toArray());
         foreach (Config::ALL_MODULES as $module) {
             self::assertTrue($config->moduleEnabled($module), $module);
@@ -43,6 +44,7 @@ final class ConfigTest extends TestCase
                     'browser-bridge' => 'tests/e2e/browser.mjs',
                     'browser-output' => 'var/e2e/browser-diagnostics.json',
                     'auto-setup' => false,
+                    'allow-regex-search' => true,
                     'modules' => [
                         'browser' => false,
                         'profiler' => false,
@@ -57,6 +59,7 @@ final class ConfigTest extends TestCase
         self::assertSame('tests/e2e/browser.mjs', $config->browserBridge);
         self::assertSame('var/e2e/browser-diagnostics.json', $config->browserOutput);
         self::assertFalse($config->autoSetup);
+        self::assertTrue($config->allowRegexSearch);
         self::assertFalse($config->moduleEnabled('browser'));
         self::assertFalse($config->moduleEnabled('profiler'));
         self::assertTrue($config->moduleEnabled('mago'));
@@ -70,6 +73,7 @@ final class ConfigTest extends TestCase
             'browser_bridge' => 'tests/e2e/browser.mjs',
             'browser_output' => 'var/e2e/browser-diagnostics.json',
             'auto_setup' => false,
+            'allow_regex_search' => true,
             'modules' => [
                 'mago' => true,
                 'serena' => true,
@@ -107,6 +111,7 @@ final class ConfigTest extends TestCase
         yield 'non-boolean auto-setup string' => [['extra' => ['symple' => ['auto-setup' => 'true']]]];
         yield 'non-boolean auto-setup int' => [['extra' => ['symple' => ['auto-setup' => 1]]]];
         yield 'non-boolean auto-setup null' => [['extra' => ['symple' => ['auto-setup' => null]]]];
+        yield 'non-boolean allow-regex-search' => [['extra' => ['symple' => ['allow-regex-search' => 'yes']]]];
         yield 'non-object modules' => [['extra' => ['symple' => ['modules' => 'mago']]]];
         yield 'unknown module name' => [['extra' => ['symple' => ['modules' => ['unknown' => true]]]]];
         yield 'non-boolean module value' => [['extra' => ['symple' => ['modules' => ['mago' => 'yes']]]]];

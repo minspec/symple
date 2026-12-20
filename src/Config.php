@@ -20,6 +20,7 @@ final readonly class Config
     public const DEFAULT_PROFILER_STEM = 'packages/dev/symple';
     public const DEFAULT_BROWSER_OUTPUT = 'var/symple/browser-diagnostics.json';
     public const DEFAULT_AUTO_SETUP = true;
+    public const DEFAULT_ALLOW_REGEX_SEARCH = false;
     public const ALL_MODULES = ['mago', 'serena', 'browser', 'profiler', 'debug', 'maker', 'monolog'];
 
     /** @param array<string, bool> $modules */
@@ -40,6 +41,7 @@ final readonly class Config
             'maker' => true,
             'monolog' => true,
         ],
+        public bool $allowRegexSearch = self::DEFAULT_ALLOW_REGEX_SEARCH,
     ) {
         self::assertServerName($this->serverName);
     }
@@ -91,6 +93,14 @@ final readonly class Config
             }
         }
 
+        $allowRegexSearch = self::DEFAULT_ALLOW_REGEX_SEARCH;
+        if (array_key_exists('allow-regex-search', $raw)) {
+            if (!is_bool($raw['allow-regex-search'])) {
+                throw new \InvalidArgumentException('extra.symple.allow-regex-search must be a boolean.');
+            }
+            $allowRegexSearch = $raw['allow-regex-search'];
+        }
+
         return new self(
             stateDir: $stateDir,
             serverName: $serverName,
@@ -100,6 +110,7 @@ final readonly class Config
             browserOutput: $browserOutput,
             autoSetup: $autoSetup,
             modules: $modules,
+            allowRegexSearch: $allowRegexSearch,
         );
     }
 
@@ -144,6 +155,7 @@ final readonly class Config
             'browser_bridge' => $this->browserBridge,
             'browser_output' => $this->browserOutput,
             'auto_setup' => $this->autoSetup,
+            'allow_regex_search' => $this->allowRegexSearch,
             'modules' => $this->modules,
         ];
     }

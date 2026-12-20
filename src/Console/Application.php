@@ -17,7 +17,7 @@ final class Application extends BaseApplication
         parent::__construct('symple');
         $this->addCommand(new MateCommand());
         $operations ??= Operations::create();
-        foreach (['inspect', 'setup', 'detach', 'environment', 'prepare', 'resolve-service', 'graph', 'tools', 'browser-diagnostics'] as $name) {
+        foreach (['inspect', 'setup', 'detach', 'environment', 'prepare', 'resolve-service', 'graph', 'docs', 'ast', 'tools', 'browser-diagnostics'] as $name) {
             $this->addCommand(new OperationCommand($operations, $name));
         }
     }
