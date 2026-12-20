@@ -12,8 +12,10 @@ import tomllib
 import serena.repl.api.lsp_api as serena_lsp_api
 import serena_mago.server
 import symple_php_domain
+import symple_php_domain.container
 import symple_php_domain.diagnostics
 import symple_php_domain.freshness
+import symple_php_domain.graph
 import symple_php_domain.models
 import symple_php_domain.positions
 import symple_php_domain.symfony
@@ -81,8 +83,10 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
         Path(module.__file__).name: digest(Path(module.__file__).resolve())
         for module in (
             symple_php_domain,
+            symple_php_domain.container,
             symple_php_domain.diagnostics,
             symple_php_domain.freshness,
+            symple_php_domain.graph,
             symple_php_domain.models,
             symple_php_domain.positions,
             symple_php_domain.symfony,

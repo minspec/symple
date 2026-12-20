@@ -68,8 +68,10 @@ MATE_TOOLS = (
     "symple_browser_diagnostics",
     "symple_detach",
     "symple_environment",
+    "symple_graph",
     "symple_prepare",
     "symple_project",
+    "symple_resolve_service",
     "symple_setup",
     "symple_tools",
 )
@@ -441,6 +443,14 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
                     or "saveProjectTrust" in schema["input_schema"].get("required", [])
                     or {"install", "trustProjectCode"} & set(properties)):
                 raise RuntimeError("symple_setup must take an optional saveProjectTrust and no execution or install flags")
+        if name == "symple_resolve_service":
+            properties = schema["input_schema"].get("properties", {})
+            if properties.get("query", {}).get("type") != "string" or "query" not in schema["input_schema"].get("required", []):
+                raise RuntimeError("symple_resolve_service must require a string query parameter")
+        if name == "symple_graph":
+            properties = schema["input_schema"].get("properties", {})
+            if properties.get("action", {}).get("type") != "string" or properties.get("query", {}).get("type") != "string":
+                raise RuntimeError("symple_graph must expose string action and query parameters")
     setup = call("symple_setup", "setup")
     if (setup["data"]["mode"] != "plan" or setup["data"]["mcp_binding"]["requested_saved_project_trust"]
             or setup["changes"] or setup["data"]["executions"]):
@@ -451,6 +461,12 @@ def check_mate_tools(application: Path, mate: list[str]) -> None:
     native = call("symple_tools", "tools")
     if native["status"] != "incomplete" or native["data"]["project_code_executed"]:
         raise RuntimeError("Mate's native tool discovery must refuse to run project code without trust")
+    resolved = call("symple_resolve_service", "resolve-service", "--query=App\\Kernel")
+    if resolved["status"] != "incomplete" or resolved["data"]["complete"] is not False:
+        raise RuntimeError("Mate's symple_resolve_service must report incomplete before preparation")
+    graph = call("symple_graph", "graph", "--action=summary")
+    if graph["status"] != "incomplete" or graph["data"]["complete"] is not False:
+        raise RuntimeError("Mate's symple_graph must report incomplete before preparation")
 
 
 def check_mate_application(application: Path, mate: list[str], vendor: str, binaries: str) -> None:

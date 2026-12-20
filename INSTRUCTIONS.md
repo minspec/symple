@@ -15,9 +15,14 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
 - Run PHP, Composer, Symfony Console and Mate in the application's actual PHP runtime.
 - In Symfony Docker, run `vendor/bin/symple environment --runtime=symfony-docker --format=json`
   on the host to preview both runtimes. Add `--probe --trust-project-code` for a trusted project.
-- After preparing Symfony wiring in application PHP, use
-  `vendor/bin/symple-mago --trust-project-code verify FILE CLASS/METHOD` on the Docker host
-  with a Git-tracked PHP file. Check for exit 0 and `checks.symbol` set to `resolved`.
+- Prefer graph-first navigation over regex text search or line/character-offset inspection: after
+  preparing Symfony facts in application PHP, traverse services, PHP symbols, routes, templates, events,
+  commands, and messages through `vendor/bin/symple graph <summary|search|node|neighbors|impact> [QUERY] --format=json`,
+  `vendor/bin/symple resolve-service QUERY --format=json`, Mate (`symple_graph`, `symple_resolve_service`),
+  or Serena (`s.symfony.*` and `s.lsp.get_symbol_references`).
+- Use `vendor/bin/symple-mago --trust-project-code symfony-check --format=json` for project-wide
+  Symfony diagnostics, or `vendor/bin/symple-mago --trust-project-code verify FILE CLASS/METHOD` on the Docker host
+  with a Git-tracked PHP file to confirm Serena (`s.lsp.*` and `s.symfony.*`) is healthy. Check for exit 0 and `checks.symbol` set to `resolved`.
 - Select `--project-root` explicitly across applications or worktrees.
 - `symple setup` defaults to a read-only plan; pass `--apply` only for authorized writes.
   Setup preserves existing application files and sibling MCP server definitions.

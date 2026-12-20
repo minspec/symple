@@ -1,9 +1,10 @@
-"""Composite SolidLSP adapter combining Mago PHP analysis with Symfony diagnostics.
+"""Composite SolidLSP adapter combining Mago PHP analysis with Symfony Language Tools.
 
 Mago owns PHP document symbols, definitions, location references, PHP rename
 edits, and Mago's typed dependency graph (`mago/symbolReferences`). Symfony
-Language Tools contributes framework diagnostics for PHP and Twig files without
-fabricating Twig document symbols or masking incomplete analysis as clean.
+Language Tools contributes framework diagnostics across PHP, Twig, YAML, and XML
+without fabricating non-PHP document symbols or masking incomplete analysis as
+clean.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from solidlsp.ls_config import ExternalLanguageServerId, FilenameMatcher, Langua
 from solidlsp.ls import LSPFileBuffer
 from solidlsp.lsp_protocol_handler.lsp_types import DocumentSymbol, SymbolInformation
 
-from symple_php_domain.diagnostics import compose_file_diagnostics, is_php_path, is_twig_path
+from symple_php_domain.diagnostics import compose_file_diagnostics, is_php_path
 from symple_php_domain.freshness import is_project_code_authorized
 from symple_php_domain.models import Diagnostic, FileDiagnosticsReport, Position, Range
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider
@@ -56,7 +57,7 @@ def _domain_diagnostic_to_ls(uri: str, diagnostic: Diagnostic) -> ls_types.Diagn
 
 
 class SympleCompositeServer(MagoServer):
-    """SolidLSP server owning PHP and Twig diagnostics while keeping Mago in charge of PHP structure."""
+    """SolidLSP server owning full-stack PHP/Symfony diagnostics while keeping Mago in charge of PHP structure."""
 
     def __init__(self, config, repository_root_path, solidlsp_settings) -> None:
         super().__init__(config, repository_root_path, solidlsp_settings)
@@ -66,7 +67,7 @@ class SympleCompositeServer(MagoServer):
     def _request_raw_document_symbols(
         self, relative_file_path: str, file_data: LSPFileBuffer | None
     ) -> list[SymbolInformation] | list[DocumentSymbol] | None:
-        if is_twig_path(relative_file_path):
+        if not is_php_path(relative_file_path):
             return None
         return super()._request_raw_document_symbols(relative_file_path, file_data)
 
@@ -78,7 +79,7 @@ class SympleCompositeServer(MagoServer):
         column: int,
         include_body: bool = False,
     ) -> ls_types.UnifiedSymbolInformation | None:
-        if is_twig_path(relative_file_path):
+        if not is_php_path(relative_file_path):
             return None
         return super().request_symbol_at_location(relative_file_path, line, column, include_body=include_body)
 
@@ -127,7 +128,7 @@ def register_language_server() -> None:
     LanguageServerRegistry.get_instance().register(
         ExternalLanguageServerId(
             key=COMPOSITE_SERVER_KEY,
-            matcher=FilenameMatcher(".php", ".twig"),
+            matcher=FilenameMatcher(".php", ".twig", ".yaml", ".yml", ".xml"),
             implementation=SympleCompositeServer,
             priority=0,
         )

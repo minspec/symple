@@ -188,7 +188,7 @@ before granting recurring access.
 ## Executables & Mate tools
 
 - **CLI:** `vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`
-- **Mate tools:** `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_tools`, `symple_browser_diagnostics`
+- **Mate tools:** `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_graph`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`
 - **Mate skills:** `symple-setup`, `symple-build`, `symple-verify` (installed as `mate-symple-*`)
 
 See [OPERATIONS.md](OPERATIONS.md) for the full command reference and detachment workflow.

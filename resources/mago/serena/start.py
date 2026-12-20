@@ -4,10 +4,10 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import re
 import sys
 
 try:
+    import symple_php_domain.container as container_domain
     import symple_php_domain.freshness as freshness
     import symple_serena_backend
 except ModuleNotFoundError:
@@ -15,6 +15,7 @@ except ModuleNotFoundError:
     for _candidate in (_PROVIDER_DIR / "domain" / "src", _PROVIDER_DIR / "backend" / "src"):
         if _candidate.is_dir() and str(_candidate) not in sys.path:
             sys.path.insert(0, str(_candidate))
+    import symple_php_domain.container as container_domain
     import symple_php_domain.freshness as freshness
     import symple_serena_backend
 
@@ -31,7 +32,14 @@ INCLUDED_APIS = [
     "lsp.get_diagnostics_for_file",
     "lsp.get_diagnostics_for_symbol",
     "lsp.get_symbol_references",
+    "symfony.graph_summary",
+    "symfony.search_nodes",
+    "symfony.node",
+    "symfony.neighbors",
+    "symfony.impact",
+    "symfony.resolve_service",
     "symfony.get_file_diagnostics",
+    "symfony.diagnose_project",
     "symfony.check_status",
     "edit.delete_lines",
     "edit.insert_at_line",
@@ -60,19 +68,7 @@ def write_json(path, value):
 
 
 def configured_state_dir(project=PROJECT):
-    composer = project / "composer.json"
-    try:
-        if composer.is_symlink() or not composer.is_file() or composer.stat().st_size > 1_048_576:
-            return ".symple"
-        raw = json.loads(composer.read_text(encoding="utf-8"))["extra"]["symple"]["state-dir"]
-    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
-        return ".symple"
-    if not isinstance(raw, str):
-        return ".symple"
-    normalized = re.sub(r"^(?:\./)+", "", raw.replace("\\", "/")).rstrip("/")
-    if not normalized or normalized.startswith("/") or re.search(r"[\x00-\x1f\x7f:]", normalized) or {"", ".", ".."} & set(normalized.split("/")):
-        return ".symple"
-    return normalized
+    return container_domain.configured_state_dir(Path(project))
 
 
 def main():

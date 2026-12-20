@@ -69,7 +69,7 @@ docker compose exec -T php vendor/bin/symple setup --project-root=/app --host-pr
 
 The separate `--save-project-trust` option inserts the launcher's `--trust-project-code` flag into newly generated Serena bindings. Saving it authorizes both code execution and direct source edits over the writable `/app` mount at the selected path on every future connection, including later checkouts, with no commit binding or expiry. New bindings without saved permission refuse to start until authorized. Existing bindings are preserved: adding `--save-project-trust` later does not update them, and omitting it does not revoke earlier permission. To revoke recurring permission, remove `--trust-project-code` from saved arguments and stop any already running Serena provider.
 
-The corresponding Mate tools are `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_tools`, and `symple_browser_diagnostics`.
+The corresponding Mate tools are `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_graph`, `symple_resolve_service`, `symple_tools`, and `symple_browser_diagnostics`.
 
 ### Split the checks between the host and application PHP
 
@@ -181,6 +181,7 @@ An existing connection that resolves the same method can keep running.
 
 ```sh
 vendor/bin/symple-mago --trust-project-code check
+vendor/bin/symple-mago --trust-project-code symfony-check --format=json
 vendor/bin/symple-mago --trust-project-code analyze --reporting-format json
 vendor/bin/symple-mago --trust-project-code lint --reporting-format json src/
 vendor/bin/symple-mago --trust-project-code twig:lint templates/
@@ -190,6 +191,8 @@ vendor/bin/symple-mago --trust-project-code twig:fmt templates/
 vendor/bin/symple-mago --trust-project-code serena
 ```
 
+Inside a Serena REPL session, `s.lsp.*` exposes Mago PHP AST/symbol navigation, edits, combined file diagnostics (`s.lsp.get_diagnostics_for_file`), and freshness-gated PHP dependency graph edges (`s.lsp.get_symbol_references`). `s.symfony.*` exposes graph-first Symfony navigation (`graph_summary`, `search_nodes`, `node`, `neighbors`, `impact`, `resolve_service`) over compiled services, symbols, routes, templates, events, commands, and messages, plus completeness-preserving diagnostics (`get_file_diagnostics`, `diagnose_project`) across PHP, Twig, YAML, and XML.
+
 ## Prepare compiled Symfony facts
 
 Run preparation from the project root in application PHP. In Symfony Docker, prefix the command
@@ -197,6 +200,8 @@ with `docker compose exec -T php`. Repeat it after source, test, configuration o
 
 ```sh
 vendor/bin/symple prepare --trust-project-code --format=json
+vendor/bin/symple resolve-service 'App\Service\ExampleInterface' --format=json
+vendor/bin/symple graph impact 'route:app_home' --format=json
 ```
 
 Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.61.0` and `byte-kitsune/mago-symfony-wiring:1.3.1`.
@@ -286,6 +291,20 @@ Inspect development capabilities and optionally probe native entry points.
 - `[--compose-service COMPOSE-SERVICE]` — PHP service for symfony-docker
 - `[--application-root APPLICATION-ROOT]` — Absolute project path inside the Compose service
 
+### `graph`
+
+Traverse Symple’s prepared Symfony semantic graph (services, symbols, routes, templates, events, commands, messages, attributes).
+
+- `[<action>]` — summary, search, node, neighbors, or impact
+- `[<query>]` — Semantic node ID (e.g. route:app_home, service:App\Contract, template:base.html.twig) or search term
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--kind KIND]` — Optional node kind filter: service, symbol, route, template, event, command, message, or attribute
+- `[--direction DIRECTION]` — Traversal direction for neighbors: in, out, or both
+- `[--edge EDGE]` — Optional edge kind filter (repeatable)
+- `[--depth DEPTH]` — Traversal depth (1–6; defaults to 1 for neighbors, 3 for impact)
+- `[--limit LIMIT]` — Result node limit (1–200)
+
 ### `inspect`
 
 Inspect the selected application metadata and extra.symple configuration.
@@ -306,6 +325,14 @@ Refresh sanitized compiled Symfony wiring for Mago/Serena.
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 - `[--trust-project-code]` — Acknowledge execution of this trusted application and its native tools
+
+### `resolve-service`
+
+Resolve a Symfony service ID, interface alias, or class binding from fresh prepared container facts.
+
+- `<query>` — Symfony service ID, interface FQCN, or class FQCN to resolve
+- `[--format FORMAT]` — text or json
+- `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 
 ### `setup`
 

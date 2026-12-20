@@ -220,7 +220,8 @@ async def check_installed(launcher: Path, root: Path) -> None:
 
     composite_controller = "src/Controller/SympleCompositeProbeController.php"
     composite_twig = "templates/symple_composite_probe.html.twig"
-    if (root / composite_controller).exists() or (root / composite_twig).exists():
+    yaml_probe = "config/packages/symple_yaml_probe.yaml"
+    if (root / composite_controller).exists() or (root / composite_twig).exists() or (root / yaml_probe).exists():
         raise RuntimeError("The composite acceptance probe files already belong to the application")
     composite_controller_source = (
         "<?php\n\n"
@@ -263,7 +264,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "'composite_key': __import__('solidlsp.ls_config', fromlist=['LanguageServerRegistry']).LanguageServerRegistry.get_instance().resolve('symple-php').get_key(),"
                 "'has_symbol_diags': hasattr(s.lsp, 'get_diagnostics_for_symbol'),"
                 "'has_replace_lines': hasattr(s.edit, 'replace_lines'),"
-                "'has_symfony_facade': hasattr(s, 'symfony') and hasattr(s.symfony, 'get_file_diagnostics'),"
+                "'has_symfony_facade': hasattr(s, 'symfony') and all(hasattr(s.symfony, m) for m in ("
+                "'graph_summary', 'search_nodes', 'node', 'neighbors', 'impact', "
+                "'resolve_service', 'get_file_diagnostics', 'diagnose_project', 'check_status')) "
+                "and not any(hasattr(s.symfony, m) for m in ('resolve_at_position', 'references_at_position', 'hover_at_position')),"
                 "})"
             ))
             assert identity_check == {
@@ -291,6 +295,74 @@ async def check_installed(launcher: Path, root: Path) -> None:
             assert interface.lower() in enriched.get("signature", set()), enriched
             assert concrete.lower() in enriched.get("body", set()), enriched
             assert replacement.lower() not in enriched.get("body", set()), enriched
+
+            # Stage 3: Graph-first parity across Serena REPL, CLI, and Mate (zero character counting).
+            repl_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
+            assert repl_service["found"] is True and repl_service["complete"] is True, repl_service
+            assert repl_service["resolved_class"] == concrete, repl_service
+            assert repl_service["alias_chain"] == [interface, concrete], repl_service
+            assert any(c["service_id"] == owner for c in repl_service["consumers"]), repl_service
+
+            cli_service_raw = subprocess.run(
+                [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
+                cwd=root, text=True, capture_output=True, timeout=60,
+            )
+            assert cli_service_raw.returncode == 0, (cli_service_raw.returncode, cli_service_raw.stdout, cli_service_raw.stderr)
+            cli_service = json.loads(cli_service_raw.stdout)["data"]
+            for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
+                assert cli_service[key] == repl_service[key], (key, cli_service, repl_service)
+
+            mate_service_raw = subprocess.run(
+                [php, "vendor/bin/mate", "tools:call", "symple_resolve_service", f"--query={interface}", "--format=json"],
+                cwd=root, text=True, capture_output=True, timeout=60,
+            )
+            assert mate_service_raw.returncode == 0, (mate_service_raw.returncode, mate_service_raw.stdout, mate_service_raw.stderr)
+            mate_service = json.loads(mate_service_raw.stdout)["untrusted_data"]["data"]
+            for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
+                assert mate_service[key] == repl_service[key], (key, mate_service, repl_service)
+
+            # Graph impact traversal on concrete PHP symbol traces back through DI alias to Consumer.
+            di_impact = json.loads(await repl(f"json.dumps(s.symfony.impact('symbol:' + {concrete!r}, depth=3))"))
+            di_impact_ids = {n["id"] for n in di_impact["nodes"]}
+            assert {f"symbol:{concrete}", f"service:{concrete}", f"service:{interface}", f"service:{owner}"} <= di_impact_ids, di_impact
+
+            # Graph node + multi-hop neighbors + blast radius across routes, controllers, and Twig templates.
+            repl_route = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
+            assert repl_route["found"] is True and repl_route["node"]["path"] == "/", repl_route
+            cli_route_raw = subprocess.run(
+                [php, "vendor/bin/symple", "graph", "node", "route:development_home", "--format=json"],
+                cwd=root, text=True, capture_output=True, timeout=60,
+            )
+            assert cli_route_raw.returncode == 0, (cli_route_raw.returncode, cli_route_raw.stdout, cli_route_raw.stderr)
+            cli_route = json.loads(cli_route_raw.stdout)["data"]
+            mate_route_raw = subprocess.run(
+                [php, "vendor/bin/mate", "tools:call", "symple_graph", "--action=node", "--query=route:development_home", "--format=json"],
+                cwd=root, text=True, capture_output=True, timeout=60,
+            )
+            assert mate_route_raw.returncode == 0, (mate_route_raw.returncode, mate_route_raw.stdout, mate_route_raw.stderr)
+            mate_route = json.loads(mate_route_raw.stdout)["untrusted_data"]["data"]
+            for key in ("preparation_generation", "node", "outgoing", "incoming"):
+                assert cli_route[key] == repl_route[key] == mate_route[key], (key, repl_route, cli_route, mate_route)
+
+            route_neighbors = json.loads(await repl("json.dumps(s.symfony.neighbors('route:development_home', direction='out', depth=3))"))
+            route_neighbor_ids = {n["id"] for n in route_neighbors["nodes"]}
+            assert {
+                "route:development_home",
+                "symbol:App\\Controller\\DevelopmentController::index",
+                "template:development.html.twig",
+                "template:base.html.twig",
+                "route:development_panel",
+            } <= route_neighbor_ids, route_neighbors
+
+            base_impact = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
+            base_impact_ids = {n["id"] for n in base_impact["nodes"]}
+            assert {
+                "template:base.html.twig",
+                "template:development.html.twig",
+                "template:panel.html.twig",
+                "symbol:App\\Controller\\DevelopmentController::index",
+                "route:development_home",
+            } <= base_impact_ids, base_impact
             observed = json.loads(await repl(f"s.lsp.find_symbol('RepairProbe', relative_path={source!r}, include_body=True)"))
             assert any("keep-project-value" in symbol.get("body", "") for symbol in observed), observed
             diagnostic_result = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({source!r})"))
@@ -309,6 +381,13 @@ async def check_installed(launcher: Path, root: Path) -> None:
             configuration.write_text(configuration.read_text().replace(concrete, replacement))
             stale = await repl(graph_code(), allow_error=True)
             assert re.search(r"stale|prepare|preparation", stale, re.I), stale
+            stale_service = await repl(f"s.symfony.resolve_service({interface!r})", allow_error=True)
+            assert re.search(r"stale|prepare|preparation", stale_service, re.I), stale_service
+            cli_stale = subprocess.run(
+                [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
+                cwd=root, text=True, capture_output=True, timeout=60,
+            )
+            assert cli_stale.returncode == 2 and json.loads(cli_stale.stdout)["status"] == "incomplete", (cli_stale.returncode, cli_stale.stdout)
             await asyncio.to_thread(verify_method, wiring="stale_or_unavailable", lookup="not_run")
             # Recompile independently while the same Serena session remains alive.
             # The next graph query must restart its old worker and observe the new binding.
@@ -317,6 +396,8 @@ async def check_installed(launcher: Path, root: Path) -> None:
             refreshed = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert replacement.lower() in refreshed.get("body", set()), refreshed
             assert concrete.lower() not in refreshed.get("body", set()), refreshed
+            refreshed_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
+            assert refreshed_service["resolved_class"] == replacement and refreshed_service["alias_chain"] == [interface, replacement], refreshed_service
 
             # Stage 2 Decision Test #2: Mago + Symfony composition, non-BMP offset, Twig, parity, and fail-closed checks.
             (root / composite_controller).parent.mkdir(parents=True, exist_ok=True)
@@ -380,6 +461,51 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 twig_route, twig_line
             )
 
+            # Stage 3: YAML diagnostics, diagnose_project, and cross-layer PHP <-> Twig resolve/references/hover.
+            (root / yaml_probe).write_text(
+                "services:\n"
+                "    app.symple_yaml_probe:\n"
+                "        class: App\\Controller\\DevelopmentController\n"
+                "        arguments:\n"
+                "            - '%app.symple_missing_yaml_param%'\n",
+                encoding="utf-8",
+            )
+            yaml_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({yaml_probe!r})"))
+            yaml_issues = flatten_diagnostics(yaml_grouped, yaml_probe)
+            assert any(i.get("source") == "symfony" and i.get("code") == "parameter.not_found" for i in yaml_issues), yaml_grouped
+
+            project_report = json.loads(await repl(
+                f"json.dumps(s.symfony.diagnose_project([{composite_twig!r}, {yaml_probe!r}]))"
+            ))
+            assert project_report["complete"] is True, project_report
+            proj_codes = {(d["path"], d["code"]) for d in project_report["diagnostics"]}
+            assert (composite_twig, "route.not_found") in proj_codes, project_report
+            assert (yaml_probe, "parameter.not_found") in proj_codes, project_report
+            (root / yaml_probe).unlink(missing_ok=True)
+
+            # Fix the Twig route to the valid controller route, prove template edits invalidate the graph,
+            # then re-prepare and prove graph-first cross-layer impact (PHP + Twig) with zero character counting.
+            await repl(f"s.edit.replace_content({composite_twig!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
+            stale_graph = await repl("s.symfony.graph_summary()", allow_error=True)
+            assert re.search(r"stale|prepare|preparation", stale_graph, re.I), stale_graph
+            await asyncio.to_thread(prepare)
+
+            probe_impact = json.loads(await repl("json.dumps(s.symfony.impact('route:app_symple_composite_probe', depth=2))"))
+            probe_impact_ids = {n["id"] for n in probe_impact["nodes"]}
+            assert {
+                "route:app_symple_composite_probe",
+                "symbol:App\\Controller\\SympleCompositeProbeController::probe",
+                "template:symple_composite_probe.html.twig",
+            } <= probe_impact_ids, probe_impact
+
+            cli_sf_check = subprocess.run(
+                [launcher, "--trust-project-code", "symfony-check", "--format=json", composite_controller, composite_twig],
+                cwd=root, text=True, capture_output=True, timeout=120,
+            )
+            assert cli_sf_check.returncode == 0, (cli_sf_check.returncode, cli_sf_check.stdout, cli_sf_check.stderr)
+            cli_sf_payload = json.loads(cli_sf_check.stdout)
+            assert cli_sf_payload["complete"] is True and cli_sf_payload["diagnostics"] == [], cli_sf_payload
+
             # Unavailable Symfony provider proof: fails closed on stock API and reports complete=False on s.symfony.
             unavailable_check = json.loads(await repl(
                 "import os\n"
@@ -423,6 +549,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
         configuration.unlink(missing_ok=True)
         (root / composite_controller).unlink(missing_ok=True)
         (root / composite_twig).unlink(missing_ok=True)
+        (root / yaml_probe).unlink(missing_ok=True)
         shutil.rmtree(root / "var/symfony-lsp", ignore_errors=True)
         (root / ".symple/mago/config.toml").write_bytes(saved_config)
         if previous_settings is None:

@@ -17,6 +17,7 @@ Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] <
   fix [args]           Apply native PHP fixes and formatting
   twig:fmt [args]       Format Twig templates (pass --check or --diff to preview)
   twig:lint [args]      Run native Twig lint (pass --fix to apply native fixes)
+  symfony-check [args]  Run Symfony Language Tools diagnostics (pass --format=json for JSON)
   serena               Start Serena over MCP stdio with the Mago language server
   verify FILE CLASS/METHOD
                        Verify prepared Symfony wiring and a Git-tracked PHP method in a fresh Serena session
@@ -64,7 +65,7 @@ done
 command=${1:-}
 
 cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.61.0-php8.6.0}
-serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-10}
+serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-11}
 
 prepare_provider() {
     if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then
@@ -110,7 +111,7 @@ case "$command" in
     -h|--help) usage; exit 0 ;;
     check|serena) if [ "$#" -ne 1 ]; then usage >&2; exit 2; fi ;;
     verify) if [ "$#" -ne 3 ]; then usage >&2; exit 2; fi ;;
-    format|lint|analyze|guard|cst|fix|twig:fmt|twig:lint) ;;
+    format|lint|analyze|guard|cst|fix|twig:fmt|twig:lint|symfony-check) ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -131,7 +132,7 @@ case "/$mago_config/" in *'/../'*|*'/./'*|*'//'*|*\\*|*:*)
     ;;
 esac
 
-if [ ! -f "$root/$mago_config" ]; then
+if [ "$command" != symfony-check ] && [ ! -f "$root/$mago_config" ]; then
     echo "Configure source paths in $mago_config at the application root. Review vendor/bin/symple setup, then use setup --apply in the application PHP runtime." >&2
     exit 2
 fi
@@ -184,7 +185,7 @@ case "$command" in
         fi
         set -- mago "$@"
         ;;
-    serena|verify)
+    serena|verify|symfony-check)
         image=$(provider_id serena "$serena_image") || exit 2
         digest=${image#sha256:}
         case "$image:$digest" in
@@ -204,6 +205,8 @@ case "$command" in
             bin=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
             exec < "$bin/../resources/mago/serena/verify.py"
             set -- python -I - --trust-project-code "$root" "$mago_config" "$@"
+        elif [ "$command" = symfony-check ]; then
+            set -- symfony-lsp check "$@"
         else
             set -- python /opt/provider/start.py --trust-project-code
         fi
@@ -211,7 +214,7 @@ case "$command" in
 esac
 
 case "$command" in
-    serena|verify) ;;
+    serena|verify|symfony-check) ;;
     *) provider_id cli "$cli_image" >/dev/null ;;
 esac
 

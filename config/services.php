@@ -9,12 +9,14 @@ use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\NativeTools;
 use Minspec\Symple\Operations;
 use Minspec\Symple\ProjectInspector;
+use Minspec\Symple\ServiceResolver;
+use Minspec\Symple\SymfonyGraph;
 use Minspec\Symple\SymfonyPreparation;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 return static function (ContainerConfigurator $container): void {
     $services = $container->services();
-    foreach ([ProjectInspector::class, NativeTools::class, BrowserDiagnostics::class, SymfonyPreparation::class, EnvironmentSetup::class, EnvironmentStatus::class, Operations::class] as $class) {
+    foreach ([ProjectInspector::class, NativeTools::class, BrowserDiagnostics::class, SymfonyPreparation::class, ServiceResolver::class, SymfonyGraph::class, EnvironmentSetup::class, EnvironmentStatus::class, Operations::class] as $class) {
         $services->set($class)->autowire();
     }
     $services->set(Capabilities::class)->autowire()->public()->arg('$projectRoot', '%mate.root_dir%');
