@@ -17,8 +17,7 @@ use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
 use Minspec\Symple\Preparation\PreparationSnapshot;
-use Minspec\Symple\SymfonyGraphBuilder;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -230,101 +229,40 @@ PHP;
     /** @param array<string, string> $appFiles */
     private function writePreparedFixture(array $appFiles): void
     {
-        $baseFiles = [
-            'composer.json' => json_encode([
-                'name' => 'acme/multiplane',
-                'autoload' => ['psr-4' => ['App\\' => 'src/']],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            'composer.lock' => "{}\n",
-            'bin/console' => "#!/usr/bin/env php\n<?php\n",
-            'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-            'vendor/autoload.php' => "<?php\n",
-            'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php\n",
-            'vendor/composer/installed.json' => json_encode([
-                'packages' => [
-                    ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-                    ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-                    ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-                    ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+        (new PreparedWorkspaceFixture($this->root))
+            ->writeBaseSkeleton('acme/multiplane', [
+                ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
+                ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ])
+            ->writeFiles($appFiles)
+            ->publishPrepared(
+                container: [
+                    'definitions' => [
+                        'App\\Controller\\OrderController' => [
+                            'class' => 'App\\Controller\\OrderController',
+                            'arguments' => [],
+                            'tags' => [],
+                        ],
+                    ],
+                    'aliases' => [],
                 ],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-        ];
-
-        foreach ($baseFiles + $appFiles as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        foreach (SymfonyPreparation::configurationFiles() as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        $paths = PreparationSnapshot::pathsFor();
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig());
-
-        $container = [
-            'schema_version' => '3',
-            'environment' => 'dev',
-            'scope' => 'compiled_container_autowiring',
-            'definitions' => [
-                'App\\Controller\\OrderController' => [
-                    'class' => 'App\\Controller\\OrderController',
-                    'arguments' => [],
-                    'tags' => [],
+                publishGraph: true,
+                routes: [
+                    'order_checkout' => [
+                        'path' => '/checkout',
+                        'method' => 'GET|POST',
+                        'host' => 'ANY',
+                        'scheme' => 'ANY',
+                        'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
+                    ],
                 ],
-            ],
-            'aliases' => [],
-        ];
-        $routes = [
-            'order_checkout' => [
-                'path' => '/checkout',
-                'method' => 'GET|POST',
-                'host' => 'ANY',
-                'scheme' => 'ANY',
-                'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
-            ],
-        ];
-        $referenceBytes = json_encode($container, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        file_put_contents($this->root.'/'.$paths['reference'], $referenceBytes);
-
-        $graphBytes = PreparationSnapshot::json((new SymfonyGraphBuilder())->build($this->root, $container, $routes, [], [], []));
-        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
-
-        $this->refreshPreparationManifest();
+                preparationId: str_repeat('a', 32),
+            );
     }
 
     private function refreshPreparationManifest(): void
     {
-        $paths = PreparationSnapshot::pathsFor();
-        $referenceBytes = (string) file_get_contents($this->root.'/'.$paths['reference']);
-        $graphBytes = (string) file_get_contents($this->root.'/'.$paths['graph']);
-        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor');
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('a', 32),
-            'prepared_at' => '2026-12-19T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => hash('sha256', $referenceBytes),
-            'graph_sha256' => hash('sha256', $graphBytes),
-            'inputs_sha256' => $snapshot['sha256'],
-            'input_files' => $snapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+        (new PreparedWorkspaceFixture($this->root))->refreshManifest(str_repeat('a', 32));
     }
 
     private function assertVerifierFresh(): void

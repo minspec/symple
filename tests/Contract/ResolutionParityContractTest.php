@@ -17,7 +17,7 @@ use Minspec\Symple\DocsIndex;
 use Minspec\Symple\Engine\WorkspaceModel;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\SymfonyGraph;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -264,86 +264,22 @@ final class ResolutionParityContractTest extends TestCase
 
     private function prepareBaseFixture(): void
     {
-        $files = [
-            'composer.json' => json_encode(['name' => 'acme/res-parity'], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            'composer.lock' => "{}\n",
-            'bin/console' => "#!/usr/bin/env php\n<?php\n",
-            'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-            'vendor/autoload.php' => "<?php\n",
-            'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php\n",
-            'vendor/composer/installed.json' => json_encode([
-                'packages' => [
-                    ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-                    ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-                ],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-        ];
-
-        foreach ($files as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        foreach (SymfonyPreparation::configurationFiles() as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        $paths = PreparationSnapshot::pathsFor();
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig());
-        $reference = [
-            'schema_version' => '3',
-            'environment' => 'dev',
-            'scope' => 'compiled_container_autowiring',
-            'definitions' => [],
-            'aliases' => [],
-        ];
-        file_put_contents($this->root.'/'.$paths['reference'], json_encode($reference, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
+        (new PreparedWorkspaceFixture($this->root))
+            ->writeBaseSkeleton('acme/res-parity', composerOverrides: ['autoload' => []])
+            ->publishPrepared(publishGraph: false, preparationId: str_repeat('b', 32));
     }
 
     /**
-     * @param array<string, array<string, mixed>>        $nodes
+     * @param array<string, array<string, mixed>>           $nodes
      * @param array{sha256: string, files: int, bytes: int} $inputsSnapshot
      */
     private function writeGraphAndManifest(array $nodes, string $referenceSha, array $inputsSnapshot): void
     {
-        $paths = PreparationSnapshot::pathsFor();
-        $graphBytes = PreparationSnapshot::json([
-            'schema_version' => '1',
-            'environment' => 'dev',
-            'nodes' => $nodes,
-            'edges' => [],
-            'graph_complete' => true,
-            'incomplete_files' => [],
-            'dynamic_edges' => [],
-            'sources' => ['container' => true],
-        ]);
-        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
-
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('b', 32),
-            'prepared_at' => '2026-12-19T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => $referenceSha,
-            'graph_sha256' => hash('sha256', $graphBytes),
-            'inputs_sha256' => $inputsSnapshot['sha256'],
-            'input_files' => $inputsSnapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+        (new PreparedWorkspaceFixture($this->root))->publishRawGraph(
+            nodes: $nodes,
+            referenceSha256: $referenceSha,
+            inputsSnapshot: $inputsSnapshot,
+            preparationId: str_repeat('b', 32),
+        );
     }
 }

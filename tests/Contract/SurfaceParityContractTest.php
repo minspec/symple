@@ -7,9 +7,7 @@ namespace Minspec\Symple\Tests\Contract;
 use Minspec\Symple\Console\Application;
 use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
-use Minspec\Symple\Preparation\PreparationSnapshot;
-use Minspec\Symple\SymfonyGraphBuilder;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -63,15 +61,22 @@ final class SurfaceParityContractTest extends TestCase
             );
         }
 
-        // Verify calibrate payload includes structured observer results.
+        // Verify calibrate payload runs real broken & valid controls across all 5 production observers.
         $tester->execute([
             'action' => 'calibrate',
             '--format' => 'json',
             '--project-root' => $this->root,
         ]);
         $calibratePayload = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
+        self::assertSame('calibrated', $calibratePayload['data']['calibration_status'] ?? null);
+        self::assertTrue($calibratePayload['data']['calibrated'] ?? false);
+        self::assertGreaterThanOrEqual(5, $calibratePayload['data']['expected_controls_count'] ?? 0);
+        self::assertGreaterThanOrEqual(5, $calibratePayload['data']['valid_controls_count'] ?? 0);
         self::assertIsArray($calibratePayload['data']['results'] ?? null);
-        self::assertNotEmpty($calibratePayload['data']['results']);
+        foreach (['plane_drift', 'wiring_integrity', 'security', 'worker_safety', 'coverage_strength'] as $observerName) {
+            self::assertTrue($calibratePayload['data']['results'][$observerName]['calibrated'] ?? false);
+            self::assertGreaterThanOrEqual(1, $calibratePayload['data']['results'][$observerName]['true_positives'] ?? 0);
+        }
     }
 
     public function testIntelOverlayWithUnsavedBuffersJsonDetectsCrossPlaneDriftWithoutTouchingDisk(): void
@@ -159,110 +164,53 @@ final class OrderController extends AbstractController
 }
 PHP;
 
-        $files = [
-            'composer.json' => json_encode([
-                'name' => 'acme/surface-parity',
-                'autoload' => ['psr-4' => ['App\\' => 'src/']],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            'composer.lock' => "{}\n",
-            'bin/console' => "#!/usr/bin/env php\n<?php\n",
-            'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-            'vendor/autoload.php' => "<?php\n",
-            'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php\n",
-            'vendor/composer/installed.json' => json_encode([
-                'packages' => [
-                    ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-                    ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-                    ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-                    ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+        (new PreparedWorkspaceFixture($this->root))
+            ->writeBaseSkeleton('acme/surface-parity', [
+                ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
+                ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ])
+            ->writeFiles([
+                'src/Controller/OrderController.php' => $diskController,
+                'templates/order/nav.html.twig' => "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n",
+                'var/symple/browser-diagnostics.json' => json_encode([
+                    'version' => 1,
+                    'responses' => [
+                        [
+                            'requestId' => 1,
+                            'method' => 'GET',
+                            'url' => 'http://localhost/checkout',
+                            'turboFrame' => null,
+                            'token' => 'toksurface200',
+                            'status' => 200,
+                        ],
+                    ],
+                    'requestFailures' => [],
+                    'pageErrors' => [],
+                ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
+            ])
+            ->publishPrepared(
+                container: [
+                    'definitions' => [
+                        'App\\Controller\\OrderController' => [
+                            'class' => 'App\\Controller\\OrderController',
+                            'arguments' => [],
+                            'tags' => [],
+                        ],
+                    ],
+                    'aliases' => [],
                 ],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            'src/Controller/OrderController.php' => $diskController,
-            'templates/order/nav.html.twig' => "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n",
-            'var/symple/browser-diagnostics.json' => json_encode([
-                'version' => 1,
-                'responses' => [
-                    [
-                        'requestId' => 1,
-                        'method' => 'GET',
-                        'url' => 'http://localhost/checkout',
-                        'turboFrame' => null,
-                        'token' => 'toksurface200',
-                        'status' => 200,
+                publishGraph: true,
+                routes: [
+                    'order_checkout' => [
+                        'path' => '/checkout',
+                        'method' => 'GET|POST',
+                        'host' => 'ANY',
+                        'scheme' => 'ANY',
+                        'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
                     ],
                 ],
-                'requestFailures' => [],
-                'pageErrors' => [],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-        ];
-
-        foreach ($files as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        foreach (SymfonyPreparation::configurationFiles() as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
-
-        $paths = PreparationSnapshot::pathsFor();
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig());
-
-        $container = [
-            'schema_version' => '3',
-            'environment' => 'dev',
-            'scope' => 'compiled_container_autowiring',
-            'definitions' => [
-                'App\\Controller\\OrderController' => [
-                    'class' => 'App\\Controller\\OrderController',
-                    'arguments' => [],
-                    'tags' => [],
-                ],
-            ],
-            'aliases' => [],
-        ];
-        $routes = [
-            'order_checkout' => [
-                'path' => '/checkout',
-                'method' => 'GET|POST',
-                'host' => 'ANY',
-                'scheme' => 'ANY',
-                'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
-            ],
-        ];
-        $referenceBytes = json_encode($container, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        file_put_contents($this->root.'/'.$paths['reference'], $referenceBytes);
-
-        $graphBytes = PreparationSnapshot::json((new SymfonyGraphBuilder())->build($this->root, $container, $routes, [], [], []));
-        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
-
-        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor');
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('f', 32),
-            'prepared_at' => '2026-12-19T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => hash('sha256', $referenceBytes),
-            'graph_sha256' => hash('sha256', $graphBytes),
-            'inputs_sha256' => $snapshot['sha256'],
-            'input_files' => $snapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+                preparationId: str_repeat('f', 32),
+            );
 
         return $diskController;
     }

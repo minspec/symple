@@ -1816,14 +1816,9 @@ final class ApplicationIntelligence
         [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
         $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
 
-        $observers = [
-            new PlaneDriftObserver(),
-            new WiringIntegrityObserver(),
-            new SecurityObserver(),
-            new WorkerSafetyObserver($workerMode),
-            new CoverageStrengthObserver(),
-        ];
-        $report = (new CalibrationHarness())->evaluate($model, $observers, [], [], $budget);
+        $report = (new CalibrationHarness())->evaluateStandardSuite($workerMode, $budget);
+        $calibrationStatus = (string) ($report['status'] ?? CalibrationHarness::STATUS_UNCALIBRATED);
+        unset($report['status']);
 
         $planes = array_map(static fn (Plane $p): string => $p->value, $model->planes());
         sort($planes, SORT_STRING);
@@ -1831,12 +1826,16 @@ final class ApplicationIntelligence
         return [
             'status' => 'completed',
             'summary' => sprintf(
-                'Calibrated %d observer(s) against the workspace model (completeness: %s).',
-                count($observers),
+                'Calibrated %d observer(s) against %d broken and %d valid control(s): %s (workspace completeness: %s).',
+                count($report['results']),
+                $report['expected_controls_count'],
+                $report['valid_controls_count'],
+                $calibrationStatus,
                 $model->completeness()->value,
             ),
             'action' => 'calibrate',
-            'complete' => Completeness::Complete === $model->completeness(),
+            'calibration_status' => $calibrationStatus,
+            'complete' => Completeness::Complete === $model->completeness() && true === ($report['calibrated'] ?? false),
             'completeness' => $model->completeness()->value,
             'planes' => $planes,
         ] + $report;

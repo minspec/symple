@@ -156,11 +156,436 @@ def references(graph: dict, owner: str, member: str) -> dict[str, set[str]]:
     return result
 
 
+def _flatten_diagnostics(grouped: dict, path: str) -> list[dict]:
+    return [
+        issue
+        for groups in grouped.get(path, {}).values()
+        for group in groups.values()
+        for issue in group
+    ]
+
+
+def _assert_mentions_stale_preparation(message: str) -> None:
+    low = message.lower()
+    assert any(token in low for token in ("stale", "prepare", "preparation")), message
+
+
+async def _verify_native_identity_and_unprepared_graph(
+    repl,
+    graph_code_str: str,
+    owner: str,
+    interface: str,
+    concrete: str,
+) -> None:
+    identity_check = json.loads(await repl(
+        "json.dumps({"
+        "'patched_base': hasattr(__import__('serena.repl.api.lsp_api', fromlist=['LspApi']).LspApi, 'get_symbol_references'),"
+        "'backend_key': __import__('serena.language_backend', fromlist=['LanguageBackendRegistry']).LanguageBackendRegistry.get_instance().resolve('symple-mago').get_key(),"
+        "'composite_key': __import__('solidlsp.ls_config', fromlist=['LanguageServerRegistry']).LanguageServerRegistry.get_instance().resolve('symple-php').get_key(),"
+        "'has_symbol_diags': hasattr(s.lsp, 'get_diagnostics_for_symbol'),"
+        "'has_replace_lines': hasattr(s.edit, 'replace_lines'),"
+        "'has_symfony_facade': hasattr(s, 'symfony') and all(hasattr(s.symfony, m) for m in ("
+        "'graph_summary', 'search_nodes', 'node', 'neighbors', 'impact', "
+        "'resolve_service', 'get_file_diagnostics', 'diagnose_project', 'check_status')) "
+        "and not any(hasattr(s.symfony, m) for m in ('resolve_at_position', 'references_at_position', 'hover_at_position')),"
+        "'has_docs_facade': hasattr(s, 'docs') and all(hasattr(s.docs, m) for m in ("
+        "'list', 'outline', 'read_section', 'search', 'check_links', 'references', 'replace_section', 'insert_section')),"
+        "'has_ast_facade': hasattr(s, 'ast') and all(hasattr(s.ast, m) for m in ("
+        "'php', 'twig', 'yaml', 'config_outline')),"
+        "'has_intel_facade': hasattr(s, 'intel') and all(hasattr(s.intel, m) for m in ("
+        "'briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', "
+        "'overlay', 'drift', 'calibrate', 'rename_route', 'rename_template', 'rename_parameter')),"
+        "'has_regex_search': hasattr(s.fs, 'search_for_pattern'),"
+        "'has_regex_bulk_replace': hasattr(s.edit, 'replace_in_files'),"
+        "})"
+    ))
+    assert identity_check == {
+        "patched_base": False,
+        "backend_key": "symple-mago",
+        "composite_key": "symple-php",
+        "has_symbol_diags": True,
+        "has_replace_lines": True,
+        "has_symfony_facade": True,
+        "has_docs_facade": True,
+        "has_ast_facade": True,
+        "has_intel_facade": True,
+        "has_regex_search": False,
+        "has_regex_bulk_replace": False,
+    }, identity_check
+    native_graph = references(json.loads(await repl(graph_code_str)), owner, "__construct")
+    assert interface.lower() in native_graph.get("signature", set()), native_graph
+    assert concrete.lower() not in native_graph.get("body", set()), native_graph
+
+
+async def _verify_graph_and_service_parity(
+    repl,
+    root: Path,
+    php: str,
+    owner: str,
+    interface: str,
+    concrete: str,
+    replacement: str,
+    graph_code_str: str,
+) -> dict:
+    enriched = references(json.loads(await repl(graph_code_str)), owner, "__construct")
+    assert interface.lower() in enriched.get("signature", set()), enriched
+    assert concrete.lower() in enriched.get("body", set()), enriched
+    assert replacement.lower() not in enriched.get("body", set()), enriched
+
+    repl_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
+    assert repl_service["found"] is True and repl_service["complete"] is True, repl_service
+    assert repl_service["resolved_class"] == concrete, repl_service
+    assert repl_service["alias_chain"] == [interface, concrete], repl_service
+    assert any(c["service_id"] == owner for c in repl_service["consumers"]), repl_service
+
+    cli_service_raw = subprocess.run(
+        [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert cli_service_raw.returncode == 0, (cli_service_raw.returncode, cli_service_raw.stdout, cli_service_raw.stderr)
+    cli_service = json.loads(cli_service_raw.stdout)["data"]
+    for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
+        assert cli_service[key] == repl_service[key], (key, cli_service, repl_service)
+
+    mate_service_raw = subprocess.run(
+        [php, "vendor/bin/mate", "tools:call", "symple_resolve_service", f"--query={interface}", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert mate_service_raw.returncode == 0, (mate_service_raw.returncode, mate_service_raw.stdout, mate_service_raw.stderr)
+    mate_service = json.loads(mate_service_raw.stdout)["untrusted_data"]["data"]
+    for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
+        assert mate_service[key] == repl_service[key], (key, mate_service, repl_service)
+
+    di_impact = json.loads(await repl(f"json.dumps(s.symfony.impact('symbol:' + {concrete!r}, depth=3))"))
+    di_impact_ids = {n["id"] for n in di_impact["nodes"]}
+    assert {f"symbol:{concrete}", f"service:{concrete}", f"service:{interface}", f"service:{owner}"} <= di_impact_ids, di_impact
+
+    repl_route = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
+    assert repl_route["found"] is True and repl_route["node"]["path"] == "/", repl_route
+    cli_route_raw = subprocess.run(
+        [php, "vendor/bin/symple", "graph", "node", "route:development_home", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert cli_route_raw.returncode == 0, (cli_route_raw.returncode, cli_route_raw.stdout, cli_route_raw.stderr)
+    cli_route = json.loads(cli_route_raw.stdout)["data"]
+    mate_route_raw = subprocess.run(
+        [php, "vendor/bin/mate", "tools:call", "symple_graph", "--action=node", "--query=route:development_home", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert mate_route_raw.returncode == 0, (mate_route_raw.returncode, mate_route_raw.stdout, mate_route_raw.stderr)
+    mate_route = json.loads(mate_route_raw.stdout)["untrusted_data"]["data"]
+    for key in ("preparation_generation", "node", "outgoing", "incoming"):
+        assert cli_route[key] == repl_route[key] == mate_route[key], (key, repl_route, cli_route, mate_route)
+
+    route_neighbors = json.loads(await repl("json.dumps(s.symfony.neighbors('route:development_home', direction='out', depth=3))"))
+    route_neighbor_ids = {n["id"] for n in route_neighbors["nodes"]}
+    assert {
+        "route:development_home",
+        "symbol:App\\Controller\\DevelopmentController::index",
+        "template:development.html.twig",
+        "template:base.html.twig",
+        "route:development_panel",
+    } <= route_neighbor_ids, route_neighbors
+
+    base_impact = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
+    base_impact_ids = {n["id"] for n in base_impact["nodes"]}
+    assert {
+        "template:base.html.twig",
+        "template:development.html.twig",
+        "template:panel.html.twig",
+        "symbol:App\\Controller\\DevelopmentController::index",
+        "route:development_home",
+    } <= base_impact_ids, base_impact
+
+    return repl_route
+
+
+async def _verify_docs_ast_and_structural_ast_facades(
+    repl,
+    root: Path,
+    php: str,
+    repl_route: dict,
+    sample_doc: Path,
+) -> None:
+    docs_listed = json.loads(await repl("json.dumps(s.docs.list())"))
+    assert any(d["path"] == "docs/ROUTES.md" for d in docs_listed["documents"]), docs_listed
+    docs_search = json.loads(await repl("json.dumps(s.docs.search('route:development_home'))"))
+    assert docs_search["matches"][0]["path"] == "docs/ROUTES.md" and docs_search["matches"][0]["match_kind"] == "code_span_exact", docs_search
+    docs_links = json.loads(await repl("json.dumps(s.docs.check_links('docs/ROUTES.md', broken_only=True))"))
+    assert docs_links["broken_count"] == 0, docs_links
+
+    # Cross-layer impact on base.html.twig reaches docs/ROUTES.md live WITHOUT re-running prepare.
+    impact_with_docs = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
+    assert any(r["file"] == "docs/ROUTES.md" and r["slug"] == "home-entry" for r in impact_with_docs["doc_references"]), impact_with_docs
+
+    # AST section edit via s.docs.replace_section leaves PHP preparation completely fresh.
+    await repl("s.docs.replace_section('docs/ROUTES.md', 'home-entry', 'Updated: `route:development_home` is live.')")
+    assert "Updated: `route:development_home` is live." in sample_doc.read_text(encoding="utf-8")
+    still_fresh_node = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
+    assert still_fresh_node["found"] is True and still_fresh_node["preparation_generation"] == repl_route["preparation_generation"], still_fresh_node
+
+    # Structural AST queries across PHP, Twig, and YAML via Serena REPL + CLI.
+    repl_php_ast = json.loads(await repl("json.dumps(s.ast.php(kind='method', attribute='Route'))"))
+    assert any(m["name"] == "App\\Controller\\DevelopmentController::index" for m in repl_php_ast["matches"]), repl_php_ast
+    cli_php_ast_raw = subprocess.run(
+        [php, "vendor/bin/symple", "ast", "php", "--kind=method", "--attribute=Route", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert cli_php_ast_raw.returncode == 0, (cli_php_ast_raw.returncode, cli_php_ast_raw.stdout, cli_php_ast_raw.stderr)
+    assert json.loads(cli_php_ast_raw.stdout)["data"]["matches"] == repl_php_ast["matches"]
+
+    repl_twig_ast = json.loads(await repl("json.dumps(s.ast.twig(kind='extends'))"))
+    assert any(m["name"] == "base.html.twig" for m in repl_twig_ast["matches"]), repl_twig_ast
+
+    repl_yaml_ast = json.loads(await repl("json.dumps(s.ast.yaml(key_path='services.*'))"))
+    assert repl_yaml_ast["total"] >= 1, repl_yaml_ast
+
+
+async def _verify_intelligence_overlay_drift_and_calibration(repl, root: Path, php: str) -> None:
+    repl_briefing = json.loads(await repl("json.dumps(s.intel.briefing())"))
+    assert repl_briefing["complete"] is True and repl_briefing["ecosystem"]["symfony_version"], repl_briefing
+    assert repl_briefing["evolution"]["total_snapshots"] >= 1, repl_briefing
+
+    cli_briefing_raw = subprocess.run(
+        [php, "vendor/bin/symple", "intel", "briefing", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert cli_briefing_raw.returncode == 0, (cli_briefing_raw.returncode, cli_briefing_raw.stdout, cli_briefing_raw.stderr)
+    cli_briefing = json.loads(cli_briefing_raw.stdout)["data"]
+
+    mate_briefing_raw = subprocess.run(
+        [php, "vendor/bin/mate", "tools:call", "symple_intel", "--action=briefing", "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert mate_briefing_raw.returncode == 0, (mate_briefing_raw.returncode, mate_briefing_raw.stdout, mate_briefing_raw.stderr)
+    mate_briefing = json.loads(mate_briefing_raw.stdout)["untrusted_data"]["data"]
+    for key in ("preparation_generation", "ecosystem", "topology", "domains", "keystones"):
+        assert repl_briefing[key] == cli_briefing[key] == mate_briefing[key], (key, repl_briefing, cli_briefing, mate_briefing)
+
+    repl_trace = json.loads(await repl("json.dumps(s.intel.trace('route:development_home'))"))
+    assert repl_trace["found"] is True and "template" in repl_trace["layers"], repl_trace
+    assert any(r["file"] == "docs/ROUTES.md" for r in repl_trace["doc_references"]), repl_trace
+
+    repl_sim = json.loads(await repl("json.dumps(s.intel.simulate('templates/base.html.twig'))"))
+    assert "template:base.html.twig" in repl_sim["seed_nodes"] and repl_sim["impacted_count"] >= 3, repl_sim
+    assert any(r["file"] == "docs/ROUTES.md" for r in repl_sim["affected_docs"]), repl_sim
+
+    repl_refactor = json.loads(await repl("json.dumps(s.intel.rename_route('development_home', 'development_landing', apply=False))"))
+    assert repl_refactor["applied"] is False and repl_refactor["preview"] is True and repl_refactor["verified_syntax"] is True, repl_refactor
+    assert repl_refactor["edits_by_layer"]["php"] >= 1 and repl_refactor["edits_by_layer"]["markdown"] >= 1, repl_refactor
+
+    # Multi-plane unsaved buffer overlay, cross-plane drift, and real-controls observer calibration.
+    ctrl_rel = "src/Controller/DevelopmentController.php"
+    ctrl_disk = (root / ctrl_rel).read_text(encoding="utf-8")
+    ctrl_sha_before = hashlib.sha256(ctrl_disk.encode("utf-8")).hexdigest()
+    ctrl_buf = ctrl_disk.replace("development_home", "development_landing")
+    repl_overlay = json.loads(await repl(f"json.dumps(s.intel.overlay(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
+    assert repl_overlay["action"] == "overlay" and "buffer" in repl_overlay["planes"] and "disk" in repl_overlay["planes"], repl_overlay
+    assert any(f["category"] == "plane_drift" for f in repl_overlay["findings"]), repl_overlay
+    repl_drift = json.loads(await repl(f"json.dumps(s.intel.drift(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
+    assert repl_drift["action"] == "drift" and repl_drift["findings_count"] >= 1, repl_drift
+    repl_cal = json.loads(await repl("json.dumps(s.intel.calibrate())"))
+    assert repl_cal["action"] == "calibrate" and repl_cal["calibration_status"] == "calibrated" and repl_cal["calibrated"] is True, repl_cal
+    assert repl_cal["expected_controls_count"] >= 5 and repl_cal["valid_controls_count"] >= 5, repl_cal
+    for obs_name in ("plane_drift", "wiring_integrity", "security", "worker_safety", "coverage_strength"):
+        obs = repl_cal["results"][obs_name]
+        assert obs["calibrated"] is True and obs["true_positives"] >= 1 and obs["false_positives"] == 0 and obs["false_negatives"] == 0, obs
+    assert hashlib.sha256((root / ctrl_rel).read_bytes()).hexdigest() == ctrl_sha_before, "Overlay mutated disk!"
+
+
+async def _verify_serena_edit_staleness_and_live_refresh(
+    repl,
+    root: Path,
+    php: str,
+    source: str,
+    expected: set[tuple[str, int]],
+    configuration: Path,
+    owner: str,
+    interface: str,
+    concrete: str,
+    replacement: str,
+    generation: str,
+    graph_code_str: str,
+    prepare,
+    verify_method,
+) -> None:
+    observed = json.loads(await repl(f"s.lsp.find_symbol('RepairProbe', relative_path={source!r}, include_body=True)"))
+    assert any("keep-project-value" in symbol.get("body", "") for symbol in observed), observed
+    diagnostic_result = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({source!r})"))
+    before_codes = {
+        (issue["code"], issue["range"]["start"]["line"])
+        for groups in diagnostic_result.get(source, {}).values() for group in groups.values()
+        for issue in group if issue["source"] == "mago"
+    }
+    assert expected <= before_codes, (expected, before_codes)
+    symbol_diags = json.loads(await repl(f"s.lsp.get_diagnostics_for_symbol('RepairProbe/total', reference_file={source!r})"))
+    assert any(
+        issue["code"] == "invalid-return-statement"
+        for groups in symbol_diags.get(source, {}).values() for group in groups.values()
+        for issue in group if issue["source"] == "mago"
+    ), symbol_diags
+    await repl("symple_acceptance_state = 41")
+    await repl(f"s.edit.replace_content({source!r}, \"return 'wrong';\", 'return 4;', 'literal')")
+    assert "return 4;" in (root / source).read_text(), "Serena did not perform the requested repair"
+    assert "keep-project-value" in (root / source).read_text(), "The repair replaced unrelated customization"
+    configuration.write_text(configuration.read_text().replace(concrete, replacement))
+    _assert_mentions_stale_preparation(await repl(graph_code_str, allow_error=True))
+    _assert_mentions_stale_preparation(await repl(f"s.symfony.resolve_service({interface!r})", allow_error=True))
+    cli_stale = subprocess.run(
+        [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
+        cwd=root, text=True, capture_output=True, timeout=60,
+    )
+    assert cli_stale.returncode == 2 and json.loads(cli_stale.stdout)["status"] == "incomplete", (cli_stale.returncode, cli_stale.stdout)
+    await asyncio.to_thread(verify_method, wiring="stale_or_unavailable", lookup="not_run")
+    renewed = await asyncio.to_thread(prepare)
+    assert renewed != generation, "Changed source and binding reused a preparation identity"
+    refreshed = references(json.loads(await repl(graph_code_str)), owner, "__construct")
+    assert replacement.lower() in refreshed.get("body", set()), refreshed
+    assert concrete.lower() not in refreshed.get("body", set()), refreshed
+    refreshed_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
+    assert refreshed_service["resolved_class"] == replacement and refreshed_service["alias_chain"] == [interface, replacement], refreshed_service
+
+
+async def _verify_composite_diagnostics_twig_yaml_and_fail_closed(
+    repl,
+    launcher: Path,
+    root: Path,
+    composite_controller: str,
+    composite_controller_source: str,
+    composite_twig: str,
+    composite_twig_source: str,
+    yaml_probe: str,
+    prepare,
+) -> None:
+    (root / composite_controller).parent.mkdir(parents=True, exist_ok=True)
+    (root / composite_twig).parent.mkdir(parents=True, exist_ok=True)
+    (root / composite_controller).write_text(composite_controller_source, encoding="utf-8")
+    (root / composite_twig).write_text(composite_twig_source, encoding="utf-8")
+    await asyncio.to_thread(prepare)
+    await repl("s.lsp.restart_language_server()")
+
+    broken_anomalies = json.loads(await repl("json.dumps(s.intel.anomalies(category='broken_reference'))"))
+    assert any("app_symple_missing_route" in str(a.get("target", "")) for a in broken_anomalies["anomalies"]), broken_anomalies
+
+    combined_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})"))
+    combined_issues = _flatten_diagnostics(combined_grouped, composite_controller)
+    mago_issues = [i for i in combined_issues if i.get("source") == "mago"]
+    sf_issues = [i for i in combined_issues if i.get("source") == "symfony"]
+    assert any(i.get("code") == "invalid-return-statement" for i in mago_issues), combined_issues
+    assert any(i.get("code") == "route.not_found" for i in sf_issues), combined_issues
+
+    route_issue = next(i for i in sf_issues if i.get("code") == "route.not_found")
+    ctrl_lines = (root / composite_controller).read_text(encoding="utf-8").splitlines()
+    start_pos, end_pos = route_issue["range"]["start"], route_issue["range"]["end"]
+    assert start_pos["line"] == end_pos["line"], route_issue
+    assert ctrl_lines[start_pos["line"]][start_pos["character"]:end_pos["character"]] == "app_symple_missing_route", (
+        route_issue, ctrl_lines[start_pos["line"]]
+    )
+
+    checker_raw = json.loads(await repl(
+        "json.dumps((lambda p: {'code': p.returncode, 'body': json.loads(p.stdout)})("
+        f"__import__('subprocess').run(['symfony-lsp', 'check', '--format=json', '--workspace=/app', "
+        f"'/app/' + {composite_controller!r}, '/app/' + {composite_twig!r}], capture_output=True, text=True, timeout=120)))"
+    ))
+    assert checker_raw["code"] == 10 and checker_raw["body"]["complete"] is True, checker_raw
+    checker_ctrl = next(d for d in checker_raw["body"]["diagnostics"] if d["workspacePath"] == composite_controller)
+    assert checker_ctrl["code"] == route_issue["code"] and checker_ctrl["range"]["start"]["line"] == start_pos["line"]
+    assert checker_ctrl["range"]["start"]["character"] == start_pos["character"] + 1, (checker_ctrl, route_issue)
+
+    sf_report = json.loads(await repl(f"json.dumps(s.symfony.get_file_diagnostics({composite_controller!r}))"))
+    assert sf_report["complete"] is True, sf_report
+    assert any(d["source"] == "mago" and d["code"] == "invalid-return-statement" for d in sf_report["diagnostics"]), sf_report
+    assert any(
+        d["source"] == "symfony" and d["code"] == "route.not_found" and d.get("provenance", {}).get("feature") == "route"
+        for d in sf_report["diagnostics"]
+    ), sf_report
+
+    await repl(f"s.edit.replace_content({composite_controller!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
+    after_route_fix = _flatten_diagnostics(
+        json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})")),
+        composite_controller,
+    )
+    assert any(i.get("source") == "mago" and i.get("code") == "invalid-return-statement" for i in after_route_fix), after_route_fix
+    assert not any(i.get("source") == "symfony" and i.get("code") == "route.not_found" for i in after_route_fix), after_route_fix
+
+    twig_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_twig!r})"))
+    twig_issues = _flatten_diagnostics(twig_grouped, composite_twig)
+    twig_route = next((i for i in twig_issues if i.get("source") == "symfony" and i.get("code") == "route.not_found"), None)
+    assert twig_route is not None, twig_grouped
+    twig_line = (root / composite_twig).read_text(encoding="utf-8").splitlines()[twig_route["range"]["start"]["line"]]
+    assert twig_line[twig_route["range"]["start"]["character"]:twig_route["range"]["end"]["character"]] == "app_symple_missing_route", (
+        twig_route, twig_line
+    )
+
+    (root / yaml_probe).write_text(
+        "services:\n"
+        "    app.symple_yaml_probe:\n"
+        "        class: App\\Controller\\DevelopmentController\n"
+        "        arguments:\n"
+        "            - '%app.symple_missing_yaml_param%'\n",
+        encoding="utf-8",
+    )
+    yaml_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({yaml_probe!r})"))
+    yaml_issues = _flatten_diagnostics(yaml_grouped, yaml_probe)
+    assert any(i.get("source") == "symfony" and i.get("code") == "parameter.not_found" for i in yaml_issues), yaml_grouped
+
+    project_report = json.loads(await repl(f"json.dumps(s.symfony.diagnose_project([{composite_twig!r}, {yaml_probe!r}]))"))
+    assert project_report["complete"] is True, project_report
+    proj_codes = {(d["path"], d["code"]) for d in project_report["diagnostics"]}
+    assert (composite_twig, "route.not_found") in proj_codes, project_report
+    assert (yaml_probe, "parameter.not_found") in proj_codes, project_report
+    (root / yaml_probe).unlink(missing_ok=True)
+
+    await repl(f"s.edit.replace_content({composite_twig!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
+    _assert_mentions_stale_preparation(await repl("s.symfony.graph_summary()", allow_error=True))
+    await asyncio.to_thread(prepare)
+
+    probe_impact = json.loads(await repl("json.dumps(s.symfony.impact('route:app_symple_composite_probe', depth=2))"))
+    probe_impact_ids = {n["id"] for n in probe_impact["nodes"]}
+    assert {
+        "route:app_symple_composite_probe",
+        "symbol:App\\Controller\\SympleCompositeProbeController::probe",
+        "template:symple_composite_probe.html.twig",
+    } <= probe_impact_ids, probe_impact
+
+    cli_sf_check = subprocess.run(
+        [launcher, "--trust-project-code", "symfony-check", "--format=json", composite_controller, composite_twig],
+        cwd=root, text=True, capture_output=True, timeout=120,
+    )
+    assert cli_sf_check.returncode == 0, (cli_sf_check.returncode, cli_sf_check.stdout, cli_sf_check.stderr)
+    cli_sf_payload = json.loads(cli_sf_check.stdout)
+    assert cli_sf_payload["complete"] is True and cli_sf_payload["diagnostics"] == [], cli_sf_payload
+
+    unavailable_check = json.loads(await repl(
+        "import os\n"
+        "os.environ['SYMFONY_LSP_BINARY'] = '/nonexistent/symfony-lsp'\n"
+        "try:\n"
+        "    stock_err = None\n"
+        "    try:\n"
+        f"        s.lsp.get_diagnostics_for_file({composite_controller!r})\n"
+        "    except Exception as exc:\n"
+        "        stock_err = str(exc)\n"
+        f"    rich_rep = s.symfony.get_file_diagnostics({composite_controller!r})\n"
+        "finally:\n"
+        "    os.environ.pop('SYMFONY_LSP_BINARY', None)\n"
+        "json.dumps({'stock_err': stock_err, 'complete': rich_rep['complete'], "
+        "'sf_state': {p['provider']: p['state'] for p in rich_rep['providers']}['symfony']})"
+    ))
+    assert unavailable_check["stock_err"] and "unavailable" in unavailable_check["stock_err"].lower(), unavailable_check
+    assert unavailable_check["complete"] is False and unavailable_check["sf_state"] == "unavailable", unavailable_check
+
+    (root / composite_controller).unlink(missing_ok=True)
+    (root / composite_twig).unlink(missing_ok=True)
+    await asyncio.to_thread(prepare)
+
+    repl_evolution = json.loads(await repl("json.dumps(s.intel.evolution())"))
+    assert repl_evolution["total_snapshots"] >= 2 and repl_evolution["latest_delta"] is not None, repl_evolution
+
+
 async def check_installed(launcher: Path, root: Path) -> None:
     """Qualify the installed archive, real Symfony wiring and writable Serena together."""
     php = os.environ.get("PHP_BIN", "php")
-    for arguments in (["analyze", "src/Controller/SympleAcceptanceController.php"],
-                      ["serena"]):
+    for arguments in (["analyze", "src/Controller/SympleAcceptanceController.php"], ["serena"]):
         refused = subprocess.run([launcher, *arguments], cwd=root, capture_output=True, text=True, timeout=30)
         assert refused.returncode == 2 and "--trust-project-code" in refused.stderr, (refused.returncode, refused.stderr)
     directory = root / "src/SympleProviderAcceptance"
@@ -200,11 +625,9 @@ async def check_installed(launcher: Path, root: Path) -> None:
             raise RuntimeError("Installed consumer preparation failed: " + result.stdout[-2000:] + result.stderr[-2000:])
         return payload["data"]["preparation_id"]
 
-    def graph_code():
-        return f"json.dumps(s.lsp.get_symbol_references({graph_path!r}, {owner!r}, '__construct'))"
+    graph_code_str = f"json.dumps(s.lsp.get_symbol_references({graph_path!r}, {owner!r}, '__construct'))"
 
     def verify_method(method="RepairProbe/total", *, wiring="fresh", lookup="resolved"):
-        # The archive consumer has no Git metadata. Give the probe an isolated index.
         with tempfile.TemporaryDirectory() as index:
             env = dict(os.environ, GIT_DIR=index, GIT_WORK_TREE=str(root))
             subprocess.run(["git", "init", "--quiet"], cwd=root, env=env, check=True)
@@ -243,14 +666,6 @@ async def check_installed(launcher: Path, root: Path) -> None:
     )
     composite_twig_source = "<a href=\"{{ path('app_symple_missing_route') }}\">🚀 probe</a>\n"
 
-    def flatten_diagnostics(grouped: dict, path: str) -> list[dict]:
-        return [
-            issue
-            for groups in grouped.get(path, {}).values()
-            for group in groups.values()
-            for issue in group
-        ]
-
     try:
         # Native control uses the public, inert configuration supplied by setup.
         native = subprocess.check_output([php, "-r",
@@ -258,44 +673,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
             cwd=root, timeout=30)
         (root / ".symple/mago/config.toml").write_bytes(native)
         async with asyncio.timeout(240), provider_session(launcher, root) as repl:
-            identity_check = json.loads(await repl(
-                "json.dumps({"
-                "'patched_base': hasattr(__import__('serena.repl.api.lsp_api', fromlist=['LspApi']).LspApi, 'get_symbol_references'),"
-                "'backend_key': __import__('serena.language_backend', fromlist=['LanguageBackendRegistry']).LanguageBackendRegistry.get_instance().resolve('symple-mago').get_key(),"
-                "'composite_key': __import__('solidlsp.ls_config', fromlist=['LanguageServerRegistry']).LanguageServerRegistry.get_instance().resolve('symple-php').get_key(),"
-                "'has_symbol_diags': hasattr(s.lsp, 'get_diagnostics_for_symbol'),"
-                "'has_replace_lines': hasattr(s.edit, 'replace_lines'),"
-                "'has_symfony_facade': hasattr(s, 'symfony') and all(hasattr(s.symfony, m) for m in ("
-                "'graph_summary', 'search_nodes', 'node', 'neighbors', 'impact', "
-                "'resolve_service', 'get_file_diagnostics', 'diagnose_project', 'check_status')) "
-                "and not any(hasattr(s.symfony, m) for m in ('resolve_at_position', 'references_at_position', 'hover_at_position')),"
-                "'has_docs_facade': hasattr(s, 'docs') and all(hasattr(s.docs, m) for m in ("
-                "'list', 'outline', 'read_section', 'search', 'check_links', 'references', 'replace_section', 'insert_section')),"
-                "'has_ast_facade': hasattr(s, 'ast') and all(hasattr(s.ast, m) for m in ("
-                "'php', 'twig', 'yaml', 'config_outline')),"
-                "'has_intel_facade': hasattr(s, 'intel') and all(hasattr(s.intel, m) for m in ("
-                "'briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', "
-                "'overlay', 'drift', 'calibrate', 'rename_route', 'rename_template', 'rename_parameter')),"
-                "'has_regex_search': hasattr(s.fs, 'search_for_pattern'),"
-                "'has_regex_bulk_replace': hasattr(s.edit, 'replace_in_files'),"
-                "})"
-            ))
-            assert identity_check == {
-                "patched_base": False,
-                "backend_key": "symple-mago",
-                "composite_key": "symple-php",
-                "has_symbol_diags": True,
-                "has_replace_lines": True,
-                "has_symfony_facade": True,
-                "has_docs_facade": True,
-                "has_ast_facade": True,
-                "has_intel_facade": True,
-                "has_regex_search": False,
-                "has_regex_bulk_replace": False,
-            }, identity_check
-            native_graph = references(json.loads(await repl(graph_code())), owner, "__construct")
-            assert interface.lower() in native_graph.get("signature", set()), native_graph
-            assert concrete.lower() not in native_graph.get("body", set()), native_graph
+            await _verify_native_identity_and_unprepared_graph(repl, graph_code_str, owner, interface, concrete)
 
         generation = prepare()
         binding = root / ".symple/mcp.json"
@@ -305,81 +683,12 @@ async def check_installed(launcher: Path, root: Path) -> None:
         status, diagnostics = analyze(launcher, root, source)
         expected = diagnostics.get(source, set())
         assert status == 1 and any(code == "invalid-return-statement" for code, _ in expected), (status, diagnostics)
+
         async with asyncio.timeout(300), provider_session(launcher, root) as repl:
-            enriched = references(json.loads(await repl(graph_code())), owner, "__construct")
-            assert interface.lower() in enriched.get("signature", set()), enriched
-            assert concrete.lower() in enriched.get("body", set()), enriched
-            assert replacement.lower() not in enriched.get("body", set()), enriched
-
-            # Stage 3: Graph-first parity across Serena REPL, CLI, and Mate (zero character counting).
-            repl_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
-            assert repl_service["found"] is True and repl_service["complete"] is True, repl_service
-            assert repl_service["resolved_class"] == concrete, repl_service
-            assert repl_service["alias_chain"] == [interface, concrete], repl_service
-            assert any(c["service_id"] == owner for c in repl_service["consumers"]), repl_service
-
-            cli_service_raw = subprocess.run(
-                [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
-                cwd=root, text=True, capture_output=True, timeout=60,
+            repl_route = await _verify_graph_and_service_parity(
+                repl, root, php, owner, interface, concrete, replacement, graph_code_str,
             )
-            assert cli_service_raw.returncode == 0, (cli_service_raw.returncode, cli_service_raw.stdout, cli_service_raw.stderr)
-            cli_service = json.loads(cli_service_raw.stdout)["data"]
-            for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
-                assert cli_service[key] == repl_service[key], (key, cli_service, repl_service)
 
-            mate_service_raw = subprocess.run(
-                [php, "vendor/bin/mate", "tools:call", "symple_resolve_service", f"--query={interface}", "--format=json"],
-                cwd=root, text=True, capture_output=True, timeout=60,
-            )
-            assert mate_service_raw.returncode == 0, (mate_service_raw.returncode, mate_service_raw.stdout, mate_service_raw.stderr)
-            mate_service = json.loads(mate_service_raw.stdout)["untrusted_data"]["data"]
-            for key in ("preparation_generation", "service_id", "resolved_class", "alias_chain", "consumers"):
-                assert mate_service[key] == repl_service[key], (key, mate_service, repl_service)
-
-            # Graph impact traversal on concrete PHP symbol traces back through DI alias to Consumer.
-            di_impact = json.loads(await repl(f"json.dumps(s.symfony.impact('symbol:' + {concrete!r}, depth=3))"))
-            di_impact_ids = {n["id"] for n in di_impact["nodes"]}
-            assert {f"symbol:{concrete}", f"service:{concrete}", f"service:{interface}", f"service:{owner}"} <= di_impact_ids, di_impact
-
-            # Graph node + multi-hop neighbors + blast radius across routes, controllers, and Twig templates.
-            repl_route = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
-            assert repl_route["found"] is True and repl_route["node"]["path"] == "/", repl_route
-            cli_route_raw = subprocess.run(
-                [php, "vendor/bin/symple", "graph", "node", "route:development_home", "--format=json"],
-                cwd=root, text=True, capture_output=True, timeout=60,
-            )
-            assert cli_route_raw.returncode == 0, (cli_route_raw.returncode, cli_route_raw.stdout, cli_route_raw.stderr)
-            cli_route = json.loads(cli_route_raw.stdout)["data"]
-            mate_route_raw = subprocess.run(
-                [php, "vendor/bin/mate", "tools:call", "symple_graph", "--action=node", "--query=route:development_home", "--format=json"],
-                cwd=root, text=True, capture_output=True, timeout=60,
-            )
-            assert mate_route_raw.returncode == 0, (mate_route_raw.returncode, mate_route_raw.stdout, mate_route_raw.stderr)
-            mate_route = json.loads(mate_route_raw.stdout)["untrusted_data"]["data"]
-            for key in ("preparation_generation", "node", "outgoing", "incoming"):
-                assert cli_route[key] == repl_route[key] == mate_route[key], (key, repl_route, cli_route, mate_route)
-
-            route_neighbors = json.loads(await repl("json.dumps(s.symfony.neighbors('route:development_home', direction='out', depth=3))"))
-            route_neighbor_ids = {n["id"] for n in route_neighbors["nodes"]}
-            assert {
-                "route:development_home",
-                "symbol:App\\Controller\\DevelopmentController::index",
-                "template:development.html.twig",
-                "template:base.html.twig",
-                "route:development_panel",
-            } <= route_neighbor_ids, route_neighbors
-
-            base_impact = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
-            base_impact_ids = {n["id"] for n in base_impact["nodes"]}
-            assert {
-                "template:base.html.twig",
-                "template:development.html.twig",
-                "template:panel.html.twig",
-                "symbol:App\\Controller\\DevelopmentController::index",
-                "route:development_home",
-            } <= base_impact_ids, base_impact
-
-            # Stage 4: Zero-regex live Docs AST + cross-layer doc impact + Structural PHP/Twig/YAML AST queries!
             sample_doc = root / "docs/ROUTES.md"
             sample_doc.parent.mkdir(parents=True, exist_ok=True)
             sample_doc.write_text(
@@ -387,84 +696,8 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 encoding="utf-8",
             )
             try:
-                docs_listed = json.loads(await repl("json.dumps(s.docs.list())"))
-                assert any(d["path"] == "docs/ROUTES.md" for d in docs_listed["documents"]), docs_listed
-                docs_search = json.loads(await repl("json.dumps(s.docs.search('route:development_home'))"))
-                assert docs_search["matches"][0]["path"] == "docs/ROUTES.md" and docs_search["matches"][0]["match_kind"] == "code_span_exact", docs_search
-                docs_links = json.loads(await repl("json.dumps(s.docs.check_links('docs/ROUTES.md', broken_only=True))"))
-                assert docs_links["broken_count"] == 0, docs_links
-                # Cross-layer impact on base.html.twig reaches docs/ROUTES.md live WITHOUT re-running prepare!
-                impact_with_docs = json.loads(await repl("json.dumps(s.symfony.impact('template:base.html.twig', depth=3))"))
-                assert any(r["file"] == "docs/ROUTES.md" and r["slug"] == "home-entry" for r in impact_with_docs["doc_references"]), impact_with_docs
-                # AST section edit via s.docs.replace_section leaves PHP preparation completely fresh!
-                await repl("s.docs.replace_section('docs/ROUTES.md', 'home-entry', 'Updated: `route:development_home` is live.')")
-                assert "Updated: `route:development_home` is live." in sample_doc.read_text(encoding="utf-8")
-                still_fresh_node = json.loads(await repl("json.dumps(s.symfony.node('route:development_home'))"))
-                assert still_fresh_node["found"] is True and still_fresh_node["preparation_generation"] == repl_route["preparation_generation"], still_fresh_node
-
-                # Structural AST queries across PHP, Twig, and YAML via Serena REPL + CLI + Mate!
-                repl_php_ast = json.loads(await repl("json.dumps(s.ast.php(kind='method', attribute='Route'))"))
-                assert any(m["name"] == "App\\Controller\\DevelopmentController::index" for m in repl_php_ast["matches"]), repl_php_ast
-                cli_php_ast_raw = subprocess.run(
-                    [php, "vendor/bin/symple", "ast", "php", "--kind=method", "--attribute=Route", "--format=json"],
-                    cwd=root, text=True, capture_output=True, timeout=60,
-                )
-                assert cli_php_ast_raw.returncode == 0, (cli_php_ast_raw.returncode, cli_php_ast_raw.stdout, cli_php_ast_raw.stderr)
-                assert json.loads(cli_php_ast_raw.stdout)["data"]["matches"] == repl_php_ast["matches"]
-
-                repl_twig_ast = json.loads(await repl("json.dumps(s.ast.twig(kind='extends'))"))
-                assert any(m["name"] == "base.html.twig" for m in repl_twig_ast["matches"]), repl_twig_ast
-
-                repl_yaml_ast = json.loads(await repl("json.dumps(s.ast.yaml(key_path='services.*'))"))
-                assert repl_yaml_ast["total"] >= 1, repl_yaml_ast
-
-                # Stage 5: Whole-Application Intelligence (`s.intel`), evolution ledger, pre-flight simulation,
-                # proactive anomaly detection, and AST-verified transactional cross-layer refactoring preview!
-                repl_briefing = json.loads(await repl("json.dumps(s.intel.briefing())"))
-                assert repl_briefing["complete"] is True and repl_briefing["ecosystem"]["symfony_version"], repl_briefing
-                assert repl_briefing["evolution"]["total_snapshots"] >= 1, repl_briefing
-
-                cli_briefing_raw = subprocess.run(
-                    [php, "vendor/bin/symple", "intel", "briefing", "--format=json"],
-                    cwd=root, text=True, capture_output=True, timeout=60,
-                )
-                assert cli_briefing_raw.returncode == 0, (cli_briefing_raw.returncode, cli_briefing_raw.stdout, cli_briefing_raw.stderr)
-                cli_briefing = json.loads(cli_briefing_raw.stdout)["data"]
-
-                mate_briefing_raw = subprocess.run(
-                    [php, "vendor/bin/mate", "tools:call", "symple_intel", "--action=briefing", "--format=json"],
-                    cwd=root, text=True, capture_output=True, timeout=60,
-                )
-                assert mate_briefing_raw.returncode == 0, (mate_briefing_raw.returncode, mate_briefing_raw.stdout, mate_briefing_raw.stderr)
-                mate_briefing = json.loads(mate_briefing_raw.stdout)["untrusted_data"]["data"]
-                for key in ("preparation_generation", "ecosystem", "topology", "domains", "keystones"):
-                    assert repl_briefing[key] == cli_briefing[key] == mate_briefing[key], (key, repl_briefing, cli_briefing, mate_briefing)
-
-                repl_trace = json.loads(await repl("json.dumps(s.intel.trace('route:development_home'))"))
-                assert repl_trace["found"] is True and "template" in repl_trace["layers"], repl_trace
-                assert any(r["file"] == "docs/ROUTES.md" for r in repl_trace["doc_references"]), repl_trace
-
-                repl_sim = json.loads(await repl("json.dumps(s.intel.simulate('templates/base.html.twig'))"))
-                assert "template:base.html.twig" in repl_sim["seed_nodes"] and repl_sim["impacted_count"] >= 3, repl_sim
-                assert any(r["file"] == "docs/ROUTES.md" for r in repl_sim["affected_docs"]), repl_sim
-
-                repl_refactor = json.loads(await repl("json.dumps(s.intel.rename_route('development_home', 'development_landing', apply=False))"))
-                assert repl_refactor["applied"] is False and repl_refactor["preview"] is True and repl_refactor["verified_syntax"] is True, repl_refactor
-                assert repl_refactor["edits_by_layer"]["php"] >= 1 and repl_refactor["edits_by_layer"]["markdown"] >= 1, repl_refactor
-
-                # Stage 6: Multi-plane unsaved buffer overlay, cross-plane drift, and observer calibration live in Docker Serena!
-                ctrl_rel = "src/Controller/DevelopmentController.php"
-                ctrl_disk = (root / ctrl_rel).read_text(encoding="utf-8")
-                ctrl_sha_before = hashlib.sha256(ctrl_disk.encode("utf-8")).hexdigest()
-                ctrl_buf = ctrl_disk.replace("development_home", "development_landing")
-                repl_overlay = json.loads(await repl(f"json.dumps(s.intel.overlay(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
-                assert repl_overlay["action"] == "overlay" and "buffer" in repl_overlay["planes"] and "disk" in repl_overlay["planes"], repl_overlay
-                assert any(f["category"] == "plane_drift" for f in repl_overlay["findings"]), repl_overlay
-                repl_drift = json.loads(await repl(f"json.dumps(s.intel.drift(buffers={{{ctrl_rel!r}: {ctrl_buf!r}}}))"))
-                assert repl_drift["action"] == "drift" and repl_drift["findings_count"] >= 1, repl_drift
-                repl_cal = json.loads(await repl("json.dumps(s.intel.calibrate())"))
-                assert repl_cal["action"] == "calibrate" and len(repl_cal["results"]) >= 5, repl_cal
-                assert hashlib.sha256((root / ctrl_rel).read_bytes()).hexdigest() == ctrl_sha_before, "Overlay mutated disk!"
+                await _verify_docs_ast_and_structural_ast_facades(repl, root, php, repl_route, sample_doc)
+                await _verify_intelligence_overlay_drift_and_calibration(repl, root, php)
             finally:
                 if sample_doc.exists():
                     sample_doc.unlink()
@@ -472,180 +705,15 @@ async def check_installed(launcher: Path, root: Path) -> None:
                     sample_doc.parent.rmdir()
                 except OSError:
                     pass
-            observed = json.loads(await repl(f"s.lsp.find_symbol('RepairProbe', relative_path={source!r}, include_body=True)"))
-            assert any("keep-project-value" in symbol.get("body", "") for symbol in observed), observed
-            diagnostic_result = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({source!r})"))
-            before_codes = {(issue["code"], issue["range"]["start"]["line"])
-                            for groups in diagnostic_result.get(source, {}).values() for group in groups.values()
-                            for issue in group if issue["source"] == "mago"}
-            assert expected <= before_codes, (expected, before_codes)
-            symbol_diags = json.loads(await repl(f"s.lsp.get_diagnostics_for_symbol('RepairProbe/total', reference_file={source!r})"))
-            assert any(issue["code"] == "invalid-return-statement"
-                       for groups in symbol_diags.get(source, {}).values() for group in groups.values()
-                       for issue in group if issue["source"] == "mago"), symbol_diags
-            await repl("symple_acceptance_state = 41")
-            await repl(f"s.edit.replace_content({source!r}, \"return 'wrong';\", 'return 4;', 'literal')")
-            assert "return 4;" in (root / source).read_text(), "Serena did not perform the requested repair"
-            assert "keep-project-value" in (root / source).read_text(), "The repair replaced unrelated customization"
-            configuration.write_text(configuration.read_text().replace(concrete, replacement))
-            stale = await repl(graph_code(), allow_error=True)
-            assert re.search(r"stale|prepare|preparation", stale, re.I), stale
-            stale_service = await repl(f"s.symfony.resolve_service({interface!r})", allow_error=True)
-            assert re.search(r"stale|prepare|preparation", stale_service, re.I), stale_service
-            cli_stale = subprocess.run(
-                [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
-                cwd=root, text=True, capture_output=True, timeout=60,
+
+            await _verify_serena_edit_staleness_and_live_refresh(
+                repl, root, php, source, expected, configuration, owner, interface, concrete, replacement,
+                generation, graph_code_str, prepare, verify_method,
             )
-            assert cli_stale.returncode == 2 and json.loads(cli_stale.stdout)["status"] == "incomplete", (cli_stale.returncode, cli_stale.stdout)
-            await asyncio.to_thread(verify_method, wiring="stale_or_unavailable", lookup="not_run")
-            # Recompile independently while the same Serena session remains alive.
-            # The next graph query must restart its old worker and observe the new binding.
-            renewed = await asyncio.to_thread(prepare)
-            assert renewed != generation, "Changed source and binding reused a preparation identity"
-            refreshed = references(json.loads(await repl(graph_code())), owner, "__construct")
-            assert replacement.lower() in refreshed.get("body", set()), refreshed
-            assert concrete.lower() not in refreshed.get("body", set()), refreshed
-            refreshed_service = json.loads(await repl(f"json.dumps(s.symfony.resolve_service({interface!r}))"))
-            assert refreshed_service["resolved_class"] == replacement and refreshed_service["alias_chain"] == [interface, replacement], refreshed_service
-
-            # Stage 2 Decision Test #2: Mago + Symfony composition, non-BMP offset, Twig, parity, and fail-closed checks.
-            (root / composite_controller).parent.mkdir(parents=True, exist_ok=True)
-            (root / composite_twig).parent.mkdir(parents=True, exist_ok=True)
-            (root / composite_controller).write_text(composite_controller_source, encoding="utf-8")
-            (root / composite_twig).write_text(composite_twig_source, encoding="utf-8")
-            await asyncio.to_thread(prepare)
-            await repl("s.lsp.restart_language_server()")
-
-            # Stage 5 live anomaly detection catches the broken route reference across PHP & Twig without being asked!
-            broken_anomalies = json.loads(await repl("json.dumps(s.intel.anomalies(category='broken_reference'))"))
-            assert any("app_symple_missing_route" in str(a.get("target", "")) for a in broken_anomalies["anomalies"]), broken_anomalies
-
-            combined_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})"))
-            combined_issues = flatten_diagnostics(combined_grouped, composite_controller)
-            mago_issues = [i for i in combined_issues if i.get("source") == "mago"]
-            sf_issues = [i for i in combined_issues if i.get("source") == "symfony"]
-            assert any(i.get("code") == "invalid-return-statement" for i in mago_issues), combined_issues
-            assert any(i.get("code") == "route.not_found" for i in sf_issues), combined_issues
-
-            # Non-BMP offset proof: slice exact route string after '🚀' using returned code-point coordinates.
-            route_issue = next(i for i in sf_issues if i.get("code") == "route.not_found")
-            ctrl_lines = (root / composite_controller).read_text(encoding="utf-8").splitlines()
-            start_pos, end_pos = route_issue["range"]["start"], route_issue["range"]["end"]
-            assert start_pos["line"] == end_pos["line"], route_issue
-            assert ctrl_lines[start_pos["line"]][start_pos["character"]:end_pos["character"]] == "app_symple_missing_route", (
-                route_issue, ctrl_lines[start_pos["line"]]
+            await _verify_composite_diagnostics_twig_yaml_and_fail_closed(
+                repl, launcher, root, composite_controller, composite_controller_source,
+                composite_twig, composite_twig_source, yaml_probe, prepare,
             )
-
-            # Parity check against `symfony-lsp check --format=json` on the exact same saved files.
-            checker_raw = json.loads(await repl(
-                "json.dumps((lambda p: {'code': p.returncode, 'body': json.loads(p.stdout)})("
-                f"__import__('subprocess').run(['symfony-lsp', 'check', '--format=json', '--workspace=/app', "
-                f"'/app/' + {composite_controller!r}, '/app/' + {composite_twig!r}], capture_output=True, text=True, timeout=120)))"
-            ))
-            assert checker_raw["code"] == 10 and checker_raw["body"]["complete"] is True, checker_raw
-            checker_ctrl = next(d for d in checker_raw["body"]["diagnostics"] if d["workspacePath"] == composite_controller)
-            assert checker_ctrl["code"] == route_issue["code"] and checker_ctrl["range"]["start"]["line"] == start_pos["line"]
-            # Checker reports UTF-16 (+1 after '🚀'); composite adapter translates to code points.
-            assert checker_ctrl["range"]["start"]["character"] == start_pos["character"] + 1, (checker_ctrl, route_issue)
-
-            # Rich s.symfony report preserves completeness and provenance.
-            sf_report = json.loads(await repl(f"json.dumps(s.symfony.get_file_diagnostics({composite_controller!r}))"))
-            assert sf_report["complete"] is True, sf_report
-            assert any(d["source"] == "mago" and d["code"] == "invalid-return-statement" for d in sf_report["diagnostics"]), sf_report
-            assert any(d["source"] == "symfony" and d["code"] == "route.not_found" and d.get("provenance", {}).get("feature") == "route"
-                       for d in sf_report["diagnostics"]), sf_report
-
-            # Fix ONLY the misspelled route and observe ONLY the Symfony finding disappear while Mago's stays.
-            await repl(f"s.edit.replace_content({composite_controller!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
-            after_route_fix = flatten_diagnostics(
-                json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})")),
-                composite_controller,
-            )
-            assert any(i.get("source") == "mago" and i.get("code") == "invalid-return-statement" for i in after_route_fix), after_route_fix
-            assert not any(i.get("source") == "symfony" and i.get("code") == "route.not_found" for i in after_route_fix), after_route_fix
-
-            # Twig proof: misspelled route in Twig is reported under <file> with exact range matching checker.
-            twig_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_twig!r})"))
-            twig_issues = flatten_diagnostics(twig_grouped, composite_twig)
-            twig_route = next((i for i in twig_issues if i.get("source") == "symfony" and i.get("code") == "route.not_found"), None)
-            assert twig_route is not None, twig_grouped
-            twig_line = (root / composite_twig).read_text(encoding="utf-8").splitlines()[twig_route["range"]["start"]["line"]]
-            assert twig_line[twig_route["range"]["start"]["character"]:twig_route["range"]["end"]["character"]] == "app_symple_missing_route", (
-                twig_route, twig_line
-            )
-
-            # Stage 3: YAML diagnostics, diagnose_project, and cross-layer PHP <-> Twig resolve/references/hover.
-            (root / yaml_probe).write_text(
-                "services:\n"
-                "    app.symple_yaml_probe:\n"
-                "        class: App\\Controller\\DevelopmentController\n"
-                "        arguments:\n"
-                "            - '%app.symple_missing_yaml_param%'\n",
-                encoding="utf-8",
-            )
-            yaml_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({yaml_probe!r})"))
-            yaml_issues = flatten_diagnostics(yaml_grouped, yaml_probe)
-            assert any(i.get("source") == "symfony" and i.get("code") == "parameter.not_found" for i in yaml_issues), yaml_grouped
-
-            project_report = json.loads(await repl(
-                f"json.dumps(s.symfony.diagnose_project([{composite_twig!r}, {yaml_probe!r}]))"
-            ))
-            assert project_report["complete"] is True, project_report
-            proj_codes = {(d["path"], d["code"]) for d in project_report["diagnostics"]}
-            assert (composite_twig, "route.not_found") in proj_codes, project_report
-            assert (yaml_probe, "parameter.not_found") in proj_codes, project_report
-            (root / yaml_probe).unlink(missing_ok=True)
-
-            # Fix the Twig route to the valid controller route, prove template edits invalidate the graph,
-            # then re-prepare and prove graph-first cross-layer impact (PHP + Twig) with zero character counting.
-            await repl(f"s.edit.replace_content({composite_twig!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
-            stale_graph = await repl("s.symfony.graph_summary()", allow_error=True)
-            assert re.search(r"stale|prepare|preparation", stale_graph, re.I), stale_graph
-            await asyncio.to_thread(prepare)
-
-            probe_impact = json.loads(await repl("json.dumps(s.symfony.impact('route:app_symple_composite_probe', depth=2))"))
-            probe_impact_ids = {n["id"] for n in probe_impact["nodes"]}
-            assert {
-                "route:app_symple_composite_probe",
-                "symbol:App\\Controller\\SympleCompositeProbeController::probe",
-                "template:symple_composite_probe.html.twig",
-            } <= probe_impact_ids, probe_impact
-
-            cli_sf_check = subprocess.run(
-                [launcher, "--trust-project-code", "symfony-check", "--format=json", composite_controller, composite_twig],
-                cwd=root, text=True, capture_output=True, timeout=120,
-            )
-            assert cli_sf_check.returncode == 0, (cli_sf_check.returncode, cli_sf_check.stdout, cli_sf_check.stderr)
-            cli_sf_payload = json.loads(cli_sf_check.stdout)
-            assert cli_sf_payload["complete"] is True and cli_sf_payload["diagnostics"] == [], cli_sf_payload
-
-            # Unavailable Symfony provider proof: fails closed on stock API and reports complete=False on s.symfony.
-            unavailable_check = json.loads(await repl(
-                "import os\n"
-                "os.environ['SYMFONY_LSP_BINARY'] = '/nonexistent/symfony-lsp'\n"
-                "try:\n"
-                "    stock_err = None\n"
-                "    try:\n"
-                f"        s.lsp.get_diagnostics_for_file({composite_controller!r})\n"
-                "    except Exception as exc:\n"
-                "        stock_err = str(exc)\n"
-                f"    rich_rep = s.symfony.get_file_diagnostics({composite_controller!r})\n"
-                "finally:\n"
-                "    os.environ.pop('SYMFONY_LSP_BINARY', None)\n"
-                "json.dumps({'stock_err': stock_err, 'complete': rich_rep['complete'], "
-                "'sf_state': {p['provider']: p['state'] for p in rich_rep['providers']}['symfony']})"
-            ))
-            assert unavailable_check["stock_err"] and "unavailable" in unavailable_check["stock_err"].lower(), unavailable_check
-            assert unavailable_check["complete"] is False and unavailable_check["sf_state"] == "unavailable", unavailable_check
-
-            # Clean up Stage 2 probes before running final clean-state verify_method().
-            (root / composite_controller).unlink(missing_ok=True)
-            (root / composite_twig).unlink(missing_ok=True)
-            await asyncio.to_thread(prepare)
-
-            # Confirm the evolution ledger recorded multiple structural snapshots & deltas automatically across preparations.
-            repl_evolution = json.loads(await repl("json.dumps(s.intel.evolution())"))
-            assert repl_evolution["total_snapshots"] >= 2 and repl_evolution["latest_delta"] is not None, repl_evolution
 
         verify_method()
         assert binding.read_bytes() == before_binding, "Verification changed the saved binding"
@@ -673,7 +741,6 @@ async def check_installed(launcher: Path, root: Path) -> None:
             settings.unlink(missing_ok=True)
         else:
             settings.write_bytes(previous_settings)
-        # The owned probes were removed; the consumer should leave with truthful fresh state.
         prepare()
 
 

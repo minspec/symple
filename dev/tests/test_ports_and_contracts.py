@@ -491,12 +491,10 @@ echo json_encode([
 
         # 1. Trust boundary enforced BEFORE touching subprocess for all 3 functions.
         with patch("symple_php_domain.intelligence.subprocess.run") as run_mock:
-            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
-                intel_overlay(self.root, trust_project_code=False)
-            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
-                intel_drift(self.root, trust_project_code=False)
-            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
-                intel_calibrate(self.root, trust_project_code=False)
+            for fn in (intel_overlay, intel_drift, intel_calibrate):
+                with self.assertRaises(RuntimeError) as ctx:
+                    fn(self.root, trust_project_code=False)
+                self.assertIn("--trust-project-code", str(ctx.exception))
             run_mock.assert_not_called()
 
         # 2. Input validation on buffers fails fast before invoking subprocess.

@@ -300,6 +300,133 @@ final class PatchTransactionFaultTest extends TestCase
         self::assertStringContainsString('first follow-up 2', $store->read('src/A_First.php'));
     }
 
+    public function testCommitFinalizationDoubleFailureNeverAllowsRecoveryToUndoCommittedWork(): void
+    {
+        $store = FaultInjectingFileStore::forRoot($this->root);
+        // Write #1 = pre-commit journal, #2 = A, #3 = B, #4 = C, move = old->new, #5 = committed journal marker!
+        // Fail BOTH the committed journal marker write (#5) AND the journal remove (#1)!
+        $store->failWriteOnCall(5, 'Simulated ENOSPC finalizing committed journal');
+        $store->failRemoveOnCall(1, 'Simulated EACCES removing journal');
+
+        $tx = new PatchTransaction($store);
+        $plan = $this->buildThreeWriteOneMovePlan();
+
+        $committed = $tx->commit($plan);
+        self::assertSame(TransactionResult::STATUS_COMMITTED, $committed->status);
+        self::assertTrue($committed->applied);
+        self::assertNotNull($committed->journalPath);
+        self::assertNotEmpty($committed->errors);
+        self::assertTrue($store->exists($committed->journalPath));
+
+        // All committed mutations are live on disk.
+        self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
+        self::assertStringContainsString('second updated', $store->read('src/B_Second.php'));
+        self::assertStringContainsString('third updated', $store->read('src/C_Third.php'));
+        self::assertFalse($store->exists('templates/old.html.twig'));
+        self::assertTrue($store->exists('templates/new.html.twig'));
+
+        // Subsequent recovery MUST NOT undo the already-committed transaction!
+        $store->clearFaults();
+        $recovered = $tx->recover($committed->journalPath);
+        self::assertSame(TransactionResult::STATUS_RECOVERED, $recovered->status);
+        self::assertFalse($recovered->recoveryPending);
+        self::assertSame([], $recovered->rolledBack, 'Recovery must never roll back an already-committed transaction.');
+        self::assertFalse($store->exists($committed->journalPath));
+        self::assertSame([], $tx->pendingJournals());
+        self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
+        self::assertStringContainsString('second updated', $store->read('src/B_Second.php'));
+        self::assertStringContainsString('third updated', $store->read('src/C_Third.php'));
+        self::assertFalse($store->exists('templates/old.html.twig'));
+        self::assertTrue($store->exists('templates/new.html.twig'));
+    }
+
+    public function testRecoveryPreservesExternalEditsToUnreachedAndTouchedFilesWithoutOverwriting(): void
+    {
+        // Case A: transaction faults on write #2 (src/B_Second.php) before ever touching src/C_Third.php,
+        // and rollback faults on write #1 (src/A_First.php). User then edits unreached src/C_Third.php.
+        $store = FaultInjectingFileStore::forRoot($this->root);
+        $store->failWriteOnPath('src/B_Second.php', occurrence: 1, message: 'Primary fault on B');
+        $store->failWriteOnPath('src/A_First.php', occurrence: 2, message: 'Rollback fault on A');
+
+        $tx = new PatchTransaction($store);
+        $plan = $this->buildThreeWriteOneMovePlan();
+
+        $failed = $tx->commit($plan);
+        self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $failed->status);
+        self::assertNotNull($failed->journalPath);
+
+        // External unrelated edit on unreached file src/C_Third.php!
+        $externalC = "<?php\ndeclare(strict_types=1);\n// unrelated external edit on C\n";
+        file_put_contents($this->root.'/src/C_Third.php', $externalC);
+
+        $store->clearFaults();
+        $recovered = $tx->recover($failed->journalPath);
+        self::assertSame(TransactionResult::STATUS_RECOVERED, $recovered->status);
+        self::assertSame($this->initialContents['src/A_First.php'], $store->read('src/A_First.php'), 'Touched file A must be rolled back.');
+        self::assertSame($externalC, $store->read('src/C_Third.php'), 'External edit on unreached file C must NEVER be overwritten by recovery.');
+
+        // Case B: external edit on an ACTUALLY-TOUCHED file (src/A_First.php) after crash/double-fault
+        // MUST cause recover() to fail closed and preserve the developer's manual edit!
+        file_put_contents($this->root.'/src/C_Third.php', $this->initialContents['src/C_Third.php']);
+        $store->resetCounters();
+        $store->failWriteOnPath('src/B_Second.php', occurrence: 1, message: 'Primary fault on B');
+        $store->failWriteOnPath('src/A_First.php', occurrence: 2, message: 'Rollback fault on A');
+
+        $failed2 = $tx->commit($plan);
+        self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $failed2->status);
+        self::assertNotNull($failed2->journalPath);
+
+        $manualEditA = "<?php\ndeclare(strict_types=1);\n// manual developer edit on A\n";
+        file_put_contents($this->root.'/src/A_First.php', $manualEditA);
+
+        $store->clearFaults();
+        $conflict = $tx->recover($failed2->journalPath);
+        self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $conflict->status, 'Recovery must fail closed when a touched file was externally modified.');
+        self::assertTrue($conflict->recoveryPending);
+        self::assertTrue($store->exists($failed2->journalPath));
+        self::assertSame($manualEditA, $store->read('src/A_First.php'), 'External edit on touched file A must NEVER be overwritten.');
+
+        // Case C: hard process crash (SIGKILL) leaving a raw pre-commit pending journal with ALL planned
+        // writes un-narrowed, followed by an unrelated external edit on unreached src/C_Third.php.
+        // Recovery must roll back A (matches after_sha256) and refuse to overwrite C (external edit).
+        $store->remove($failed2->journalPath);
+        file_put_contents($this->root.'/src/A_First.php', $this->initialContents['src/A_First.php']);
+        file_put_contents($this->root.'/src/C_Third.php', $this->initialContents['src/C_Third.php']);
+        $rawCrashJournal = '.symple/mago/.refactor-journals/.refactor-journal-crash.json';
+        $afterA = "<?php\ndeclare(strict_types=1);\n// first updated\n";
+        $afterC = "<?php\ndeclare(strict_types=1);\n// third updated\n";
+        file_put_contents($this->root.'/src/A_First.php', $afterA);
+        file_put_contents($this->root.'/src/C_Third.php', $externalC);
+        $store->mkdir('.symple/mago/.refactor-journals');
+        $store->writeAtomic($rawCrashJournal, json_encode([
+            'schema_version' => 1,
+            'tx_id' => 'crash001',
+            'state' => 'pending',
+            'created_at' => '2026-12-20T00:00:00+00:00',
+            'writes' => [
+                [
+                    'path' => 'src/A_First.php',
+                    'original_sha256' => $this->initialHashes['src/A_First.php'],
+                    'after_sha256' => hash('sha256', $afterA),
+                    'original_b64' => base64_encode($this->initialContents['src/A_First.php']),
+                ],
+                [
+                    'path' => 'src/C_Third.php',
+                    'original_sha256' => $this->initialHashes['src/C_Third.php'],
+                    'after_sha256' => hash('sha256', $afterC),
+                    'original_b64' => base64_encode($this->initialContents['src/C_Third.php']),
+                ],
+            ],
+            'moves' => [],
+        ], JSON_THROW_ON_ERROR)."\n");
+
+        $crashRecover = $tx->recover($rawCrashJournal);
+        self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $crashRecover->status);
+        self::assertTrue($crashRecover->recoveryPending);
+        self::assertSame($this->initialContents['src/A_First.php'], $store->read('src/A_First.php'), 'Touched file A matching after_sha256 must be rolled back.');
+        self::assertSame($externalC, $store->read('src/C_Third.php'), 'External edit on C must NEVER be overwritten even after a hard crash.');
+    }
+
     private function buildThreeWriteOneMovePlan(): PatchPlan
     {
         return new PatchPlan(

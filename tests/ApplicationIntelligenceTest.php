@@ -10,8 +10,7 @@ use Minspec\Symple\EvolutionLedger;
 use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
 use Minspec\Symple\Preparation\PreparationSnapshot;
-use Minspec\Symple\SymfonyGraphBuilder;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -583,38 +582,22 @@ final class OrderCheckoutTest extends TestCase
 PHP,
         ];
 
-        foreach ($files as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
+        $fixture = (new PreparedWorkspaceFixture($this->root))->writeFiles($files);
         $this->writeInstalledPackages($workerMode);
 
-        foreach (SymfonyPreparation::configurationFiles() as $rel => $content) {
-            $abs = $this->root.'/'.$rel;
-            if (!is_dir(dirname($abs))) {
-                mkdir(dirname($abs), 0777, true);
-            }
-            file_put_contents($abs, $content);
-        }
         $paths = PreparationSnapshot::pathsFor();
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig());
-
         // Define an architectural invariant forbidding Order -> Billing coupling!
-        file_put_contents($this->root.'/'.$paths['invariants'], json_encode([
-            'domain_boundaries' => [
-                'Order' => ['forbid' => ['Billing']],
-            ],
-            'forbid_anomalies' => ['unprotected_mutating_route'],
-            'forbid_severities' => [],
-        ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
+        $fixture->writeFiles([
+            $paths['invariants'] => json_encode([
+                'domain_boundaries' => [
+                    'Order' => ['forbid' => ['Billing']],
+                ],
+                'forbid_anomalies' => ['unprotected_mutating_route'],
+                'forbid_severities' => [],
+            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
+        ]);
 
         $container = [
-            'schema_version' => '3',
-            'environment' => 'dev',
-            'scope' => 'compiled_container_autowiring',
             'definitions' => [
                 'App\\Order\\OrderController' => ['class' => 'App\\Order\\OrderController', 'arguments' => ['App\\Order\\OrderService'], 'tags' => []],
                 'App\\Order\\OrderService' => ['class' => 'App\\Order\\OrderService', 'arguments' => ['App\\Billing\\BillingLedger'], 'tags' => []],
@@ -635,52 +618,32 @@ PHP,
                 ],
             ],
         ];
-        $referenceBytes = json_encode($container, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        file_put_contents($this->root.'/'.$paths['reference'], $referenceBytes);
 
-        $graphData = (new SymfonyGraphBuilder())->build($this->root, $container, $routes, [], $messenger, []);
-        $graphBytes = PreparationSnapshot::json($graphData);
-        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
-
-        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor');
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('e', 32),
-            'prepared_at' => '2026-12-19T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => hash('sha256', $referenceBytes),
-            'graph_sha256' => hash('sha256', $graphBytes),
-            'inputs_sha256' => $snapshot['sha256'],
-            'input_files' => $snapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+        $graphData = $fixture->publishPrepared(
+            container: $container,
+            publishGraph: true,
+            routes: $routes,
+            events: [],
+            messenger: $messenger,
+            twigDebug: [],
+            preparationId: str_repeat('e', 32),
+        );
+        self::assertIsArray($graphData);
 
         return $graphData;
     }
 
     private function writeInstalledPackages(bool $workerMode): void
     {
-        $packages = [
-            ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-            ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
+        $extra = [
             ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
             ['name' => 'symfony/security-bundle', 'version' => '8.0.5'],
             ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
             ['name' => 'doctrine/orm', 'version' => '3.3.0'],
         ];
         if ($workerMode) {
-            $packages[] = ['name' => 'runtime/frankenphp-symfony', 'version' => '0.2.0'];
+            $extra[] = ['name' => 'runtime/frankenphp-symfony', 'version' => '0.2.0'];
         }
-        $metaPath = $this->root.'/vendor/composer/installed.json';
-        if (!is_dir(dirname($metaPath))) {
-            mkdir(dirname($metaPath), 0777, true);
-        }
-        file_put_contents($metaPath, json_encode(['packages' => $packages], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
+        (new PreparedWorkspaceFixture($this->root))->writeInstalledPackages($extra);
     }
 }

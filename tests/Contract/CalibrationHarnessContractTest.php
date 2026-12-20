@@ -272,6 +272,50 @@ final class CalibrationHarnessContractTest extends TestCase
         self::assertSame([], $secondRes['missed_despite_complete']);
     }
 
+    public function testEmptyControlSetsReportExplicitUncalibratedStatusAndNeverPassAsCalibrated(): void
+    {
+        $model = $this->buildCompleteControlModel();
+        $emptyObserver = new class implements Observer {
+            public function name(): string
+            {
+                return 'always_silent_observer';
+            }
+
+            public function analyze(WorkspaceModel $model, Budget $budget): Assessment
+            {
+                return new Assessment($this->name(), Completeness::Complete, []);
+            }
+        };
+
+        $report = (new CalibrationHarness())->evaluate($model, [$emptyObserver], [], [], new Budget(maxSteps: 50));
+
+        self::assertSame('uncalibrated', $report['status'] ?? null, 'Empty controls must report top-level status=uncalibrated.');
+        self::assertFalse($report['calibrated'] ?? true, 'Empty controls must never report top-level calibrated=true.');
+        $res = $report['results']['always_silent_observer'];
+        self::assertSame('uncalibrated', $res['status'] ?? null, 'Observer evaluated with zero controls must report status=uncalibrated.');
+        self::assertFalse($res['calibrated'], 'Observer evaluated with zero controls must NEVER be marked calibrated=true.');
+    }
+
+    public function testStandardProductionCalibrationSuiteProvesAllFiveObserversOnBrokenAndValidControls(): void
+    {
+        $report = (new CalibrationHarness())->evaluateStandardSuite(workerMode: true, budget: new Budget(maxSteps: 500));
+
+        self::assertSame('calibrated', $report['status'] ?? null);
+        self::assertTrue($report['calibrated'] ?? false);
+        self::assertGreaterThanOrEqual(5, $report['expected_controls_count']);
+        self::assertGreaterThanOrEqual(5, $report['valid_controls_count']);
+
+        foreach (['plane_drift', 'wiring_integrity', 'security', 'worker_safety', 'coverage_strength'] as $observerName) {
+            self::assertArrayHasKey($observerName, $report['results'], 'Missing production observer in calibration suite: '.$observerName);
+            $obs = $report['results'][$observerName];
+            self::assertSame('calibrated', $obs['status'] ?? null, 'Production observer failed calibration: '.$observerName);
+            self::assertTrue($obs['calibrated'], 'Production observer not calibrated: '.$observerName);
+            self::assertGreaterThanOrEqual(1, $obs['true_positives'], 'Observer must catch at least one planted fault: '.$observerName);
+            self::assertSame(0, $obs['false_negatives'], 'Observer missed planted fault(s): '.$observerName);
+            self::assertSame(0, $obs['false_positives'], 'Observer flagged valid control(s): '.$observerName);
+        }
+    }
+
     private function buildCompleteControlModel(): WorkspaceModel
     {
         $source = new class implements FactSource {
