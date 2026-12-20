@@ -185,6 +185,86 @@ MD);
         self::assertSame('failed', $nonMd['status']);
     }
 
+    public function testEmptyHeadingOptionFallsBackToPositionalQueryForSectionAndReferences(): void
+    {
+        $ops = Operations::create();
+
+        // Mirrors CLI `symple docs section setup --path=README.md`, where OperationCommand
+        // always supplies `'heading' => ''` alongside `'query' => 'setup'`.
+        $section = $ops->run('docs', [
+            'project_root' => $this->root,
+            'action' => 'section',
+            'path' => 'README.md',
+            'heading' => '',
+            'query' => 'setup',
+        ]);
+        self::assertSame('completed', $section['status']);
+        self::assertTrue($section['data']['found']);
+        self::assertSame('setup', $section['data']['section']['slug']);
+
+        // And references falls back to heading when query is an empty string.
+        $refs = $ops->run('docs', [
+            'project_root' => $this->root,
+            'action' => 'references',
+            'query' => '',
+            'heading' => 'route:app_checkout',
+        ]);
+        self::assertSame('completed', $refs['status']);
+        self::assertSame(1, $refs['data']['total']);
+    }
+
+    public function testMultilineHtmlCommentsDoNotCreateHeadingsOrCorruptSectionEdits(): void
+    {
+        file_put_contents($this->root.'/docs/COMMENTS.md', <<<'MD'
+# Comments Guide
+
+<!-- generated:start -->
+
+## Visible Section
+
+Intro text mentioning `<!--` in inline code stays active.
+
+<!--
+## Hidden ATX Heading
+
+Hidden Setext Heading
+=====================
+
+[commented link](BROKEN.md)
+-->
+
+Still inside Visible Section.
+
+## After Comment
+
+Final paragraph.
+MD);
+
+        $docs = new DocsIndex();
+        $outline = $docs->query($this->root, 'outline', ['path' => 'docs/COMMENTS.md']);
+        $slugs = array_column($outline['sections'], 'slug');
+        self::assertSame(['comments-guide', 'visible-section', 'after-comment'], $slugs);
+
+        $broken = $docs->query($this->root, 'links', [
+            'path' => 'docs/COMMENTS.md',
+            'broken_only' => true,
+        ]);
+        self::assertSame(0, $broken['broken_count']);
+
+        $docs->query($this->root, 'replace-section', [
+            'path' => 'docs/COMMENTS.md',
+            'heading' => 'visible-section',
+            'body' => 'Clean replacement body.',
+            'include_subsections' => false,
+        ]);
+
+        $updated = (string) file_get_contents($this->root.'/docs/COMMENTS.md');
+        self::assertStringContainsString('Clean replacement body.', $updated);
+        self::assertStringNotContainsString('Hidden ATX Heading', $updated);
+        self::assertStringNotContainsString('Still inside Visible Section.', $updated);
+        self::assertStringContainsString("## After Comment\n\nFinal paragraph.", $updated);
+    }
+
     private function removeTree(string $dir): void
     {
         if (!is_dir($dir)) {

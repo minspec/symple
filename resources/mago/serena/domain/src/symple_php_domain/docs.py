@@ -168,22 +168,68 @@ def _classify_link(target: str) -> str:
     return "relative"
 
 
+def _starts_html_comment_block(line: str) -> bool:
+    trimmed = line.lstrip(" ")
+    return (len(line) - len(trimmed)) <= 3 and trimmed.startswith("<!--")
+
+
+def _strip_html_comments_from_line(line: str, in_html_comment: bool) -> tuple[str, bool]:
+    length = len(line)
+    pos = 0
+    out: list[str] = []
+    while pos < length:
+        if in_html_comment:
+            end = line.find("-->", pos)
+            if end == -1:
+                return "".join(out), True
+            in_html_comment = False
+            pos = end + 3
+            continue
+        if line[pos] == "`":
+            ticks = 1
+            while pos + ticks < length and line[pos + ticks] == "`":
+                ticks += 1
+            delim = "`" * ticks
+            end = line.find(delim, pos + ticks)
+            if end != -1:
+                out.append(line[pos:end + ticks])
+                pos = end + ticks
+                continue
+            out.append(line[pos:pos + ticks])
+            pos += ticks
+            continue
+        if line.startswith("<!--", pos):
+            in_html_comment = True
+            pos += 4
+            continue
+        out.append(line[pos])
+        pos += 1
+    return "".join(out), in_html_comment
+
+
 def _collect_reference_definitions(lines: list[str]) -> dict[str, str]:
     defs: dict[str, str] = {}
     in_fence = False
     fence_char = ""
     fence_len = 0
+    in_html_comment = False
     for line in lines:
         if in_fence:
             if _is_closing_fence(line, fence_char, fence_len):
                 in_fence = False
             continue
-        fence = _detect_opening_fence(line)
-        if fence is not None:
-            in_fence = True
-            fence_char, fence_len, _ = fence
+        if not in_html_comment:
+            fence = _detect_opening_fence(line)
+            if fence is not None:
+                in_fence = True
+                fence_char, fence_len, _ = fence
+                continue
+        started_in_comment = in_html_comment
+        starts_comment_block = (not started_in_comment) and _starts_html_comment_block(line)
+        visible_line, in_html_comment = _strip_html_comments_from_line(line, in_html_comment)
+        if started_in_comment or starts_comment_block:
             continue
-        trimmed = line.lstrip()
+        trimmed = visible_line.lstrip()
         if not trimmed.startswith("["):
             continue
         close = trimmed.find("]:")
@@ -211,6 +257,7 @@ def _extract_section_inline(
     in_fence = False
     fence_char = ""
     fence_len = 0
+    in_html_comment = False
 
     for offset, line in enumerate(body_lines):
         line_no = base_line + offset
@@ -220,12 +267,16 @@ def _extract_section_inline(
                 fence_char = ""
                 fence_len = 0
             continue
-        fence = _detect_opening_fence(line)
-        if fence is not None:
-            in_fence = True
-            fence_char, fence_len, lang = fence
-            if lang:
-                fenced_langs.add(lang)
+        if not in_html_comment:
+            fence = _detect_opening_fence(line)
+            if fence is not None:
+                in_fence = True
+                fence_char, fence_len, lang = fence
+                if lang:
+                    fenced_langs.add(lang)
+                continue
+        line, in_html_comment = _strip_html_comments_from_line(line, in_html_comment)
+        if not line:
             continue
 
         n = len(line)
@@ -306,6 +357,7 @@ def parse_markdown(rel: str, raw: str) -> dict[str, Any]:
     in_fence = False
     fence_char = ""
     fence_len = 0
+    in_html_comment = False
     i = start_idx
     while i < line_count:
         line = lines[i]
@@ -316,14 +368,22 @@ def parse_markdown(rel: str, raw: str) -> dict[str, Any]:
                 fence_len = 0
             i += 1
             continue
-        fence = _detect_opening_fence(line)
-        if fence is not None:
-            in_fence = True
-            fence_char, fence_len, _ = fence
+        if not in_html_comment:
+            fence = _detect_opening_fence(line)
+            if fence is not None:
+                in_fence = True
+                fence_char, fence_len, _ = fence
+                i += 1
+                continue
+
+        started_in_comment = in_html_comment
+        starts_comment_block = (not started_in_comment) and _starts_html_comment_block(line)
+        visible_line, in_html_comment = _strip_html_comments_from_line(line, in_html_comment)
+        if started_in_comment or starts_comment_block:
             i += 1
             continue
 
-        atx = _parse_atx_heading(line)
+        atx = _parse_atx_heading(visible_line)
         if atx is not None:
             level, title = atx
             headings.append({
@@ -336,10 +396,10 @@ def parse_markdown(rel: str, raw: str) -> dict[str, Any]:
             i += 1
             continue
 
-        if i + 1 < line_count and line.strip():
+        if (not in_html_comment) and i + 1 < line_count and visible_line.strip():
             setext = _parse_setext_underline(lines[i + 1])
-            if setext is not None and not _looks_like_non_setext(line):
-                title = line.strip()
+            if setext is not None and not _looks_like_non_setext(visible_line):
+                title = visible_line.strip()
                 headings.append({
                     "level": setext,
                     "title": title,

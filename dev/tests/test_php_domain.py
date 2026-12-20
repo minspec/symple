@@ -710,6 +710,19 @@ class PhpDomainTest(unittest.TestCase):
         insert_doc_section(self.root, "docs/ARCH.md", "Security", "Uses `#[IsGranted]`.", after_heading="flow")
         self.assertEqual(["architecture", "flow", "security"], [s["slug"] for s in doc_outline(self.root, "docs/ARCH.md")["sections"]])
 
+        # Multiline HTML comments must not emit headings or corrupt section replacement.
+        (self.root / "docs/COMMENTS.md").write_text(
+            "# Guide\n\n<!-- marker -->\n\n## Live\n\nMention `<!--` inline.\n\n<!--\n## Hidden\n\nHidden Setext\n=============\n[dead](NOPE.md)\n-->\n\nTail.\n\n## End\n\nDone.\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(["guide", "live", "end"], [s["slug"] for s in doc_outline(self.root, "docs/COMMENTS.md")["sections"]])
+        self.assertEqual(0, check_doc_links(self.root, path="docs/COMMENTS.md", broken_only=True)["broken_count"])
+        replace_doc_section(self.root, "docs/COMMENTS.md", "live", "Updated.", include_subsections=False)
+        comments_after = (self.root / "docs/COMMENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Updated.", comments_after)
+        self.assertNotIn("## Hidden", comments_after)
+        self.assertIn("## End\n\nDone.", comments_after)
+
         # YAML AST outline & wildcard dot-path query exclude config/secrets/.
         (self.root / "config/packages").mkdir(parents=True, exist_ok=True)
         (self.root / "config/secrets/dev").mkdir(parents=True, exist_ok=True)

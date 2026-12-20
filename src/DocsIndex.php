@@ -47,6 +47,8 @@ final class DocsIndex
         if ('' === $action) {
             $action = 'list';
         }
+        $headingOption = trim((string) ($options['heading'] ?? ''));
+        $queryOption = trim((string) ($options['query'] ?? ''));
 
         return match ($action) {
             'list' => $this->listDocs($root, $stateTop),
@@ -55,13 +57,13 @@ final class DocsIndex
                 $root,
                 $stateTop,
                 (string) ($options['path'] ?? ''),
-                (string) ($options['heading'] ?? $options['query'] ?? ''),
+                '' !== $headingOption ? $headingOption : $queryOption,
                 !array_key_exists('include_subsections', $options) || true === $options['include_subsections'],
             ),
             'search' => $this->search(
                 $root,
                 $stateTop,
-                (string) ($options['query'] ?? ''),
+                $queryOption,
                 (string) ($options['path'] ?? ''),
                 (int) ($options['limit'] ?? 30),
             ),
@@ -74,14 +76,14 @@ final class DocsIndex
             'references' => $this->references(
                 $root,
                 $stateTop,
-                (string) ($options['query'] ?? $options['heading'] ?? ''),
+                '' !== $queryOption ? $queryOption : $headingOption,
                 (int) ($options['limit'] ?? 50),
             ),
             'replace-section' => $this->replaceSection(
                 $root,
                 $stateTop,
                 (string) ($options['path'] ?? ''),
-                (string) ($options['heading'] ?? ''),
+                '' !== $headingOption ? $headingOption : $queryOption,
                 (string) ($options['body'] ?? ''),
                 true === ($options['include_subsections'] ?? false),
             ),
@@ -90,7 +92,7 @@ final class DocsIndex
                 $stateTop,
                 (string) ($options['path'] ?? ''),
                 (string) ($options['after'] ?? ''),
-                (string) ($options['heading'] ?? ''),
+                '' !== $headingOption ? $headingOption : $queryOption,
                 (string) ($options['body'] ?? ''),
                 isset($options['level']) && '' !== $options['level'] && null !== $options['level'] ? (int) $options['level'] : null,
             ),
@@ -720,6 +722,7 @@ final class DocsIndex
         $inFence = false;
         $fenceChar = '';
         $fenceLen = 0;
+        $inHtmlComment = false;
 
         for ($i = $startIdx; $i < $lineCount; ++$i) {
             $line = $lines[$i];
@@ -731,15 +734,24 @@ final class DocsIndex
                 }
                 continue;
             }
-            $fence = $this->detectOpeningFence($line);
-            if (null !== $fence) {
-                $inFence = true;
-                $fenceChar = $fence['char'];
-                $fenceLen = $fence['len'];
+            if (!$inHtmlComment) {
+                $fence = $this->detectOpeningFence($line);
+                if (null !== $fence) {
+                    $inFence = true;
+                    $fenceChar = $fence['char'];
+                    $fenceLen = $fence['len'];
+                    continue;
+                }
+            }
+
+            $startedInComment = $inHtmlComment;
+            $startsWithHtmlComment = !$startedInComment && $this->startsHtmlCommentBlock($line);
+            $visibleLine = $this->stripHtmlCommentsFromLine($line, $inHtmlComment);
+            if ($startedInComment || $startsWithHtmlComment) {
                 continue;
             }
 
-            $atx = $this->parseAtxHeading($line);
+            $atx = $this->parseAtxHeading($visibleLine);
             if (null !== $atx) {
                 $slug = $this->uniqueSlug($atx['title'], $slugCounts);
                 $headings[] = [
@@ -752,10 +764,10 @@ final class DocsIndex
                 continue;
             }
 
-            if ($i + 1 < $lineCount && '' !== trim($line)) {
+            if (!$inHtmlComment && $i + 1 < $lineCount && '' !== trim($visibleLine)) {
                 $setextLevel = $this->parseSetextUnderline($lines[$i + 1]);
-                if (null !== $setextLevel && !$this->looksLikeNonSetextParagraph($line)) {
-                    $title = trim($line);
+                if (null !== $setextLevel && !$this->looksLikeNonSetextParagraph($visibleLine)) {
+                    $title = trim($visibleLine);
                     $slug = $this->uniqueSlug($title, $slugCounts);
                     $headings[] = [
                         'level' => $setextLevel,
@@ -852,6 +864,7 @@ final class DocsIndex
         $inFence = false;
         $fenceChar = '';
         $fenceLen = 0;
+        $inHtmlComment = false;
 
         foreach ($lines as $line) {
             if ($inFence) {
@@ -860,14 +873,22 @@ final class DocsIndex
                 }
                 continue;
             }
-            $fence = $this->detectOpeningFence($line);
-            if (null !== $fence) {
-                $inFence = true;
-                $fenceChar = $fence['char'];
-                $fenceLen = $fence['len'];
+            if (!$inHtmlComment) {
+                $fence = $this->detectOpeningFence($line);
+                if (null !== $fence) {
+                    $inFence = true;
+                    $fenceChar = $fence['char'];
+                    $fenceLen = $fence['len'];
+                    continue;
+                }
+            }
+            $startedInComment = $inHtmlComment;
+            $startsWithHtmlComment = !$startedInComment && $this->startsHtmlCommentBlock($line);
+            $visibleLine = $this->stripHtmlCommentsFromLine($line, $inHtmlComment);
+            if ($startedInComment || $startsWithHtmlComment) {
                 continue;
             }
-            $trimmed = ltrim($line);
+            $trimmed = ltrim($visibleLine);
             if (!str_starts_with($trimmed, '[')) {
                 continue;
             }
@@ -904,6 +925,7 @@ final class DocsIndex
         $inFence = false;
         $fenceChar = '';
         $fenceLen = 0;
+        $inHtmlComment = false;
 
         foreach ($bodyLines as $offset => $line) {
             $lineNumber = $baseLine + $offset;
@@ -915,14 +937,21 @@ final class DocsIndex
                 }
                 continue;
             }
-            $fence = $this->detectOpeningFence($line);
-            if (null !== $fence) {
-                $inFence = true;
-                $fenceChar = $fence['char'];
-                $fenceLen = $fence['len'];
-                if ('' !== $fence['lang']) {
-                    $fencedLanguages[$fence['lang']] = true;
+            if (!$inHtmlComment) {
+                $fence = $this->detectOpeningFence($line);
+                if (null !== $fence) {
+                    $inFence = true;
+                    $fenceChar = $fence['char'];
+                    $fenceLen = $fence['len'];
+                    if ('' !== $fence['lang']) {
+                        $fencedLanguages[$fence['lang']] = true;
+                    }
+                    continue;
                 }
+            }
+
+            $line = $this->stripHtmlCommentsFromLine($line, $inHtmlComment);
+            if ('' === $line) {
                 continue;
             }
 
@@ -1010,6 +1039,64 @@ final class DocsIndex
             'code_spans' => $spanList,
             'fenced_languages' => $langList,
         ];
+    }
+
+    private function startsHtmlCommentBlock(string $line): bool
+    {
+        $trimmed = ltrim($line, ' ');
+
+        return (strlen($line) - strlen($trimmed)) <= 3 && str_starts_with($trimmed, '<!--');
+    }
+
+    /**
+     * Strip HTML comments (`<!-- ... -->`) from a Markdown line while preserving inline code spans
+     * and carrying multiline comment state into subsequent lines.
+     */
+    private function stripHtmlCommentsFromLine(string $line, bool &$inHtmlComment): string
+    {
+        $len = strlen($line);
+        $pos = 0;
+        $out = '';
+
+        while ($pos < $len) {
+            if ($inHtmlComment) {
+                $end = strpos($line, '-->', $pos);
+                if (false === $end) {
+                    return $out;
+                }
+                $inHtmlComment = false;
+                $pos = $end + 3;
+                continue;
+            }
+
+            if ('`' === $line[$pos]) {
+                $ticks = 1;
+                while ($pos + $ticks < $len && '`' === $line[$pos + $ticks]) {
+                    ++$ticks;
+                }
+                $delim = str_repeat('`', $ticks);
+                $end = strpos($line, $delim, $pos + $ticks);
+                if (false !== $end) {
+                    $out .= substr($line, $pos, ($end + $ticks) - $pos);
+                    $pos = $end + $ticks;
+                    continue;
+                }
+                $out .= substr($line, $pos, $ticks);
+                $pos += $ticks;
+                continue;
+            }
+
+            if (substr_compare($line, '<!--', $pos, 4) === 0) {
+                $inHtmlComment = true;
+                $pos += 4;
+                continue;
+            }
+
+            $out .= $line[$pos];
+            ++$pos;
+        }
+
+        return $out;
     }
 
     /** @return array{char: string, len: int, lang: string}|null */
