@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+import copy
 from dataclasses import dataclass
 from functools import lru_cache
 import json
@@ -134,94 +135,221 @@ def _split_key_value(text: str) -> tuple[str, bool, str]:
     return text, False, ""
 
 
-def _parse_yaml_fallback(text: str) -> Any:
-    """Pure-Python zero-regex YAML parser supporting the subset used in dev/conf/."""
-    raw_lines = text.splitlines()
-    tokens: list[tuple[int, str]] = []
-    for raw in raw_lines:
-        cleaned = _strip_comment(raw)
-        if not cleaned.strip():
-            continue
-        indent = len(cleaned) - len(cleaned.lstrip(" "))
-        tokens.append((indent, cleaned[indent:]))
+_BLOCK_SCALAR_STYLES = frozenset({"|", "|-", "|+", ">", ">-", ">+"})
 
-    if not tokens:
+
+def _extract_anchor(val_raw: str) -> tuple[str | None, str]:
+    """Split a leading `&anchor` token from a YAML value, returning `(anchor, rest)`."""
+    if not val_raw.startswith("&"):
+        return None, val_raw
+    pos = 1
+    length = len(val_raw)
+    while pos < length and not val_raw[pos].isspace():
+        pos += 1
+    anchor = val_raw[1:pos]
+    if not anchor:
+        raise ValueError(f"Empty YAML anchor in {val_raw!r}")
+    return anchor, val_raw[pos:].strip()
+
+
+def _parse_yaml_fallback(text: str) -> Any:
+    """Pure-Python zero-regex YAML parser supporting dev/conf/ and GitHub Actions workflows.
+
+    Supports mappings, sequences, flow lists/dicts, quoted and plain scalars,
+    literal/folded block scalars (`|`, `|-`, `|+`, `>`, `>-`, `>+`) preserving
+    `#` lines and blank lines, YAML anchors (`&name`), aliases (`*name`), and
+    mapping merge keys (`<<: *name`).
+    """
+    raw_lines = text.splitlines()
+    total_lines = len(raw_lines)
+    anchors: dict[str, Any] = {}
+
+    def next_content_line(idx: int) -> tuple[int, int, str] | None:
+        while idx < total_lines:
+            cleaned = _strip_comment(raw_lines[idx])
+            if cleaned.strip():
+                indent = len(cleaned) - len(cleaned.lstrip(" "))
+                return idx, indent, cleaned[indent:]
+            idx += 1
         return None
 
-    def parse_block(index: int, min_indent: int) -> tuple[Any, int]:
-        indent, content = tokens[index]
+    def resolve_scalar_or_alias(raw: str) -> Any:
+        stripped = raw.strip()
+        if stripped.startswith("*"):
+            alias_name = stripped[1:].strip()
+            if alias_name not in anchors:
+                raise ValueError(f"Unknown YAML alias: *{alias_name}")
+            return copy.deepcopy(anchors[alias_name])
+        return _parse_scalar(stripped)
+
+    def parse_block_scalar(idx: int, parent_indent: int, style: str) -> tuple[str, int]:
+        collected: list[tuple[bool, int, str]] = []
+        block_indent: int | None = None
+        while idx < total_lines:
+            raw = raw_lines[idx]
+            if not raw.strip():
+                collected.append((True, 0, ""))
+                idx += 1
+                continue
+            indent = len(raw) - len(raw.lstrip(" "))
+            if indent <= parent_indent:
+                break
+            if block_indent is None:
+                block_indent = indent
+            collected.append((False, indent, raw))
+            idx += 1
+
+        if block_indent is None:
+            return "", idx
+
+        # Trim trailing empty lines while remembering count for `+` keep-chomping.
+        trailing_blanks = 0
+        while collected and collected[-1][0]:
+            collected.pop()
+            trailing_blanks += 1
+
+        content_lines: list[str] = []
+        for is_blank, _, raw in collected:
+            if is_blank:
+                content_lines.append("")
+            else:
+                content_lines.append(raw[block_indent:] if len(raw) >= block_indent else raw.lstrip(" "))
+
+        if style.startswith("|"):
+            body = "\n".join(content_lines)
+        else:
+            # Folded scalar: join single newlines within paragraphs with spaces,
+            # preserve blank lines and more-indented lines verbatim.
+            chunks: list[str] = []
+            for pos, line in enumerate(content_lines):
+                if pos == 0:
+                    chunks.append(line)
+                elif line == "":
+                    chunks.append("\n")
+                elif content_lines[pos - 1] == "":
+                    chunks.append(line)
+                elif line.startswith((" ", "\t")) or content_lines[pos - 1].startswith((" ", "\t")):
+                    chunks.append("\n" + line)
+                else:
+                    chunks.append(" " + line)
+            body = "".join(chunks)
+
+        if style.endswith("-"):
+            return body, idx
+        if style.endswith("+"):
+            return body + "\n" * (1 + trailing_blanks), idx
+        return (body + "\n" if body else ""), idx
+
+    def parse_value(val_raw: str, idx: int, parent_indent: int) -> tuple[Any, int]:
+        anchor, rest = _extract_anchor(val_raw)
+        if rest in _BLOCK_SCALAR_STYLES:
+            value, idx = parse_block_scalar(idx, parent_indent, rest)
+        elif rest == "":
+            nxt = next_content_line(idx)
+            if nxt is not None:
+                nxt_idx, nxt_indent, nxt_content = nxt
+                is_seq = nxt_content == "-" or nxt_content.startswith("- ")
+                if nxt_indent > parent_indent or (is_seq and nxt_indent == parent_indent):
+                    value, idx = parse_block(nxt_idx, nxt_indent)
+                else:
+                    value = None
+            else:
+                value = None
+        else:
+            value = resolve_scalar_or_alias(rest)
+
+        if anchor is not None:
+            anchors[anchor] = copy.deepcopy(value)
+        return value, idx
+
+    def parse_block(idx: int, min_indent: int) -> tuple[Any, int]:
+        nxt = next_content_line(idx)
+        if nxt is None:
+            return None, total_lines
+        line_idx, indent, content = nxt
         if indent < min_indent:
-            return None, index
+            return None, line_idx
         if content == "-" or content.startswith("- "):
-            return parse_list(index, indent)
-        return parse_mapping(index, indent)
+            return parse_list(line_idx, indent)
+        return parse_mapping(line_idx, indent)
 
-    def parse_folded(index: int, parent_indent: int, style: str) -> tuple[str, int]:
-        parts: list[str] = []
-        while index < len(tokens) and tokens[index][0] > parent_indent:
-            parts.append(tokens[index][1])
-            index += 1
-        joiner = "\n" if style.startswith("|") else " "
-        return joiner.join(parts), index
-
-    def parse_list(index: int, list_indent: int) -> tuple[list[Any], int]:
+    def parse_list(idx: int, list_indent: int) -> tuple[list[Any], int]:
         items: list[Any] = []
-        while index < len(tokens):
-            indent, content = tokens[index]
+        while True:
+            nxt = next_content_line(idx)
+            if nxt is None:
+                break
+            line_idx, indent, content = nxt
             if indent != list_indent or not (content == "-" or content.startswith("- ")):
                 break
             rest = content[2:].strip() if content.startswith("- ") else ""
-            index += 1
+            idx = line_idx + 1
             if not rest:
-                if index < len(tokens) and tokens[index][0] > list_indent:
-                    val, index = parse_block(index, list_indent + 1)
+                follow = next_content_line(idx)
+                if follow is not None and follow[1] > list_indent:
+                    val, idx = parse_block(follow[0], list_indent + 1)
                     items.append(val)
                 else:
                     items.append(None)
                 continue
+            item_anchor: str | None = None
+            if rest.startswith("&"):
+                item_anchor, after_anchor = _extract_anchor(rest)
+                if not after_anchor:
+                    follow = next_content_line(idx)
+                    if follow is not None and follow[1] > list_indent:
+                        val, idx = parse_block(follow[0], list_indent + 1)
+                    else:
+                        val = None
+                    anchors[item_anchor] = copy.deepcopy(val)
+                    items.append(val)
+                    continue
+                rest = after_anchor
             key, is_kv, val_raw = _split_key_value(rest)
             if is_kv:
                 item_indent = list_indent + 2
                 entry: dict[str, Any] = {}
                 key_name = str(_parse_scalar(key))
-                if val_raw in (">-", ">", "|-", "|"):
-                    entry[key_name], index = parse_folded(index, item_indent, val_raw)
-                elif val_raw == "":
-                    if index < len(tokens) and tokens[index][0] > item_indent:
-                        entry[key_name], index = parse_block(index, item_indent + 1)
-                    else:
-                        entry[key_name] = None
+                val, idx = parse_value(val_raw, idx, item_indent)
+                if key_name == "<<" and isinstance(val, dict):
+                    entry.update(val)
                 else:
-                    entry[key_name] = _parse_scalar(val_raw)
-                if index < len(tokens) and tokens[index][0] == item_indent and not tokens[index][1].startswith("- "):
-                    extra, index = parse_mapping(index, item_indent)
+                    entry[key_name] = val
+                follow = next_content_line(idx)
+                if follow is not None and follow[1] == item_indent and not (follow[2] == "-" or follow[2].startswith("- ")):
+                    extra, idx = parse_mapping(follow[0], item_indent)
                     entry.update(extra)
+                if item_anchor is not None:
+                    anchors[item_anchor] = copy.deepcopy(entry)
                 items.append(entry)
             else:
-                items.append(_parse_scalar(rest))
-        return items, index
+                val = resolve_scalar_or_alias(rest)
+                if item_anchor is not None:
+                    anchors[item_anchor] = copy.deepcopy(val)
+                items.append(val)
+        return items, idx
 
-    def parse_mapping(index: int, map_indent: int) -> tuple[dict[str, Any], int]:
+    def parse_mapping(idx: int, map_indent: int) -> tuple[dict[str, Any], int]:
         mapping: dict[str, Any] = {}
-        while index < len(tokens):
-            indent, content = tokens[index]
+        while True:
+            nxt = next_content_line(idx)
+            if nxt is None:
+                break
+            line_idx, indent, content = nxt
             if indent != map_indent or content == "-" or content.startswith("- "):
                 break
             key, is_kv, val_raw = _split_key_value(content)
             if not is_kv:
                 raise ValueError(f"Expected YAML mapping entry at {content!r}")
             key_name = str(_parse_scalar(key))
-            index += 1
-            if val_raw in (">-", ">", "|-", "|"):
-                mapping[key_name], index = parse_folded(index, map_indent, val_raw)
-            elif val_raw == "":
-                if index < len(tokens) and tokens[index][0] > map_indent:
-                    mapping[key_name], index = parse_block(index, map_indent + 1)
-                else:
-                    mapping[key_name] = None
+            idx = line_idx + 1
+            val, idx = parse_value(val_raw, idx, map_indent)
+            if key_name == "<<" and isinstance(val, dict):
+                for mk, mv in val.items():
+                    mapping.setdefault(mk, mv)
             else:
-                mapping[key_name] = _parse_scalar(val_raw)
-        return mapping, index
+                mapping[key_name] = val
+        return mapping, idx
 
     value, _ = parse_block(0, 0)
     return value

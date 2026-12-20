@@ -11,6 +11,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,18 +128,27 @@ class CiChangesClassificationTest(unittest.TestCase):
                 self.assertIn(expected["providers_reason_contains"], str(decision["providers_reason"]))
 
     def test_mago_providers_workflow_paths_match_config_graph(self) -> None:
-        workflow = load_yaml_file(ROOT / ".github/workflows/mago-providers.yml")
-        on_section = workflow.get("on") if "on" in workflow else workflow.get(True)
-        self.assertIsInstance(on_section, dict)
-        pr_paths = list(on_section["pull_request"]["paths"])
-        push_paths = list(on_section["push"]["paths"])
+        workflow_path = ROOT / ".github/workflows/mago-providers.yml"
         configured_paths = list(load_config_graph(ROOT).ref("conf.ci.lanes#provider_trigger_paths"))
-        self.assertEqual(
-            configured_paths,
-            pr_paths,
-            ".github/workflows/mago-providers.yml pull_request paths diverged from dev/conf/ci/lanes.yml.",
-        )
-        self.assertEqual(configured_paths, push_paths)
+
+        # Verify both default loader (PyYAML when installed) and PyYAML-absent fallback loader.
+        for mode in ("default", "fallback_no_pyyaml"):
+            with self.subTest(loader=mode):
+                if mode == "fallback_no_pyyaml":
+                    with patch.dict(sys.modules, {"yaml": None}):
+                        workflow = load_yaml_file(workflow_path)
+                else:
+                    workflow = load_yaml_file(workflow_path)
+                on_section = workflow.get("on") if "on" in workflow else workflow.get(True)
+                self.assertIsInstance(on_section, dict)
+                pr_paths = list(on_section["pull_request"]["paths"])
+                push_paths = list(on_section["push"]["paths"])
+                self.assertEqual(
+                    configured_paths,
+                    pr_paths,
+                    ".github/workflows/mago-providers.yml pull_request paths diverged from dev/conf/ci/lanes.yml.",
+                )
+                self.assertEqual(configured_paths, push_paths)
 
     def test_unknown_and_unsafe_paths_fail_closed(self) -> None:
         for paths in (

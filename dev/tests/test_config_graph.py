@@ -39,6 +39,17 @@ class ConfigGraphIntegrityTest(unittest.TestCase):
                 fallback = conf_graph._parse_yaml_fallback(raw)
                 self.assertEqual(expected, fallback)
 
+    def test_zero_regex_fallback_parses_workflow_anchors_aliases_and_block_scalars(self):
+        workflow_raw = (REPO_ROOT / ".github/workflows/mago-providers.yml").read_text(encoding="utf-8")
+        pyyaml_doc = conf_graph.load_yaml(workflow_raw)
+        fallback_doc = conf_graph._parse_yaml_fallback(workflow_raw)
+        pyyaml_on = pyyaml_doc.get("on") if "on" in pyyaml_doc else pyyaml_doc.get(True)
+        fallback_on = fallback_doc.get("on")
+        self.assertIsInstance(fallback_on, dict)
+        self.assertEqual(pyyaml_on["pull_request"]["paths"], fallback_on["pull_request"]["paths"])
+        self.assertEqual(pyyaml_on["push"]["paths"], fallback_on["push"]["paths"])
+        self.assertEqual(pyyaml_doc["jobs"], fallback_doc["jobs"])
+
     def test_validate_detects_unindexed_file_missing_consumer_and_cycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake_repo = Path(tmp)
