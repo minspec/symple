@@ -11,6 +11,7 @@ namespace Minspec\Symple\Contract;
 final readonly class TransactionResult
 {
     public const STATUS_COMMITTED = 'committed';
+    public const STATUS_COMMIT_UNFINALIZED = 'commit_unfinalized';
     public const STATUS_PREVIEW = 'preview';
     public const STATUS_REFUSED = 'refused';
     public const STATUS_ROLLED_BACK = 'rolled_back';

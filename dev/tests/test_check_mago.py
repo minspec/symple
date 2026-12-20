@@ -46,6 +46,50 @@ class AnalyzeReportTest(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertEqual({"src/Broken.php": {("invalid-return-statement", 1)}}, diagnostics)
 
+    def test_stale_refusal_check_rejects_stale_success_and_unrelated_errors(self):
+        mod = load_check()
+        # 1. Genuine stale-preparation refusal -> accepted.
+        mod.assert_stale_refusal({
+            "raised": True,
+            "error": "IncompleteAnalysisError: Symfony preparation is stale; run symple prepare.",
+            "text": "IncompleteAnalysisError: Symfony preparation is stale; run symple prepare.",
+        })
+
+        # 2. Buggy stale SUCCESS containing 'preparation_generation' -> MUST FAIL (never escape!).
+        stale_success_payload = json.dumps({
+            "found": True,
+            "complete": True,
+            "preparation_generation": "a" * 64,
+            "resolved_class": "App\\SympleProviderAcceptance\\LocalGateway",
+        })
+        with self.assertRaises(AssertionError):
+            mod.assert_stale_refusal({
+                "raised": False,
+                "error": None,
+                "text": stale_success_payload,
+            })
+
+        # 3. Same stale success with preparation_generation stripped -> MUST FAIL.
+        no_gen_payload = json.dumps({
+            "found": True,
+            "complete": True,
+            "resolved_class": "App\\SympleProviderAcceptance\\LocalGateway",
+        })
+        with self.assertRaises(AssertionError):
+            mod.assert_stale_refusal({
+                "raised": False,
+                "error": None,
+                "text": no_gen_payload,
+            })
+
+        # 4. Unrelated transport/service error -> MUST FAIL (stale refusal not proved).
+        with self.assertRaises(AssertionError):
+            mod.assert_stale_refusal({
+                "raised": True,
+                "error": "RuntimeError: connection reset by peer",
+                "text": "RuntimeError: connection reset by peer",
+            })
+
 
 if __name__ == "__main__":
     unittest.main()

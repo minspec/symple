@@ -132,6 +132,7 @@ final class PlaneDriftObserver implements Observer
                             evidence: [
                                 'planes' => ['buffer', 'runtime'],
                                 'file' => $node['file'] ?? null,
+                                'change' => 'stale_in_runtime',
                                 'runtime_path' => $runtimeRoutes[$id]['path'] ?? null,
                                 'runtime_status' => $runtimeRoutes[$id]['last_status'] ?? null,
                             ],

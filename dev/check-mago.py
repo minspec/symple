@@ -165,9 +165,44 @@ def _flatten_diagnostics(grouped: dict, path: str) -> list[dict]:
     ]
 
 
-def _assert_mentions_stale_preparation(message: str) -> None:
-    low = message.lower()
-    assert any(token in low for token in ("stale", "prepare", "preparation")), message
+def assert_stale_refusal(outcome: dict) -> None:
+    """Assert that a stale-preparation lookup actually RAISED a staleness error.
+
+    Rejects:
+    - Any successful reply (raised=False), even when its JSON contains keys like
+      `preparation_generation`.
+    - Any unrelated error (e.g., transport/connection failure) that does not report
+      stale preparation.
+    """
+    assert isinstance(outcome, dict), outcome
+    assert outcome.get("raised") is True, f"Expected stale-preparation refusal exception, got successful reply: {outcome!r}"
+    error_text = str(outcome.get("error") or "")
+    low = error_text.lower()
+    assert any(token in low for token in ("stale", "prepare", "preparation")), (
+        f"Expected stale-preparation reason in refusal error, got unrelated failure: {outcome!r}"
+    )
+
+
+async def _probe_repl_expression(repl, expr_code: str) -> dict:
+    """Execute a single Python expression inside Serena REPL and capture exact raised vs returned status."""
+    wrapped = (
+        "__symple_probe = None\n"
+        "try:\n"
+        f"    __symple_probe = {{'raised': False, 'error': None, 'value': ({expr_code})}}\n"
+        "except Exception as __symple_exc:\n"
+        "    __symple_probe = {'raised': True, 'exception_type': type(__symple_exc).__name__, 'error': str(__symple_exc)}\n"
+        "json.dumps(__symple_probe)"
+    )
+    raw = await repl(wrapped, allow_error=True)
+    try:
+        decoded = json.loads(raw)
+        if isinstance(decoded, dict) and isinstance(decoded.get("raised"), bool):
+            decoded["text"] = raw
+            return decoded
+    except Exception:
+        pass
+    # If Serena MCP itself raised an unjsonified tool error, treat as raised error without faking success.
+    return {"raised": True, "exception_type": "McpToolError", "error": raw, "text": raw}
 
 
 async def _verify_native_identity_and_unprepared_graph(
@@ -386,10 +421,12 @@ async def _verify_intelligence_overlay_drift_and_calibration(repl, root: Path, p
     assert repl_drift["action"] == "drift" and repl_drift["findings_count"] >= 1, repl_drift
     repl_cal = json.loads(await repl("json.dumps(s.intel.calibrate())"))
     assert repl_cal["action"] == "calibrate" and repl_cal["calibration_status"] == "calibrated" and repl_cal["calibrated"] is True, repl_cal
+    assert repl_cal["orphan_controls"] == [], repl_cal
     assert repl_cal["expected_controls_count"] >= 5 and repl_cal["valid_controls_count"] >= 5, repl_cal
     for obs_name in ("plane_drift", "wiring_integrity", "security", "worker_safety", "coverage_strength"):
         obs = repl_cal["results"][obs_name]
-        assert obs["calibrated"] is True and obs["true_positives"] >= 1 and obs["false_positives"] == 0 and obs["false_negatives"] == 0, obs
+        assert obs["calibrated"] is True and obs["expected_controls_count"] >= 1 and obs["valid_controls_count"] >= 1, obs
+        assert obs["true_positives"] >= 1 and obs["false_positives"] == 0 and obs["false_negatives"] == 0, obs
     assert hashlib.sha256((root / ctrl_rel).read_bytes()).hexdigest() == ctrl_sha_before, "Overlay mutated disk!"
 
 
@@ -429,8 +466,8 @@ async def _verify_serena_edit_staleness_and_live_refresh(
     assert "return 4;" in (root / source).read_text(), "Serena did not perform the requested repair"
     assert "keep-project-value" in (root / source).read_text(), "The repair replaced unrelated customization"
     configuration.write_text(configuration.read_text().replace(concrete, replacement))
-    _assert_mentions_stale_preparation(await repl(graph_code_str, allow_error=True))
-    _assert_mentions_stale_preparation(await repl(f"s.symfony.resolve_service({interface!r})", allow_error=True))
+    assert_stale_refusal(await _probe_repl_expression(repl, graph_code_str))
+    assert_stale_refusal(await _probe_repl_expression(repl, f"s.symfony.resolve_service({interface!r})"))
     cli_stale = subprocess.run(
         [php, "vendor/bin/symple", "resolve-service", interface, "--format=json"],
         cwd=root, text=True, capture_output=True, timeout=60,
@@ -537,7 +574,7 @@ async def _verify_composite_diagnostics_twig_yaml_and_fail_closed(
     (root / yaml_probe).unlink(missing_ok=True)
 
     await repl(f"s.edit.replace_content({composite_twig!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
-    _assert_mentions_stale_preparation(await repl("s.symfony.graph_summary()", allow_error=True))
+    assert_stale_refusal(await _probe_repl_expression(repl, "s.symfony.graph_summary()"))
     await asyncio.to_thread(prepare)
 
     probe_impact = json.loads(await repl("json.dumps(s.symfony.impact('route:app_symple_composite_probe', depth=2))"))

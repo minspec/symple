@@ -272,10 +272,12 @@ final class PatchTransaction
         $changes = array_values(array_unique($changes));
         sort($changes, SORT_STRING);
 
+        $unfinalized = !$markedCommitted && null !== $remainingJournal;
+
         return new TransactionResult(
-            status: TransactionResult::STATUS_COMMITTED,
+            status: $unfinalized ? TransactionResult::STATUS_COMMIT_UNFINALIZED : TransactionResult::STATUS_COMMITTED,
             applied: true,
-            recoveryPending: !$markedCommitted && null !== $remainingJournal,
+            recoveryPending: $unfinalized,
             journalPath: $remainingJournal,
             changes: $changes,
             errors: $cleanupErrors,
@@ -357,6 +359,65 @@ final class PatchTransaction
 
         /** @var list<array{from: string, to: string, original_sha256: string, original_b64: string}> $moves */
         $moves = $journal['moves'];
+        /** @var list<array{path: string, original_sha256: string, after_sha256?: string, original_b64: string}> $writes */
+        $writes = is_array($journal['writes'] ?? null) ? $journal['writes'] : [];
+
+        // Pre-flight external-modification scan BEFORE mutating ANY file on disk.
+        // If any journaled write or move was modified externally after commit/failure,
+        // stop atomically with zero mutations so an unfinalized commit or crash journal
+        // never gets half-rolled-back while leaving another file externally edited.
+        foreach ($moves as $move) {
+            $from = (string) ($move['from'] ?? '');
+            $to = (string) ($move['to'] ?? '');
+            $origSha = (string) ($move['original_sha256'] ?? '');
+            try {
+                $fromExists = $this->fileStore->exists($from);
+                $toExists = $this->fileStore->exists($to);
+                if ($fromExists && !hash_equals($origSha, $this->fileStore->sha256($from))) {
+                    $msg = 'Move source was externally modified after transaction failure; refusing to overwrite external edits: '.$from;
+                    $failedRestores[] = ['path' => $from, 'reason' => $msg];
+                    $errors[] = $msg;
+                }
+                if ($toExists && !hash_equals($origSha, $this->fileStore->sha256($to))) {
+                    $msg = 'Move destination was externally modified after transaction failure; refusing to overwrite external edits: '.$to;
+                    $failedRestores[] = ['path' => $to, 'reason' => $msg];
+                    $errors[] = $msg;
+                }
+            } catch (\Throwable $e) {
+                $failedRestores[] = ['path' => $from, 'reason' => $e->getMessage()];
+                $errors[] = $e->getMessage();
+            }
+        }
+        foreach ($writes as $write) {
+            $path = (string) ($write['path'] ?? '');
+            $origSha = (string) ($write['original_sha256'] ?? '');
+            $afterSha = is_string($write['after_sha256'] ?? null) ? $write['after_sha256'] : null;
+            try {
+                if ($this->fileStore->exists($path)) {
+                    $currentSha = $this->fileStore->sha256($path);
+                    if (!hash_equals($origSha, $currentSha) && (null !== $afterSha && !hash_equals($afterSha, $currentSha))) {
+                        $msg = 'File was externally modified after transaction failure; refusing to overwrite external edits: '.$path;
+                        $failedRestores[] = ['path' => $path, 'reason' => $msg];
+                        $errors[] = $msg;
+                    }
+                }
+            } catch (\Throwable $e) {
+                $failedRestores[] = ['path' => $path, 'reason' => $e->getMessage()];
+                $errors[] = $e->getMessage();
+            }
+        }
+        if ([] !== $failedRestores) {
+            return new TransactionResult(
+                status: TransactionResult::STATUS_ROLLBACK_FAILED,
+                applied: false,
+                recoveryPending: true,
+                journalPath: $journalPath,
+                rolledBack: [],
+                failedRestores: $failedRestores,
+                errors: $errors,
+            );
+        }
+
         foreach (array_reverse($moves) as $move) {
             $from = (string) ($move['from'] ?? '');
             $to = (string) ($move['to'] ?? '');
@@ -402,8 +463,6 @@ final class PatchTransaction
             }
         }
 
-        /** @var list<array{path: string, original_sha256: string, after_sha256?: string, original_b64: string}> $writes */
-        $writes = is_array($journal['writes'] ?? null) ? $journal['writes'] : [];
         foreach (array_reverse($writes) as $write) {
             $path = (string) ($write['path'] ?? '');
             $origSha = (string) ($write['original_sha256'] ?? '');

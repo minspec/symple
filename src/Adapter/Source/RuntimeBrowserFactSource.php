@@ -100,9 +100,15 @@ final class RuntimeBrowserFactSource implements FactSource
             $method = strtoupper((string) ($resp['method'] ?? 'GET'));
             $token = is_string($resp['token'] ?? null) ? $resp['token'] : null;
 
+            // 404 (Not Found) and 405 (Method Not Allowed) mean Symfony's router rejected dispatch;
+            // never label rejected requests as a Proven dispatched route!
+            if (404 === $status || 405 === $status) {
+                continue;
+            }
+
             $matchedRouteId = is_string($resp['semanticNode'] ?? null) && '' !== $resp['semanticNode']
                 ? NodeId::normalize($resp['semanticNode'])
-                : $this->matchRouteId($path, $routePathIndex);
+                : $this->matchRouteId($path, $method, $routePathIndex);
             if (null !== $matchedRouteId) {
                 $parsed = NodeId::parse($matchedRouteId);
                 $nodes[$matchedRouteId] = [
@@ -143,7 +149,7 @@ final class RuntimeBrowserFactSource implements FactSource
         );
     }
 
-    /** @return array<string, string> routePath => routeNodeId */
+    /** @return array<string, list<array{id: string, methods: list<string>}>> routePath => candidates */
     private function loadRoutePathIndex(WorkspaceContext $context): array
     {
         $paths = PreparationSnapshot::pathsFor($context->stateDir);
@@ -158,25 +164,36 @@ final class RuntimeBrowserFactSource implements FactSource
         $index = [];
         foreach ((array) ($data['nodes'] ?? []) as $id => $node) {
             if (is_array($node) && ($node['kind'] ?? null) === 'route' && is_string($node['path'] ?? null)) {
-                $index[$node['path']] = NodeId::normalize((string) ($node['id'] ?? $id));
+                $methods = array_values(array_map(
+                    static fn (mixed $m): string => strtoupper((string) $m),
+                    array_filter((array) ($node['methods'] ?? []), 'is_string'),
+                ));
+                $index[$node['path']][] = [
+                    'id' => NodeId::normalize((string) ($node['id'] ?? $id)),
+                    'methods' => $methods,
+                ];
             }
         }
 
         return $index;
     }
 
-    /** @param array<string, string> $routePathIndex */
-    private function matchRouteId(string $path, array $routePathIndex): ?string
+    /** @param array<string, list<array{id: string, methods: list<string>}>> $routePathIndex */
+    private function matchRouteId(string $path, string $method, array $routePathIndex): ?string
     {
         if ('' === $path) {
             return null;
         }
-        if (isset($routePathIndex[$path])) {
-            return $routePathIndex[$path];
+        $candidates = $routePathIndex[$path] ?? null;
+        if (null === $candidates) {
+            $trimmed = '/' === $path ? '/' : rtrim($path, '/');
+            $candidates = $routePathIndex[$trimmed] ?? [];
         }
-        $trimmed = '/' === $path ? '/' : rtrim($path, '/');
-        if (isset($routePathIndex[$trimmed])) {
-            return $routePathIndex[$trimmed];
+        $reqMethod = strtoupper($method);
+        foreach ($candidates as $candidate) {
+            if ([] === $candidate['methods'] || in_array($reqMethod, $candidate['methods'], true)) {
+                return $candidate['id'];
+            }
         }
 
         return null;

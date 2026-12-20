@@ -70,12 +70,16 @@ final class SurfaceParityContractTest extends TestCase
         $calibratePayload = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
         self::assertSame('calibrated', $calibratePayload['data']['calibration_status'] ?? null);
         self::assertTrue($calibratePayload['data']['calibrated'] ?? false);
+        self::assertSame([], $calibratePayload['data']['orphan_controls'] ?? null);
         self::assertGreaterThanOrEqual(5, $calibratePayload['data']['expected_controls_count'] ?? 0);
         self::assertGreaterThanOrEqual(5, $calibratePayload['data']['valid_controls_count'] ?? 0);
         self::assertIsArray($calibratePayload['data']['results'] ?? null);
         foreach (['plane_drift', 'wiring_integrity', 'security', 'worker_safety', 'coverage_strength'] as $observerName) {
-            self::assertTrue($calibratePayload['data']['results'][$observerName]['calibrated'] ?? false);
-            self::assertGreaterThanOrEqual(1, $calibratePayload['data']['results'][$observerName]['true_positives'] ?? 0);
+            $obs = $calibratePayload['data']['results'][$observerName] ?? [];
+            self::assertTrue($obs['calibrated'] ?? false);
+            self::assertGreaterThanOrEqual(1, $obs['expected_controls_count'] ?? 0);
+            self::assertGreaterThanOrEqual(1, $obs['valid_controls_count'] ?? 0);
+            self::assertGreaterThanOrEqual(1, $obs['true_positives'] ?? 0);
         }
     }
 
@@ -113,15 +117,33 @@ final class SurfaceParityContractTest extends TestCase
             'CLI and Mate intel overlay payloads with --buffers must match identically.',
         );
 
-        // 3. Payload must surface cross-plane drift involving buffer + renamed route without touching disk!
-        $overlayJson = strtolower(json_encode($cliOverlay['data'], JSON_THROW_ON_ERROR));
-        self::assertStringContainsString('buffer', $overlayJson);
-        self::assertStringContainsString('billing_checkout', $overlayJson);
-        self::assertStringContainsString('order_checkout', $overlayJson);
-        self::assertTrue(
-            str_contains($overlayJson, 'drift') || str_contains($overlayJson, 'broken'),
-            'Overlay with renamed unsaved buffer must surface drift or broken-reference findings.',
-        );
+        // 3. Assert exact structured findings (NOT substring searches over envelope/observer keys).
+        $findings = $cliOverlay['data']['findings'] ?? [];
+        self::assertIsArray($findings);
+        self::assertContains('buffer', $cliOverlay['data']['planes'] ?? []);
+        self::assertContains('disk', $cliOverlay['data']['planes'] ?? []);
+
+        $hasFinding = static function (array $items, string $category, string $target, ?string $change = null, ?string $missingTarget = null): bool {
+            foreach ($items as $f) {
+                if (($f['category'] ?? null) !== $category || ($f['target'] ?? null) !== $target) {
+                    continue;
+                }
+                if (null !== $change && ($f['evidence']['change'] ?? null) !== $change) {
+                    continue;
+                }
+                if (null !== $missingTarget && ($f['evidence']['missing_target'] ?? null) !== $missingTarget) {
+                    continue;
+                }
+
+                return true;
+            }
+
+            return false;
+        };
+
+        self::assertTrue($hasFinding($findings, 'plane_drift', 'route:order_checkout', change: 'removed_in_buffer'));
+        self::assertTrue($hasFinding($findings, 'plane_drift', 'route:billing_checkout', change: 'added_in_buffer'));
+        self::assertTrue($hasFinding($findings, 'broken_reference', 'template:order/nav.html.twig', missingTarget: 'route:order_checkout'));
 
         // 4. `symple intel drift --buffers=...` also matches Mate and reports drift findings!
         $driftExit = $tester->execute([

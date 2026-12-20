@@ -46,13 +46,25 @@ final class CalibrationHarness
         array $validControls,
         Budget $budget,
     ): array {
+        $registeredObservers = [];
+        foreach ($observers as $observer) {
+            $registeredObservers[$observer->name()] = true;
+        }
+
         $globalExpected = [];
         $globalValid = [];
+        $orphanControls = [];
         foreach ($expectedBrokenControls as $ctrl) {
             $globalExpected[$this->key($ctrl['category'], $ctrl['target'], $ctrl['observer'] ?? null)] = $ctrl;
+            if (isset($ctrl['observer']) && !isset($registeredObservers[$ctrl['observer']])) {
+                $orphanControls[] = $ctrl + ['kind' => 'expected_broken'];
+            }
         }
         foreach ($validControls as $ctrl) {
             $globalValid[$this->key($ctrl['category'], $ctrl['target'], $ctrl['observer'] ?? null)] = $ctrl;
+            if (isset($ctrl['observer']) && !isset($registeredObservers[$ctrl['observer']])) {
+                $orphanControls[] = $ctrl + ['kind' => 'valid'];
+            }
         }
 
         $results = [];
@@ -139,7 +151,9 @@ final class CalibrationHarness
             ];
         }
 
-        if ([] === $results || (0 === $calibratedCount && 0 === $failedCount)) {
+        if ([] !== $orphanControls) {
+            $overallStatus = self::STATUS_FAILED;
+        } elseif ([] === $results || (0 === $calibratedCount && 0 === $failedCount)) {
             $overallStatus = self::STATUS_UNCALIBRATED;
         } elseif (0 === $failedCount && 0 === $uncalibratedCount) {
             $overallStatus = self::STATUS_CALIBRATED;
@@ -153,6 +167,7 @@ final class CalibrationHarness
             'budget' => $budget->toArray(),
             'expected_controls_count' => count($globalExpected),
             'valid_controls_count' => count($globalValid),
+            'orphan_controls' => $orphanControls,
             'results' => $results,
         ];
     }

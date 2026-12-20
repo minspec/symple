@@ -302,6 +302,7 @@ final class CalibrationHarnessContractTest extends TestCase
 
         self::assertSame('calibrated', $report['status'] ?? null);
         self::assertTrue($report['calibrated'] ?? false);
+        self::assertSame([], $report['orphan_controls'] ?? null);
         self::assertGreaterThanOrEqual(5, $report['expected_controls_count']);
         self::assertGreaterThanOrEqual(5, $report['valid_controls_count']);
 
@@ -310,10 +311,48 @@ final class CalibrationHarnessContractTest extends TestCase
             $obs = $report['results'][$observerName];
             self::assertSame('calibrated', $obs['status'] ?? null, 'Production observer failed calibration: '.$observerName);
             self::assertTrue($obs['calibrated'], 'Production observer not calibrated: '.$observerName);
+            self::assertGreaterThanOrEqual(1, $obs['expected_controls_count'] ?? 0, 'Observer must receive at least one broken control: '.$observerName);
+            self::assertGreaterThanOrEqual(1, $obs['valid_controls_count'] ?? 0, 'Observer must receive at least one valid control: '.$observerName);
             self::assertGreaterThanOrEqual(1, $obs['true_positives'], 'Observer must catch at least one planted fault: '.$observerName);
             self::assertSame(0, $obs['false_negatives'], 'Observer missed planted fault(s): '.$observerName);
             self::assertSame(0, $obs['false_positives'], 'Observer flagged valid control(s): '.$observerName);
         }
+    }
+
+    public function testOrphanControlAssignedToNonexistentObserverFailsCalibration(): void
+    {
+        $model = $this->buildCompleteControlModel();
+        $obs = new class implements Observer {
+            public function name(): string
+            {
+                return 'only_real_observer';
+            }
+
+            public function analyze(WorkspaceModel $model, Budget $budget): Assessment
+            {
+                return new Assessment($this->name(), Completeness::Complete, [
+                    new Finding('unprotected_mutating_route', 'high', 'route:order_submit', Plane::Disk, Certainty::Proven, $this->name(), 'Unprotected.'),
+                ]);
+            }
+        };
+
+        $report = (new CalibrationHarness())->evaluate(
+            $model,
+            [$obs],
+            [
+                ['observer' => 'only_real_observer', 'category' => 'unprotected_mutating_route', 'target' => 'route:order_submit'],
+            ],
+            [
+                ['observer' => 'nonexistent_observer_typo', 'category' => 'unprotected_mutating_route', 'target' => 'route:admin_dashboard'],
+            ],
+            new Budget(maxSteps: 50),
+        );
+
+        self::assertSame('failed', $report['status']);
+        self::assertFalse($report['calibrated']);
+        self::assertCount(1, $report['orphan_controls'] ?? []);
+        self::assertSame('nonexistent_observer_typo', $report['orphan_controls'][0]['observer'] ?? null);
+        self::assertSame(0, $report['results']['only_real_observer']['valid_controls_count']);
     }
 
     private function buildCompleteControlModel(): WorkspaceModel

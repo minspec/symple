@@ -120,16 +120,19 @@ PHP;
         self::assertNotNull($model->nodeOnPlane('route:billing_checkout', Plane::Buffer), 'Buffer plane must expose renamed route:billing_checkout.');
         self::assertNull($model->nodeOnPlane('route:order_checkout', Plane::Buffer), 'Buffer plane must no longer declare route:order_checkout.');
 
-        // PlaneDriftObserver reports buffer vs disk, buffer vs compiled, and buffer vs runtime drift.
+        // PlaneDriftObserver reports exact structured buffer vs disk, buffer vs compiled, and buffer vs runtime drift.
         $driftAssessment = (new PlaneDriftObserver())->analyze($model, new Budget(maxSteps: 500));
         self::assertNotEmpty($driftAssessment->findings, 'PlaneDriftObserver must detect unsaved buffer drift.');
 
-        $hasPairDrift = static function (array $findings, string $left, string $right): bool {
+        $hasExactDrift = static function (array $findings, string $target, string $leftPlane, string $rightPlane, string $change): bool {
             foreach ($findings as $finding) {
-                $haystack = strtolower(
-                    $finding->category.' '.$finding->plane->value.' '.$finding->target.' '.$finding->message.' '.json_encode($finding->evidence, JSON_THROW_ON_ERROR),
-                );
-                if (str_contains($haystack, $left) && str_contains($haystack, $right)) {
+                if ('plane_drift' !== $finding->category || $target !== $finding->target) {
+                    continue;
+                }
+                $planes = (array) ($finding->evidence['planes'] ?? []);
+                if (in_array($leftPlane, $planes, true)
+                    && in_array($rightPlane, $planes, true)
+                    && ($finding->evidence['change'] ?? null) === $change) {
                     return true;
                 }
             }
@@ -138,32 +141,34 @@ PHP;
         };
 
         self::assertTrue(
-            $hasPairDrift($driftAssessment->findings, 'buffer', 'disk'),
-            'PlaneDriftObserver must report buffer vs disk drift.',
+            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'disk', 'removed_in_buffer'),
+            'PlaneDriftObserver must report route:order_checkout removed_in_buffer (buffer vs disk).',
         );
         self::assertTrue(
-            $hasPairDrift($driftAssessment->findings, 'buffer', 'compiled'),
-            'PlaneDriftObserver must report buffer vs compiled drift.',
+            $hasExactDrift($driftAssessment->findings, 'route:billing_checkout', 'buffer', 'disk', 'added_in_buffer'),
+            'PlaneDriftObserver must report route:billing_checkout added_in_buffer (buffer vs disk).',
         );
         self::assertTrue(
-            $hasPairDrift($driftAssessment->findings, 'buffer', 'runtime'),
-            'PlaneDriftObserver must report buffer vs runtime drift.',
+            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'compiled', 'stale_in_compiled'),
+            'PlaneDriftObserver must report route:order_checkout stale_in_compiled (buffer vs compiled).',
+        );
+        self::assertTrue(
+            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'runtime', 'stale_in_runtime'),
+            'PlaneDriftObserver must report route:order_checkout stale_in_runtime (buffer vs runtime).',
         );
 
-        // WiringIntegrityObserver flags Twig's path('order_checkout') as broken in the effective overlay.
+        // WiringIntegrityObserver flags exact broken_reference on Twig template pointing to missing route:order_checkout.
         $wiringAssessment = (new WiringIntegrityObserver())->analyze($model, new Budget(maxSteps: 500));
         $brokenTwig = array_values(array_filter(
             $wiringAssessment->findings,
-            static function (Finding $finding): bool {
-                $blob = strtolower($finding->category.' '.$finding->target.' '.$finding->message.' '.json_encode($finding->evidence, JSON_THROW_ON_ERROR));
-
-                return str_contains($blob, 'order_checkout')
-                    && (str_contains($blob, 'broken') || str_contains($blob, 'nav.html.twig'));
-            },
+            static fn (Finding $finding): bool => 'broken_reference' === $finding->category
+                && 'template:order/nav.html.twig' === $finding->target
+                && 'route:order_checkout' === ($finding->evidence['missing_target'] ?? null),
         ));
-        self::assertNotEmpty(
+        self::assertCount(
+            1,
             $brokenTwig,
-            'WiringIntegrityObserver must flag Twig path(\'order_checkout\') as broken in the effective overlay.',
+            'WiringIntegrityObserver must emit exact broken_reference for template:order/nav.html.twig -> route:order_checkout.',
         );
 
         // Disk remains 100% untouched byte-for-byte.
@@ -224,6 +229,102 @@ PHP;
         self::assertTrue($afterSecretEdit['fresh'], 'Editing .env.local and config/secrets/dev/secret.txt must keep preparation fresh.');
         self::assertSame('ready', $afterSecretEdit['state']);
         $this->assertVerifierFresh();
+    }
+
+    public function testRuntimeBrowserFactSourceRejectsMethodNotAllowedPostOnGetOnlyRoute(): void
+    {
+        (new PreparedWorkspaceFixture($this->root))
+            ->writeBaseSkeleton('acme/runtime-method')
+            ->writeFiles([
+                'src/Controller/OrderController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+final class OrderController extends AbstractController
+{
+    #[Route('/checkout', name: 'order_checkout', methods: ['GET'])]
+    public function checkout(): Response
+    {
+        return new Response('ok');
+    }
+}
+PHP,
+                'var/symple/browser-diagnostics.json' => json_encode([
+                    'version' => 1,
+                    'responses' => [
+                        [
+                            'requestId' => 1,
+                            'method' => 'POST',
+                            'url' => 'http://localhost/checkout',
+                            'turboFrame' => null,
+                            'token' => 'tok405post',
+                            'status' => 405,
+                        ],
+                    ],
+                    'requestFailures' => [],
+                    'pageErrors' => [],
+                ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
+            ])
+            ->publishPrepared(
+                container: [
+                    'definitions' => [
+                        'App\\Controller\\OrderController' => [
+                            'class' => 'App\\Controller\\OrderController',
+                            'arguments' => [],
+                            'tags' => [],
+                        ],
+                    ],
+                    'aliases' => [],
+                ],
+                publishGraph: true,
+                routes: [
+                    'order_checkout' => [
+                        'path' => '/checkout',
+                        'method' => 'GET',
+                        'host' => 'ANY',
+                        'scheme' => 'ANY',
+                        'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
+                    ],
+                ],
+                preparationId: str_repeat('d', 32),
+            );
+
+        $context = new WorkspaceContext(
+            root: $this->root,
+            stateDir: '.symple',
+            fileStore: new LocalFileSystemStore($this->root),
+            budget: new Budget(maxSteps: 100),
+        );
+        $post405Obs = (new RuntimeBrowserFactSource())->observe($context);
+
+        self::assertSame([], $post405Obs->nodes, 'A 405 POST to a GET-only route must NOT create a Runtime route node.');
+        self::assertSame([], $post405Obs->facts, 'A 405 POST to a GET-only route must NOT emit a Proven observed_route fact.');
+
+        // Contrast: a 200 GET to the same GET-only route IS attributed as observed_route.
+        file_put_contents($this->root.'/var/symple/browser-diagnostics.json', json_encode([
+            'version' => 1,
+            'responses' => [
+                [
+                    'requestId' => 2,
+                    'method' => 'GET',
+                    'url' => 'http://localhost/checkout',
+                    'turboFrame' => null,
+                    'token' => 'tok200get',
+                    'status' => 200,
+                ],
+            ],
+            'requestFailures' => [],
+            'pageErrors' => [],
+        ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
+
+        $get200Obs = (new RuntimeBrowserFactSource())->observe($context);
+        self::assertArrayHasKey('route:order_checkout', $get200Obs->nodes);
+        self::assertCount(1, $get200Obs->facts);
+        self::assertSame('observed_route', $get200Obs->facts[0]->relation);
+        self::assertSame('route:order_checkout', $get200Obs->facts[0]->object);
     }
 
     /** @param array<string, string> $appFiles */

@@ -398,7 +398,8 @@ final class CrossLayerRefactor
         );
         $journalDir = PreparationSnapshot::pathsFor($stateDir)['directory'];
         $txResult = (new PatchTransaction($fileStore, $journalDir))->commit($patchPlan, acknowledgeBlindSpots: true);
-        if (TransactionResult::STATUS_COMMITTED !== $txResult->status) {
+        $isUnfinalized = TransactionResult::STATUS_COMMIT_UNFINALIZED === $txResult->status;
+        if (TransactionResult::STATUS_COMMITTED !== $txResult->status && !$isUnfinalized) {
             throw new \RuntimeException(implode('; ', $txResult->errors) ?: 'Transactional refactor commit failed.');
         }
 
@@ -407,11 +408,13 @@ final class CrossLayerRefactor
             'Run impacted PHPUnit / functional tests to verify runtime behavior.',
         ];
         if (null !== $txResult->journalPath) {
-            $nextSteps[] = 'Remove committed transaction journal '.$txResult->journalPath.' (or run PatchTransaction::recover() for cleanup-only removal).';
+            $nextSteps[] = $isUnfinalized
+                ? 'Unfinalized journal remains at '.$txResult->journalPath.': do not edit refactored targets until you verify committed files and remove or recover the journal.'
+                : 'Remove committed transaction journal '.$txResult->journalPath.' (or run PatchTransaction::recover() for cleanup-only removal).';
         }
 
         $resultPayload = [
-            'status' => 'completed',
+            'status' => $isUnfinalized ? 'incomplete' : 'completed',
             'summary' => sprintf(
                 'Applied %s (%s -> %s): %d AST-verified edit(s) across %d file(s) and %d file move(s).%s',
                 $action,
@@ -424,6 +427,7 @@ final class CrossLayerRefactor
             ),
             'applied' => true,
             'preview' => false,
+            'recovery_pending' => $txResult->recoveryPending,
             'changes' => $txResult->changes,
             'warnings' => $txResult->errors,
             'next_steps' => $nextSteps,

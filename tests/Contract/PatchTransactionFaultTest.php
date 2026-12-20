@@ -312,11 +312,19 @@ final class PatchTransactionFaultTest extends TestCase
         $plan = $this->buildThreeWriteOneMovePlan();
 
         $committed = $tx->commit($plan);
-        self::assertSame(TransactionResult::STATUS_COMMITTED, $committed->status);
+        self::assertSame(TransactionResult::STATUS_COMMIT_UNFINALIZED, $committed->status);
         self::assertTrue($committed->applied);
+        self::assertTrue($committed->recoveryPending);
         self::assertNotNull($committed->journalPath);
         self::assertNotEmpty($committed->errors);
         self::assertTrue($store->exists($committed->journalPath));
+
+        // Prove via recordedOperations() that BOTH the committed-marker write and journal remove faulted.
+        $faultedOps = array_values(array_filter(
+            $store->recordedOperations(),
+            static fn (array $op): bool => true === $op['faulted'] && $op['path'] === $committed->journalPath,
+        ));
+        self::assertSame(['writeAtomic', 'remove'], array_column($faultedOps, 'op'));
 
         // All committed mutations are live on disk.
         self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
@@ -325,7 +333,7 @@ final class PatchTransactionFaultTest extends TestCase
         self::assertFalse($store->exists('templates/old.html.twig'));
         self::assertTrue($store->exists('templates/new.html.twig'));
 
-        // Subsequent recovery MUST NOT undo the already-committed transaction!
+        // Subsequent recovery with NO intervening edits detects exact post-commit state and cleans up only!
         $store->clearFaults();
         $recovered = $tx->recover($committed->journalPath);
         self::assertSame(TransactionResult::STATUS_RECOVERED, $recovered->status);
@@ -338,6 +346,39 @@ final class PatchTransactionFaultTest extends TestCase
         self::assertStringContainsString('third updated', $store->read('src/C_Third.php'));
         self::assertFalse($store->exists('templates/old.html.twig'));
         self::assertTrue($store->exists('templates/new.html.twig'));
+    }
+
+    public function testInterveningEditAfterCommitFinalizationDoubleFailureNeverRollsBackCommittedSiblings(): void
+    {
+        $store = FaultInjectingFileStore::forRoot($this->root);
+        $store->failWriteOnCall(5, 'Simulated ENOSPC finalizing committed journal');
+        $store->failRemoveOnCall(1, 'Simulated EACCES removing journal');
+
+        $tx = new PatchTransaction($store);
+        $committed = $tx->commit($this->buildThreeWriteOneMovePlan());
+        self::assertSame(TransactionResult::STATUS_COMMIT_UNFINALIZED, $committed->status);
+        self::assertTrue($committed->applied);
+        self::assertNotNull($committed->journalPath);
+
+        // Developer makes a subsequent edit to file C before recovery runs.
+        $laterEditC = "<?php\ndeclare(strict_types=1);\n// subsequent developer edit on C\n";
+        file_put_contents($this->root.'/src/C_Third.php', $laterEditC);
+
+        // A fresh PatchTransaction instance opens the remaining journal: it MUST fail closed
+        // BEFORE mutating ANY file, preserving A, B, moved template, AND the later edit on C!
+        $store->clearFaults();
+        $freshTx = new PatchTransaction($store);
+        $recovery = $freshTx->recover($committed->journalPath);
+
+        self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $recovery->status);
+        self::assertTrue($recovery->recoveryPending);
+        self::assertSame([], $recovery->rolledBack, 'Pre-flight external-edit detection must prevent rolling back A, B, or the template move.');
+        self::assertTrue($store->exists($committed->journalPath));
+        self::assertStringContainsString('first updated', $store->read('src/A_First.php'));
+        self::assertStringContainsString('second updated', $store->read('src/B_Second.php'));
+        self::assertSame($laterEditC, $store->read('src/C_Third.php'));
+        self::assertFalse($store->exists('templates/old.html.twig'), 'Committed template move must NOT be reversed.');
+        self::assertTrue($store->exists('templates/new.html.twig'), 'Committed template destination must stay in place.');
     }
 
     public function testRecoveryPreservesExternalEditsToUnreachedAndTouchedFilesWithoutOverwriting(): void
@@ -423,7 +464,8 @@ final class PatchTransactionFaultTest extends TestCase
         $crashRecover = $tx->recover($rawCrashJournal);
         self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $crashRecover->status);
         self::assertTrue($crashRecover->recoveryPending);
-        self::assertSame($this->initialContents['src/A_First.php'], $store->read('src/A_First.php'), 'Touched file A matching after_sha256 must be rolled back.');
+        self::assertSame([], $crashRecover->rolledBack, 'Pre-flight external-edit conflict must stop before mutating any file.');
+        self::assertSame($afterA, $store->read('src/A_First.php'), 'No partial rollback may occur when another journal entry was externally edited.');
         self::assertSame($externalC, $store->read('src/C_Third.php'), 'External edit on C must NEVER be overwritten even after a hard crash.');
     }
 
