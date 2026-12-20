@@ -19,6 +19,6 @@ Follow [AGENTS.md](../../../AGENTS.md) and [CONTRIBUTING.md](../../../CONTRIBUTI
    pull requests targeting `main`.
 5. Know what merging into `main` starts: `CI` passes -> `.github/workflows/release.yml` verifies archive install,
    creates annotated tag `X.Y.Z`, publishes the GitHub Release (triggering Packagist auto-sync), and invokes
-   `.github/workflows/pages.yml` to deploy the documentation site for `X.Y.Z`. Non-release pull requests merged
-   into `main` skip tagging and still deploy GitHub Pages from `main`.
+   `.github/workflows/pages.yml` to deploy the documentation site for `X.Y.Z`. Other merges leave Pages
+   unchanged. A manual Pages run from `main` rebuilds the latest published stable release.
 6. Never approve or merge your own pull request.
