@@ -927,7 +927,7 @@ final class ApplicationIntelligence
         }
         $nodes = $graph['nodes'];
         $edges = $graph['edges'];
-        $rootId = $this->resolveNodeId($nodes, $query);
+        [$rootId, $relatedIds] = $this->resolveTraceCandidates($nodes, $query);
         if (null === $rootId) {
             return [
                 'status' => 'completed',
@@ -935,6 +935,9 @@ final class ApplicationIntelligence
                 'action' => 'trace',
                 'query' => $query,
                 'found' => false,
+                'ambiguous' => false,
+                'candidates' => [],
+                'related' => [],
                 'complete' => true,
                 'preparation_generation' => $generation,
                 'root' => null,
@@ -994,12 +997,17 @@ final class ApplicationIntelligence
             static fn (array $d): bool => isset($visited[(string) ($d['from'] ?? '')]),
         ));
 
+        $allCandidates = [$rootId, ...$relatedIds];
+
         return [
             'status' => 'completed',
             'summary' => sprintf("Traced '%s' across %d operational layer(s) (%d node(s), %d doc ref(s)).", $rootId, count($layers), count($visited), count($docRefs)),
             'action' => 'trace',
             'query' => $query,
             'found' => true,
+            'ambiguous' => count($allCandidates) > 1,
+            'candidates' => $allCandidates,
+            'related' => $relatedIds,
             'complete' => true,
             'preparation_generation' => $generation,
             'root' => $nodes[$rootId],
@@ -1607,21 +1615,28 @@ final class ApplicationIntelligence
         return [$out, $in];
     }
 
-    /** @param array<string, array<string, mixed>> $nodes */
-    private function resolveNodeId(array $nodes, string $query): ?string
+    /**
+     * Pure trace resolution boundary returning `[?primaryId, relatedIds]` ordered
+     * identically to SymfonyGraph::KIND_PRIORITY.
+     *
+     * @param array<string, array<string, mixed>> $nodes
+     *
+     * @return array{0: ?string, 1: list<string>}
+     */
+    public function resolveTraceCandidates(array $nodes, string $query): array
     {
         $trimmed = trim($query);
         if (isset($nodes[$trimmed])) {
-            return $trimmed;
+            return [$trimmed, []];
         }
         $norm = ltrim($trimmed, '\\');
         if (isset($nodes[$norm])) {
-            return $norm;
+            return [$norm, []];
         }
         $lower = strtolower($norm);
         foreach (array_keys($nodes) as $id) {
             if (strtolower($id) === $lower) {
-                return $id;
+                return [$id, []];
             }
         }
 
@@ -1634,7 +1649,7 @@ final class ApplicationIntelligence
             }
         }
         if ([] === $candidates) {
-            return null;
+            return [null, []];
         }
         usort($candidates, static function (string $a, string $b) use ($nodes): int {
             $pa = SymfonyGraph::KIND_PRIORITY[(string) ($nodes[$a]['kind'] ?? '')] ?? 99;
@@ -1643,7 +1658,15 @@ final class ApplicationIntelligence
             return [$pa, $a] <=> [$pb, $b];
         });
 
-        return $candidates[0];
+        $primary = array_shift($candidates);
+
+        return [$primary, $candidates];
+    }
+
+    /** @param array<string, array<string, mixed>> $nodes */
+    private function resolveNodeId(array $nodes, string $query): ?string
+    {
+        return $this->resolveTraceCandidates($nodes, $query)[0];
     }
 
     /**

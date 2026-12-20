@@ -14,10 +14,15 @@ import sys
 import tempfile
 import time
 
+from conf_graph import load_config_graph
 from lifecycle_events import progress
 
 ROOT = Path(__file__).resolve().parents[1]
-SUITE = ROOT / "tools/check-package.py"
+_RUNTIME_CONF = load_config_graph(ROOT).data("conf.harness.runtime")
+SUITE = ROOT / _RUNTIME_CONF["paths"]["lifecycle_suite"]
+SESSION_NAME = str(_RUNTIME_CONF["lifecycle"]["session_name"])
+TEMP_PREFIX = str(_RUNTIME_CONF["lifecycle"]["temp_prefix"])
+DEFAULT_TIMEOUT = int(_RUNTIME_CONF["timeouts"]["lifecycle_default_seconds"])
 
 
 def tmux(run: Path, *arguments: str) -> list[str]:
@@ -48,14 +53,14 @@ def start(story: str, target: str | None, timeout: int, revision: str | None = N
         if target is not None:
             describe.extend(["--target-version", target])
         target = subprocess.check_output(describe, cwd=ROOT, text=True, timeout=timeout).strip()
-    run = Path(tempfile.mkdtemp(prefix="symple-lifecycle-")).resolve()
+    run = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX)).resolve()
     record = {"checkout": str(ROOT), "revision": revision, "story": story, "target_version": target,
               "timeout_seconds": timeout, "started": time.time()}
     (run / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     (run / "output.log").touch(mode=0o600)
     (run / "events.jsonl").touch(mode=0o600)
     # Multiple command arguments make tmux exec argv directly, including in a checkout with spaces.
-    result = subprocess.run(tmux(run, "new-session", "-d", "-s", "lifecycle", "-c", str(ROOT),
+    result = subprocess.run(tmux(run, "new-session", "-d", "-s", SESSION_NAME, "-c", str(ROOT),
                                  sys.executable, "-u", str(Path(__file__).resolve()), "_run", str(run),
                                  ";", "set-option", "status-right-length", "100",
                                  ";", "set-option", "status-interval", "1",
@@ -222,7 +227,7 @@ def main() -> int:
     first.add_argument("--story", choices=["lifecycle", "providers"], default="lifecycle",
                        help="Run the consumer lifecycle (default) or include Docker Mago/Serena providers")
     first.add_argument("--target-version", metavar="X.Y.Z", help="Override the current candidate version")
-    first.add_argument("--timeout", type=int, default=1200, metavar="SECONDS", help="Maximum suite duration (default 1200)")
+    first.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, metavar="SECONDS", help=f"Maximum suite duration (default {DEFAULT_TIMEOUT})")
     for name, description in (
         ("attach", "Attach to the live terminal (detach with Ctrl-b d)"),
         ("watch", "Follow the full log and return the suite exit code"),
@@ -239,7 +244,7 @@ def main() -> int:
         return start(args.story, args.target_version, args.timeout)
     run = args.directory.resolve(strict=True)
     record = json.loads((run / "run.json").read_text())
-    if not run.name.startswith("symple-lifecycle-") or record.get("checkout") != str(ROOT):
+    if not run.name.startswith(TEMP_PREFIX) or record.get("checkout") != str(ROOT):
         raise ValueError("Use the run directory printed by this checkout's start command.")
     if args.command == "_run":
         return worker(run, record)
@@ -248,7 +253,7 @@ def main() -> int:
     if args.command == "attach":
         env = dict(os.environ)
         env.pop("TMUX", None)
-        return subprocess.call(tmux(run, "attach-session", "-t", "=lifecycle"), env=env)
+        return subprocess.call(tmux(run, "attach-session", "-t", "=" + SESSION_NAME), env=env)
     if args.command in ("watch", "wait"):
         return wait(run, watch=args.command == "watch")
     result = status(run)

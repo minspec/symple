@@ -7,12 +7,19 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "dev") not in sys.path:
+    sys.path.insert(0, str(ROOT / "dev"))
+
+from conf_graph import load_config_graph, load_yaml_file  # noqa: E402
+
 SPEC = importlib.util.spec_from_file_location("ci_changes", ROOT / "tools/ci-changes.py")
 ci_changes = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
@@ -107,6 +114,41 @@ class CiChangesClassificationTest(unittest.TestCase):
         self.assertTrue(decision["harness"])
         self.assertTrue(decision["archive_consumer"])
         self.assertEqual("full", decision["classification"])
+
+    def test_classification_examples_from_config_graph_match_with_reasons(self) -> None:
+        examples = load_config_graph(ROOT).ref("conf.ci.lanes#classification_examples")
+        self.assertGreaterEqual(len(examples), 4)
+        for example in examples:
+            with self.subTest(example=example["id"]):
+                decision = ci_changes.classify_paths(example["paths"], event_name=example["event"])
+                expected = example["expected"]
+                for key in ("classification", "lint", "test", "harness", "archive_consumer", "providers"):
+                    self.assertEqual(expected[key], decision[key], f"{example['id']} field {key}: {decision}")
+                self.assertIn(expected["reason_contains"], str(decision["reason"]))
+                self.assertIn(expected["providers_reason_contains"], str(decision["providers_reason"]))
+
+    def test_mago_providers_workflow_paths_match_config_graph(self) -> None:
+        workflow_path = ROOT / ".github/workflows/mago-providers.yml"
+        configured_paths = list(load_config_graph(ROOT).ref("conf.ci.lanes#provider_trigger_paths"))
+
+        # Verify both default loader (PyYAML when installed) and PyYAML-absent fallback loader.
+        for mode in ("default", "fallback_no_pyyaml"):
+            with self.subTest(loader=mode):
+                if mode == "fallback_no_pyyaml":
+                    with patch.dict(sys.modules, {"yaml": None}):
+                        workflow = load_yaml_file(workflow_path)
+                else:
+                    workflow = load_yaml_file(workflow_path)
+                on_section = workflow.get("on") if "on" in workflow else workflow.get(True)
+                self.assertIsInstance(on_section, dict)
+                pr_paths = list(on_section["pull_request"]["paths"])
+                push_paths = list(on_section["push"]["paths"])
+                self.assertEqual(
+                    configured_paths,
+                    pr_paths,
+                    ".github/workflows/mago-providers.yml pull_request paths diverged from dev/conf/ci/lanes.yml.",
+                )
+                self.assertEqual(configured_paths, push_paths)
 
     def test_unknown_and_unsafe_paths_fail_closed(self) -> None:
         for paths in (

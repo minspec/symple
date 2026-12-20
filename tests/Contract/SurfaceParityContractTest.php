@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests\Contract;
 
-use Minspec\Symple\Console\Application;
-use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\TestKit\CalibrationContractEvaluator;
+use Minspec\Symple\Tests\Support\TestKit\CliSurfaceAdapter;
+use Minspec\Symple\Tests\Support\TestKit\MateSurfaceAdapter;
+use Minspec\Symple\Tests\Support\TestKit\OverlayContractEvaluator;
 use PHPUnit\Framework\TestCase;
-use Symfony\AI\Mate\Encoding\ResponseEncoder;
-use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class SurfaceParityContractTest extends TestCase
@@ -36,23 +36,15 @@ final class SurfaceParityContractTest extends TestCase
     {
         $this->prepareApplicationFixture();
 
-        $cli = new Application($this->operations);
-        $tester = new CommandTester($cli->find('intel'));
-        $capabilities = new Capabilities($this->operations, $this->root);
+        $cliAdapter = new CliSurfaceAdapter($this->operations, $this->root);
+        $mateAdapter = new MateSurfaceAdapter($this->operations, $this->root);
 
         foreach (['overlay', 'drift', 'calibrate'] as $action) {
-            $exitCode = $tester->execute([
-                'action' => $action,
-                '--format' => 'json',
-                '--project-root' => $this->root,
-            ]);
-            self::assertSame(0, $exitCode, sprintf('CLI symple intel %s failed: %s', $action, $tester->getDisplay()));
-            $cliEnvelope = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
+            $cliEnvelope = $cliAdapter->intel($action);
             self::assertSame('completed', $cliEnvelope['status']);
             self::assertSame($action, $cliEnvelope['data']['action'] ?? null);
 
-            $mateRaw = $capabilities->intel(action: $action);
-            $mateEnvelope = ResponseEncoder::decode($mateRaw)['untrusted_data'];
+            $mateEnvelope = $mateAdapter->intel($action);
 
             self::assertSame(
                 $this->stripVolatileTimings($cliEnvelope),
@@ -61,26 +53,16 @@ final class SurfaceParityContractTest extends TestCase
             );
         }
 
-        // Verify calibrate payload runs real broken & valid controls across all 5 production observers.
-        $tester->execute([
-            'action' => 'calibrate',
-            '--format' => 'json',
-            '--project-root' => $this->root,
+        // Verify calibrate payload through the independent CalibrationContractEvaluator.
+        $calibratePayload = $cliAdapter->intel('calibrate');
+        $calData = $calibratePayload['data'] ?? [];
+        $verdict = (new CalibrationContractEvaluator())->evaluateStandardReport([
+            'status' => $calData['calibration_status'] ?? null,
+            'calibrated' => $calData['calibrated'] ?? false,
+            'orphan_controls' => $calData['orphan_controls'] ?? [],
+            'results' => $calData['results'] ?? [],
         ]);
-        $calibratePayload = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
-        self::assertSame('calibrated', $calibratePayload['data']['calibration_status'] ?? null);
-        self::assertTrue($calibratePayload['data']['calibrated'] ?? false);
-        self::assertSame([], $calibratePayload['data']['orphan_controls'] ?? null);
-        self::assertGreaterThanOrEqual(5, $calibratePayload['data']['expected_controls_count'] ?? 0);
-        self::assertGreaterThanOrEqual(5, $calibratePayload['data']['valid_controls_count'] ?? 0);
-        self::assertIsArray($calibratePayload['data']['results'] ?? null);
-        foreach (['plane_drift', 'wiring_integrity', 'security', 'worker_safety', 'coverage_strength'] as $observerName) {
-            $obs = $calibratePayload['data']['results'][$observerName] ?? [];
-            self::assertTrue($obs['calibrated'] ?? false);
-            self::assertGreaterThanOrEqual(1, $obs['expected_controls_count'] ?? 0);
-            self::assertGreaterThanOrEqual(1, $obs['valid_controls_count'] ?? 0);
-            self::assertGreaterThanOrEqual(1, $obs['true_positives'] ?? 0);
-        }
+        self::assertTrue($verdict->passed, $verdict->detail);
     }
 
     public function testIntelOverlayWithUnsavedBuffersJsonDetectsCrossPlaneDriftWithoutTouchingDisk(): void
@@ -94,71 +76,33 @@ final class SurfaceParityContractTest extends TestCase
             'src/Controller/OrderController.php' => $unsavedBuffer,
         ], JSON_THROW_ON_ERROR);
 
-        $cli = new Application($this->operations);
-        $tester = new CommandTester($cli->find('intel'));
-        $capabilities = new Capabilities($this->operations, $this->root);
+        $cliAdapter = new CliSurfaceAdapter($this->operations, $this->root);
+        $mateAdapter = new MateSurfaceAdapter($this->operations, $this->root);
 
-        // 1. Run CLI `symple intel overlay --buffers=...`
-        $exitCode = $tester->execute([
-            'action' => 'overlay',
-            '--buffers' => $buffersJson,
-            '--format' => 'json',
-            '--project-root' => $this->root,
-        ]);
-        self::assertSame(0, $exitCode, 'symple intel overlay --buffers failed: '.$tester->getDisplay());
-        $cliOverlay = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
+        $cliOverlay = $cliAdapter->intel('overlay', buffersJson: $buffersJson);
         self::assertSame('completed', $cliOverlay['status']);
 
-        // 2. Mate `Capabilities::intel(action: 'overlay', buffers: ...)` returns identical structured payload!
-        $mateOverlay = ResponseEncoder::decode($capabilities->intel(action: 'overlay', buffers: $buffersJson))['untrusted_data'];
+        $mateOverlay = $mateAdapter->intel('overlay', buffersJson: $buffersJson);
         self::assertSame(
             $this->stripVolatileTimings($cliOverlay),
             $this->stripVolatileTimings($mateOverlay),
             'CLI and Mate intel overlay payloads with --buffers must match identically.',
         );
 
-        // 3. Assert exact structured findings (NOT substring searches over envelope/observer keys).
-        $findings = $cliOverlay['data']['findings'] ?? [];
-        self::assertIsArray($findings);
-        self::assertContains('buffer', $cliOverlay['data']['planes'] ?? []);
-        self::assertContains('disk', $cliOverlay['data']['planes'] ?? []);
+        // Verify exact structured findings against dev/conf/contracts/multi_plane.yml.
+        $overlayData = (array) ($cliOverlay['data'] ?? []);
+        self::assertContains('buffer', $overlayData['planes'] ?? []);
+        self::assertContains('disk', $overlayData['planes'] ?? []);
+        $overlayVerdict = (new OverlayContractEvaluator())->evaluate($overlayData);
+        self::assertTrue($overlayVerdict->passed, $overlayVerdict->detail);
 
-        $hasFinding = static function (array $items, string $category, string $target, ?string $change = null, ?string $missingTarget = null): bool {
-            foreach ($items as $f) {
-                if (($f['category'] ?? null) !== $category || ($f['target'] ?? null) !== $target) {
-                    continue;
-                }
-                if (null !== $change && ($f['evidence']['change'] ?? null) !== $change) {
-                    continue;
-                }
-                if (null !== $missingTarget && ($f['evidence']['missing_target'] ?? null) !== $missingTarget) {
-                    continue;
-                }
-
-                return true;
-            }
-
-            return false;
-        };
-
-        self::assertTrue($hasFinding($findings, 'plane_drift', 'route:order_checkout', change: 'removed_in_buffer'));
-        self::assertTrue($hasFinding($findings, 'plane_drift', 'route:billing_checkout', change: 'added_in_buffer'));
-        self::assertTrue($hasFinding($findings, 'broken_reference', 'template:order/nav.html.twig', missingTarget: 'route:order_checkout'));
-
-        // 4. `symple intel drift --buffers=...` also matches Mate and reports drift findings!
-        $driftExit = $tester->execute([
-            'action' => 'drift',
-            '--buffers' => $buffersJson,
-            '--format' => 'json',
-            '--project-root' => $this->root,
-        ]);
-        self::assertSame(0, $driftExit, 'symple intel drift --buffers failed: '.$tester->getDisplay());
-        $cliDrift = json_decode($tester->getDisplay(), true, 128, JSON_THROW_ON_ERROR);
-        $mateDrift = ResponseEncoder::decode($capabilities->intel(action: 'drift', buffers: $buffersJson))['untrusted_data'];
+        // `symple intel drift --buffers=...` also matches Mate and emits drift findings.
+        $cliDrift = $cliAdapter->intel('drift', buffersJson: $buffersJson);
+        $mateDrift = $mateAdapter->intel('drift', buffersJson: $buffersJson);
         self::assertSame($this->stripVolatileTimings($cliDrift), $this->stripVolatileTimings($mateDrift));
         self::assertNotEmpty($cliDrift['data']['findings'] ?? $cliDrift['data']['drift'] ?? [], 'intel drift with modified buffer must emit drift findings.');
 
-        // 5. Disk file remains 100% untouched byte-for-byte.
+        // Disk file remains 100% untouched byte-for-byte.
         self::assertSame($shaBefore, hash_file('sha256', $controllerPath));
         self::assertSame($diskController, file_get_contents($controllerPath));
     }

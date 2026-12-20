@@ -1,0 +1,225 @@
+version: 1
+description: >-
+  Independent cross-language resolution priority, collision expectations,
+  explicit surface ambiguity contracts, and 20-kind docs expansion fixtures.
+  Neither PHP nor Python tests derive expected answers from production tables.
+
+# Authoritative ordered priority from highest (rank 0) to lowest (rank 19).
+kind_priority:
+  - route
+  - template
+  - component
+  - stimulus
+  - event
+  - command
+  - message
+  - workflow
+  - entity
+  - form
+  - permission
+  - firewall
+  - translation
+  - config
+  - parameter
+  - env_var
+  - attribute
+  - service
+  - symbol
+  - test
+
+# Explicit surface ambiguity contracts: different surfaces make explicit,
+# independently verified promises when a bare query matches multiple kinds.
+surfaces:
+  workspace_model:
+    on_collision:
+      status: ambiguous
+      resolved_id: null
+      exposes_candidates: true
+    on_disambiguated:
+      status: resolved
+  symfony_graph:
+    on_collision:
+      found: true
+      ambiguous: true
+      exposes_candidates: true
+      exposes_related: true
+    on_unique:
+      found: true
+      ambiguous: false
+  intelligence_trace:
+    on_collision:
+      found: true
+      ambiguous: true
+      exposes_candidates: true
+      exposes_related: true
+    on_unique:
+      found: true
+      ambiguous: false
+  python_graph:
+    on_collision:
+      found: true
+      ambiguous: true
+      exposes_candidates: true
+      exposes_related: true
+    on_unique:
+      found: true
+      ambiguous: false
+
+# Discriminating end-to-end collision cases exercised across manifest/JSON,
+# PHP SymfonyGraph, PHP ApplicationIntelligence::trace, CLI, Mate, and Python.
+discriminating_collisions:
+  - id: route_vs_template
+    query: checkout
+    kinds:
+      - template
+      - route
+    expected_primary: route:checkout
+    expected_candidates:
+      - route:checkout
+      - template:checkout
+    expected_related:
+      - template:checkout
+
+  - id: service_vs_symbol
+    query: PaymentGateway
+    kinds:
+      - symbol
+      - service
+    expected_primary: service:PaymentGateway
+    expected_candidates:
+      - service:PaymentGateway
+      - symbol:PaymentGateway
+    expected_related:
+      - symbol:PaymentGateway
+
+  - id: event_vs_entity_vs_service
+    query: OrderCreated
+    kinds:
+      - service
+      - entity
+      - event
+    expected_primary: event:OrderCreated
+    expected_candidates:
+      - event:OrderCreated
+      - entity:OrderCreated
+      - service:OrderCreated
+    expected_related:
+      - entity:OrderCreated
+      - service:OrderCreated
+
+  - id: config_vs_parameter_vs_env_var
+    query: app.billing
+    kinds:
+      - env_var
+      - parameter
+      - config
+    expected_primary: config:app.billing
+    expected_candidates:
+      - config:app.billing
+      - parameter:app.billing
+      - env_var:app.billing
+    expected_related:
+      - parameter:app.billing
+      - env_var:app.billing
+
+  - id: firewall_vs_translation_vs_test
+    query: main
+    kinds:
+      - test
+      - translation
+      - firewall
+    expected_primary: firewall:main
+    expected_candidates:
+      - firewall:main
+      - translation:main
+      - test:main
+    expected_related:
+      - translation:main
+      - test:main
+
+  - id: component_vs_stimulus_vs_form
+    query: CheckoutCard
+    kinds:
+      - form
+      - stimulus
+      - component
+    expected_primary: component:CheckoutCard
+    expected_candidates:
+      - component:CheckoutCard
+      - stimulus:CheckoutCard
+      - form:CheckoutCard
+    expected_related:
+      - stimulus:CheckoutCard
+      - form:CheckoutCard
+
+single_node_control:
+  id: unique_route_only
+  query: unique_only
+  kind: route
+  expected_id: route:unique_only
+  expected_ambiguous: false
+  expected_candidates:
+    - route:unique_only
+  expected_related: []
+
+docs_target_expansion:
+  service:
+    target: service:App\Billing\PaymentGateway
+    bare_span: PaymentGateway
+  symbol:
+    target: symbol:App\Order\OrderController::checkout
+    bare_span: OrderController::checkout
+  route:
+    target: route:order_checkout
+    bare_span: order_checkout
+  template:
+    target: template:order/checkout.html.twig
+    bare_span: order/checkout.html.twig
+  event:
+    target: event:App\Event\OrderSubmittedEvent
+    bare_span: OrderSubmittedEvent
+  command:
+    target: command:app:reconcile-orders
+    bare_span: app:reconcile-orders
+  message:
+    target: message:App\Message\DispatchShipment
+    bare_span: DispatchShipment
+  attribute:
+    target: attribute:App\Security\Attribute\RequireTenant
+    bare_span: RequireTenant
+  entity:
+    target: entity:App\Entity\InvoiceRecord
+    bare_span: InvoiceRecord
+  permission:
+    target: permission:ROLE_BILLING_AUDITOR
+    bare_span: ROLE_BILLING_AUDITOR
+  form:
+    target: form:App\Form\CheckoutAddressType
+    bare_span: CheckoutAddressType
+  component:
+    target: component:OrderSummaryCard
+    bare_span: OrderSummaryCard
+  config:
+    target: config:config/packages/messenger.yaml#framework.messenger
+    bare_span: framework.messenger
+  parameter:
+    target: parameter:app.billing_currency
+    bare_span: app.billing_currency
+  translation:
+    target: translation:messages:checkout.submit
+    bare_span: checkout.submit
+  stimulus:
+    target: stimulus:checkout
+    bare_span: checkout
+  workflow:
+    target: workflow:order_lifecycle
+    bare_span: order_lifecycle
+  firewall:
+    target: firewall:main
+    bare_span: main
+  env_var:
+    target: env_var:STRIPE_KEY
+    bare_span: STRIPE_KEY
+  test:
+    target: test:App\Tests\OrderCheckoutTest
+    bare_span: OrderCheckoutTest

@@ -25,7 +25,15 @@ on:
             - src/ApplicationFiles.php
             - src/Composer/**
             - dev/check-mago.py
+            - dev/conf/index.yml
+            - dev/conf/ci/lanes.yml
+            - dev/conf/packaging/archive.yml
+            - dev/conf/harness/runtime.yml
+            - dev/conf/contracts/**
+            - dev/conf_graph.py
+            - dev/testkit/**
             - dev/environment_acceptance.py
+            - dev/tests/test_check_mago.py
             - dev/tests/test_mago.py
             - dev/tests/test_php_domain.py
             - dev/tests/test_ports_and_contracts.py

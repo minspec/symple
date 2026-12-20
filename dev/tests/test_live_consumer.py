@@ -6,13 +6,24 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import Mock, patch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEV_DIR = Path(__file__).resolve().parents[1]
+if str(DEV_DIR) not in sys.path:
+    sys.path.insert(0, str(DEV_DIR))
+
+from conf_graph import load_config_graph  # noqa: E402
+
+_RUNTIME_CONF = load_config_graph(REPO_ROOT).data("conf.harness.runtime")
+HARNESS = REPO_ROOT / str(_RUNTIME_CONF["paths"]["lifecycle_harness"])
+RUN_TIMEOUT = int(_RUNTIME_CONF["timeouts"]["lifecycle_default_seconds"])
+LIVE_CONSUMER_TIMEOUT = int(_RUNTIME_CONF["timeouts"]["live_consumer_seconds"])
+CONTROL_TIMEOUT = int(_RUNTIME_CONF["timeouts"]["control_seconds"])
+REQUIRED_OPERATIONS = tuple(_RUNTIME_CONF["lifecycle"]["required_operations"])
 
 
-HARNESS = Path(__file__).resolve().parents[1] / "lifecycle-tmux.py"
-RUN_TIMEOUT = 1200
-
-
-def control(*args, timeout=30):
+def control(*args, timeout=CONTROL_TIMEOUT):
     return subprocess.run([sys.executable, str(HARNESS), *map(str, args)], stdout=subprocess.PIPE,
                           text=True, timeout=timeout)
 
@@ -27,7 +38,7 @@ def verify(receipt, observed):
     if receipt["state"] != "passed" or receipt["exit_code"] != 0 or "telemetry_error" in receipt:
         raise ValueError("Successful lifecycle must have a passing verdict and valid operation journal")
     if observed is None:
-        raise ValueError("No operation was observed while the real suite was running")
+        raise ValueError("LIVE_OBSERVATION_MISSING: No operation was observed while the real suite was running")
     rows = receipt["timeline"]
     final = next((row for row in rows if row["operation_id"] == observed["operation_id"]), None)
     if (not final or final["state"] != "succeeded" or final["name"] != observed["name"]
@@ -35,7 +46,7 @@ def verify(receipt, observed):
         raise ValueError("Terminal timeline did not confirm the independently observed operation")
 
     names = [row["name"] for row in rows if row["state"] == "succeeded"]
-    if not all(name in names for name in ("consumer.agent-handoff", "consumer.update", "consumer.remove")):
+    if not all(name in names for name in REQUIRED_OPERATIONS):
         raise ValueError("The full lifecycle lacks its successful install, update or removal operation")
 
 
@@ -72,7 +83,7 @@ def observe(run):
 
     if code:
         if observation_error is not None:
-            print(f"Observer diagnostic: {observation_error}", file=sys.stderr)
+            print(f"Observer diagnostic while consumer exited {code}: {observation_error}", file=sys.stderr)
         return code
     if observation_error is not None:
         raise observation_error
@@ -85,26 +96,61 @@ def observe(run):
 
 class ObserverContractTest(unittest.TestCase):
     def test_verify_requires_observed_operation_and_full_lifecycle_stages(self):
-        names = ("consumer.agent-handoff", "consumer.update", "consumer.remove")
         rows = [{"name": name, "operation_id": i, "state": "succeeded", "started_at": i}
-                for i, name in enumerate(names, 1)]
+                for i, name in enumerate(REQUIRED_OPERATIONS, 1)]
         receipt = {"state": "passed", "exit_code": 0, "story": "lifecycle", "timeline": rows}
         observed = rows[0] | {"state": "running", "elapsed_seconds": 0.1}
         verify(receipt, observed)
-        with self.assertRaisesRegex(ValueError, "No operation was observed"):
+
+        with self.assertRaises(ValueError) as missing_obs:
             verify(receipt, None)
-        with self.assertRaisesRegex(ValueError, "full lifecycle lacks"):
+        self.assertIn("LIVE_OBSERVATION_MISSING", str(missing_obs.exception))
+        self.assertIn("No operation was observed", str(missing_obs.exception))
+
+        with self.assertRaises(ValueError) as missing_stage:
             verify(receipt | {"timeline": rows[:-1]}, observed)
-        with self.assertRaisesRegex(ValueError, "passing verdict"):
+        self.assertIn("full lifecycle lacks", str(missing_stage.exception))
+
+        with self.assertRaises(ValueError) as bad_verdict:
             verify(receipt | {"telemetry_error": "damaged"}, observed)
+        self.assertIn("passing verdict", str(bad_verdict.exception))
+
+    def test_observe_distinguishes_consumer_failure_from_missing_observation(self):
+        # 1. Consumer fails (watch exit 1): observe() returns exact consumer exit code 1 (never masks as observation failure).
+        failing_watcher = Mock()
+        failing_watcher.poll.return_value = 1
+        failing_watcher.wait.return_value = 1
+        with patch.object(subprocess, "Popen", return_value=failing_watcher), \
+                patch.object(sys.modules[__name__], "report", return_value={"timeout_seconds": 60}):
+            self.assertEqual(1, observe(Path("/tmp/fake-run-fail")))
+
+        # 2. Consumer passes (watch exit 0) but NO live operation was observed: raises explicit LIVE_OBSERVATION_MISSING!
+        passing_watcher = Mock()
+        passing_watcher.poll.side_effect = [None, 0, 0]
+        passing_watcher.wait.return_value = 0
+        rows = [{"name": name, "operation_id": i, "state": "succeeded", "started_at": i}
+                for i, name in enumerate(REQUIRED_OPERATIONS, 1)]
+        final_receipt = {"state": "passed", "exit_code": 0, "timeout_seconds": 60, "timeline": rows}
+
+        def fake_report(cmd, _run):
+            if cmd == "status":
+                return {"state": "passed", "current_operation": None, "last_successful_operation": None}
+            return final_receipt
+
+        with patch.object(subprocess, "Popen", return_value=passing_watcher), \
+                patch.object(sys.modules[__name__], "report", side_effect=fake_report), \
+                patch.object(sys.modules[__name__], "control", return_value=Mock(check_returncode=Mock())):
+            with self.assertRaises(ValueError) as ctx:
+                observe(Path("/tmp/fake-run-missing-obs"))
+            self.assertIn("LIVE_OBSERVATION_MISSING", str(ctx.exception))
 
 
 @unittest.skipUnless(os.environ.get("SYMPLE_TEST_LIVE_CONSUMER") == "1",
                      "Set SYMPLE_TEST_LIVE_CONSUMER=1 to observe a real Composer lifecycle through tmux")
 class LiveConsumerTest(unittest.TestCase):
     def test_observe_real_consumer_lifecycle(self):
-        run_timeout = 600
-        start = control("start", "--story", "lifecycle", "--timeout", run_timeout, timeout=run_timeout + 15)
+        start = control("start", "--story", "lifecycle", "--timeout", LIVE_CONSUMER_TIMEOUT,
+                        timeout=LIVE_CONSUMER_TIMEOUT + 15)
         self.assertEqual(start.returncode, 0, start.stdout)
         run = Path(start.stdout.strip())
         try:

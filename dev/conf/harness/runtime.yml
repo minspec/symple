@@ -1,0 +1,72 @@
+version: 1
+description: >-
+  Runtime paths, network bounds, timeouts, tmux lifecycle expectations, and
+  Serena/Mago provider acceptance settings for the development harness.
+
+paths:
+  app: dev/app
+  compose_file: dev/compose.yaml
+  caddyfile: dev/Caddyfile
+  php_dockerfile: dev/images/php/Dockerfile
+  launcher_mago: bin/symple-mago
+  lifecycle_suite: tools/check-package.py
+  lifecycle_harness: dev/lifecycle-tmux.py
+  auto_setup_files:
+    - mago.toml
+    - .symple/mago/config.toml
+    - .symple/mago/worker.php
+    - .symple/browser.mjs
+    - .symple/mcp.json
+    - .symple/setup-ownership.json
+    - mate/config.php
+    - mate/extensions.php
+  setup_apply_files:
+    - mago.toml
+    - .symple/mago/config.toml
+    - .symple/mago/worker.php
+    - .symple/browser.mjs
+    - .symple/mcp.json
+    - mate/config.php
+    - mate/extensions.php
+
+network:
+  host: 127.0.0.1
+  port_min: 1024
+  port_max: 65535
+  port_base: 20000
+  port_span: 10000
+  health_path: /health
+  health_body: symple-ready
+
+timeouts:
+  readiness_seconds: 5
+  compose_wait_seconds: 90
+  lifecycle_default_seconds: 1200
+  live_consumer_seconds: 600
+  control_seconds: 30
+  mago_analyze_seconds: 90
+  mago_check_seconds: 60
+  serena_session_seconds: 90
+  consumer_command_seconds: 120
+  browser_seconds: 600
+  profiler_probe_seconds: 30
+  detached_mago_seconds: 180
+
+lifecycle:
+  session_name: lifecycle
+  temp_prefix: symple-lifecycle-
+  required_operations:
+    - consumer.agent-handoff
+    - consumer.update
+    - consumer.remove
+
+serena:
+  backend_key: symple-mago
+  composite_key: symple-php
+  image_prefix: symple-mago-serena-
+  mago_version: "1.61.0"
+  php_version: "8.4"
+  stale_refusal_tokens:
+    - stale
+    - prepare
+    - preparation

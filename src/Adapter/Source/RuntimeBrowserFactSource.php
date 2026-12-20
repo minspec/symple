@@ -66,8 +66,17 @@ final class RuntimeBrowserFactSource implements FactSource
             return new Observation(
                 source: $this->name(),
                 plane: Plane::Runtime,
-                completeness: Completeness::Complete,
-                freshnessToken: 'empty-runtime',
+                completeness: Completeness::Unavailable,
+                freshnessToken: 'runtime-unavailable',
+                blindSpots: [
+                    new BlindSpot(
+                        $this->name(),
+                        Plane::Runtime,
+                        'runtime_capture_unavailable',
+                        'No runtime browser diagnostics artifact found; runtime route attribution is unavailable.',
+                        $artifactPath,
+                    ),
+                ],
                 meta: ['capture_present' => false, 'artifact' => $artifactPath],
             );
         }

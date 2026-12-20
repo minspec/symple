@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import socket
 import subprocess
@@ -14,18 +13,49 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
+from conf_graph import load_config_graph, load_yaml
 from lifecycle_events import operation as observe
 
+_GRAPH = load_config_graph()
+_ARCHIVE_CONF = _GRAPH.data("conf.packaging.archive")
+_RUNTIME_CONF = _GRAPH.data("conf.harness.runtime")
+_TIMEOUTS = _RUNTIME_CONF["timeouts"]
+_PATHS = _RUNTIME_CONF["paths"]
+
 # This standalone application installs the Symfony pack without Flex unpacking it.
-NON_FLEX_DEBUG_PACKAGES = {
-    "symfony/debug-pack", "symfony/debug-bundle", "symfony/monolog-bundle", "monolog/monolog",
-    "symfony/profiler-pack", "symfony/web-profiler-bundle", "symfony/stopwatch",
-    "symfony/ai-monolog-mate-extension",
-}
+NON_FLEX_DEBUG_PACKAGES = set(_ARCHIVE_CONF["fixture"]["non_flex_debug_packages"])
+PINNED_NATIVE_VERSIONS = dict(_ARCHIVE_CONF["pinned_native_versions"])
+AUTO_SETUP_FILES = tuple(_PATHS["auto_setup_files"])
+SETUP_APPLY_FILES = tuple(_PATHS["setup_apply_files"])
+_LOWER_HEX = frozenset("0123456789abcdef")
 
 
-def run(event: str, arguments: list[str], root: Path, *, timeout: float = 120, allowed=(0,),
-        env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+def _is_lower_hex(value: object, length: int) -> bool:
+    return isinstance(value, str) and len(value) == length and all(ch in _LOWER_HEX for ch in value)
+
+
+def _remove_dev_profiler_policy_yaml(framework_text: str) -> str:
+    """Remove `when@dev.framework.profiler` using a real YAML parser (zero regex)."""
+    doc = load_yaml(framework_text)
+    if not isinstance(doc, dict):
+        raise RuntimeError("Expected YAML mapping in config/packages/framework.yaml")
+    when_dev = doc.get("when@dev")
+    if not isinstance(when_dev, dict) or not isinstance(when_dev.get("framework"), dict) or "profiler" not in when_dev["framework"]:
+        raise RuntimeError("Expected one dev profiler setting in the independent consumer fixture")
+    del when_dev["framework"]["profiler"]
+    if not when_dev["framework"]:
+        del when_dev["framework"]
+    if not when_dev:
+        del doc["when@dev"]
+    try:
+        import yaml  # type: ignore[import-untyped]
+        return yaml.safe_dump(doc, sort_keys=False)
+    except ImportError:
+        return json.dumps(doc, indent=2) + "\n"
+
+
+def run(event: str, arguments: list[str], root: Path, *, timeout: float = float(_TIMEOUTS["consumer_command_seconds"]),
+        allowed=(0,), env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     with observe(event):
         result = subprocess.run(arguments, cwd=root, text=True, capture_output=True, timeout=timeout, env=env)
         if result.returncode not in allowed:
@@ -63,9 +93,7 @@ def check_automatic_setup(root: Path, php: str) -> None:
     if ("auto-setup" in manifest.get("extra", {}).get("symple", {})
             or inspected["data"]["config"]["auto_setup"] is not True):
         raise RuntimeError("The application did not get automatic setup from the package default")
-    for name in ("mago.toml", ".symple/mago/config.toml", ".symple/mago/worker.php",
-                 ".symple/browser.mjs", ".symple/mcp.json", ".symple/setup-ownership.json",
-                 "mate/config.php", "mate/extensions.php"):
+    for name in AUTO_SETUP_FILES:
         if not (root / name).is_file():
             raise RuntimeError("Automatic setup omitted " + name)
     binding = json.loads((root / ".symple/mcp.json").read_text())["mcpServers"]["symple-mago"]
@@ -89,9 +117,7 @@ def setup(root: Path, php: str) -> None:
     installed = operation(root, php, "setup", "--apply", allowed=(0, 2))
     if installed["data"]["executions"] or any((root / name).read_bytes() != content for name, content in composer_state.items()):
         raise RuntimeError("Applying symple configuration changed the installed Composer dependencies or ran a subprocess")
-    for name in ("mago.toml", ".symple/mago/config.toml", ".symple/mago/worker.php",
-                 ".symple/browser.mjs", ".symple/mcp.json",
-                 "mate/config.php", "mate/extensions.php"):
+    for name in SETUP_APPLY_FILES:
         if not (root / name).is_file():
             raise RuntimeError("Installed setup omitted " + name)
     # The application controls collection; set its choice opposite to the helper's switch.
@@ -102,10 +128,7 @@ def setup(root: Path, php: str) -> None:
     framework = root / "config/packages/framework.yaml"
     framework_config = framework.read_text()
     try:
-        without_policy, count = re.subn(r"^when@dev:\n    framework:\n        profiler:.*\n", "", framework_config, flags=re.M)
-        if count != 1:
-            raise RuntimeError("Expected one dev profiler setting in the independent consumer fixture")
-        framework.write_text(without_policy)
+        framework.write_text(_remove_dev_profiler_policy_yaml(framework_config))
         check_application_profiler(root, php, False)
         check_application_profiler(root, php, True, PROFILER_COLLECT="1")
     finally:
@@ -131,7 +154,7 @@ def setup(root: Path, php: str) -> None:
     incompatible = [item["package"] for item in installed["data"]["dependencies"] if not item["compatible"]]
     if incompatible:
         raise RuntimeError("Initial setup still reports missing development dependencies: " + ", ".join(incompatible))
-    for name, version in {"carthage-software/mago": "1.61.0", "byte-kitsune/mago-symfony-wiring": "1.3.1"}.items():
+    for name, version in PINNED_NATIVE_VERSIONS.items():
         if packages.get(name) != version:
             raise RuntimeError(f"Composer installed {name} at {packages.get(name)}, expected {version}")
     manifest = json.loads((root / "composer.json").read_text())
@@ -188,7 +211,7 @@ def check_preparation_readers(root: Path, php: str, *, fresh: bool) -> str | Non
             or not status["enabled"] or not observed["enabled"]
             or status["preparation_id"] != observed["preparationId"]):
         raise RuntimeError(f"Preparation readers disagree with fresh={fresh}: {status['state']}, {observed}")
-    if fresh and (status["state"] != "ready" or not re.fullmatch(r"[a-f0-9]{32}", status["preparation_id"] or "")):
+    if fresh and (status["state"] != "ready" or not _is_lower_hex(status["preparation_id"], 32)):
         raise RuntimeError("The installed package did not identify the ready preparation")
 
     verifier = "vendor/minspec/symple/resources/mago/serena/verify-preparation.php"
@@ -196,7 +219,7 @@ def check_preparation_readers(root: Path, php: str, *, fresh: bool) -> str | Non
     if not fresh:
         return None
     proof = json.loads(result.stdout)
-    if proof["enabled"] is not True or proof["fresh"] is not True or not re.fullmatch(r"[a-f0-9]{64}", proof["generation"]):
+    if proof["enabled"] is not True or proof["fresh"] is not True or not _is_lower_hex(proof["generation"], 64):
         raise RuntimeError("The installed provider did not verify the prepared project")
     return proof["generation"]
 
@@ -278,7 +301,7 @@ final class SympleAcceptanceController
                     response = error
                 with response:
                     token = response.headers.get("X-Debug-Token")
-                    if response.status != 200 or not re.fullmatch(r"[0-9a-f]{6}", token or ""):
+                    if response.status != 200 or not _is_lower_hex(token, 6):
                         token_state = "missing" if token is None else "present"
                         raise RuntimeError(f"GET {url} returned HTTP {response.status}, X-Debug-Token {token_state}; "
                                            "expected HTTP 200 and a six-digit hexadecimal profiler token")

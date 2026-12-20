@@ -12,9 +12,15 @@ import unittest
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEV_DIR = REPO_ROOT / "dev"
 DOMAIN_SRC = REPO_ROOT / "resources/mago/serena/domain/src"
-if str(DOMAIN_SRC) not in sys.path:
-    sys.path.insert(0, str(DOMAIN_SRC))
+for extra in (DEV_DIR, DOMAIN_SRC):
+    if str(extra) not in sys.path:
+        sys.path.insert(0, str(extra))
+
+from conf_graph import load_config_graph  # noqa: E402
+from testkit.contracts import evaluate_resolution_observation  # noqa: E402
+from testkit.ports import ResolutionObservation  # noqa: E402
 
 import symple_php_domain.diagnostics as diagnostics_mod
 import symple_php_domain.graph as graph_mod
@@ -22,7 +28,7 @@ import symple_php_domain.intelligence as intel_mod
 import symple_php_domain.models as models_mod
 from symple_php_domain.diagnostics import compose_file_diagnostics
 from symple_php_domain.docs import doc_references_for_targets
-from symple_php_domain.graph import VALID_KINDS, resolve_graph_node
+from symple_php_domain.graph import VALID_KINDS, resolve_graph_candidates, resolve_graph_node
 from symple_php_domain.models import Diagnostic, IncompleteAnalysisError, Position, Range
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider
 
@@ -64,257 +70,192 @@ class PortsAndContractsTest(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
 
     def test_cross_language_190_pair_priority_and_ambiguity_parity(self):
+        resolution_contract = load_config_graph(REPO_ROOT).data("conf.contracts.resolution")
+        authoritative_order = list(resolution_contract["kind_priority"])
+        expected_rank = {kind: idx for idx, kind in enumerate(authoritative_order)}
+
+        # 1. Verify BOTH Python and PHP match the INDEPENDENT priority specification in dev/conf/contracts/resolution.yml.
+        self.assertEqual(20, len(authoritative_order))
+        self.assertEqual(set(authoritative_order), set(VALID_KINDS))
+        self.assertEqual(
+            expected_rank,
+            dict(graph_mod._KIND_PRIORITY),
+            "Python symple_php_domain.graph._KIND_PRIORITY diverged from dev/conf/contracts/resolution.yml.",
+        )
+
+        # 2. Exhaustive 190-pair x 2-insertion-order proof at Python's pure in-memory resolution boundary.
+        all_pairs = list(combinations(authoritative_order, 2))
+        self.assertEqual(190, len(all_pairs))
+        for higher_kind, lower_kind in all_pairs:
+            higher_id = f"{higher_kind}:shared_target"
+            lower_id = f"{lower_kind}:shared_target"
+            higher_node = {"id": higher_id, "kind": higher_kind, "name": "shared_target"}
+            lower_node = {"id": lower_id, "kind": lower_kind, "name": "shared_target"}
+            for nodes_map in ({lower_id: lower_node, higher_id: higher_node}, {higher_id: higher_node, lower_id: lower_node}):
+                primary, related = resolve_graph_candidates(nodes_map, "shared_target")
+                self.assertEqual(higher_id, primary)
+                self.assertEqual([lower_id], related)
+
+        # 3. Discriminating end-to-end collisions + unique control across PHP SymfonyGraph, PHP trace, and Python resolve_graph_node.
+        cases = list(resolution_contract["discriminating_collisions"])
+        control = dict(resolution_contract["single_node_control"])
         php_probe = r"""
 require $argv[1] . '/vendor/autoload.php';
 
+use Minspec\Symple\ApplicationIntelligence;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\SymfonyGraph;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\ConfigGraph;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 
 $appRoot = $argv[2];
-$ref = new ReflectionClass(SymfonyGraph::class);
-$priority = $ref->getConstant('KIND_PRIORITY');
-$validKinds = SymfonyGraph::VALID_KINDS;
+$contract = ConfigGraph::load($argv[1])->data('conf.contracts.resolution');
+$fixture = new PreparedWorkspaceFixture($appRoot);
+$fixture->writeBaseSkeleton('acme/py-php-parity', composerOverrides: ['autoload' => []])
+    ->publishPrepared(publishGraph: false, preparationId: str_repeat('a', 32));
 
-$files = [
-    'composer.json' => json_encode(['name' => 'acme/py-php-parity'], JSON_THROW_ON_ERROR) . "\n",
-    'composer.lock' => "{}\n",
-    'bin/console' => "#!/usr/bin/env php\n<?php\n",
-    'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-    'vendor/autoload.php' => "<?php\n",
-    'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php\n",
-    'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php\n",
-    'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php\n",
-    'vendor/composer/installed.json' => json_encode([
-        'packages' => [
-            ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-            ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-        ],
-    ], JSON_THROW_ON_ERROR) . "\n",
-];
-foreach ($files as $rel => $content) {
-    $abs = $appRoot . '/' . $rel;
-    if (!is_dir(dirname($abs))) {
-        mkdir(dirname($abs), 0777, true);
-    }
-    file_put_contents($abs, $content);
-}
-foreach (SymfonyPreparation::configurationFiles() as $rel => $content) {
-    $abs = $appRoot . '/' . $rel;
-    if (!is_dir(dirname($abs))) {
-        mkdir(dirname($abs), 0777, true);
-    }
-    file_put_contents($abs, $content);
-}
 $paths = PreparationSnapshot::pathsFor();
-file_put_contents($appRoot . '/' . $paths['config'], PreparationSnapshot::activeConfig());
-$referenceBytes = json_encode([
-    'schema_version' => '3',
-    'environment' => 'dev',
-    'scope' => 'compiled_container_autowiring',
-    'definitions' => [],
-    'aliases' => [],
-], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
-file_put_contents($appRoot . '/' . $paths['reference'], $referenceBytes);
-$referenceSha = hash('sha256', $referenceBytes);
+$referenceSha = hash_file('sha256', $appRoot . '/' . $paths['reference']);
 $inputsSnapshot = (new PreparationSnapshot())->snapshot($appRoot, 'vendor');
 
-$writeGraph = static function (array $nodes) use ($appRoot, $paths, $referenceSha, $inputsSnapshot): void {
-    $graphBytes = PreparationSnapshot::json([
-        'schema_version' => '1',
-        'environment' => 'dev',
-        'nodes' => $nodes,
-        'edges' => [],
-        'graph_complete' => true,
-        'incomplete_files' => [],
-        'dynamic_edges' => [],
-        'sources' => ['container' => true],
-    ]);
-    file_put_contents($appRoot . '/' . $paths['graph'], $graphBytes);
-    file_put_contents($appRoot . '/' . $paths['manifest'], PreparationSnapshot::json([
-        'schema' => 1,
-        'state' => 'ready',
-        'enabled' => true,
-        'preparation_id' => str_repeat('a', 32),
-        'prepared_at' => '2026-12-19T00:00:00+00:00',
-        'environment' => 'dev',
-        'debug' => true,
-        'vendor_directory' => 'vendor',
-        'php_version' => PHP_VERSION,
-        'dependencies' => SymfonyPreparation::REQUIREMENTS,
-        'reference_sha256' => $referenceSha,
-        'graph_sha256' => hash('sha256', $graphBytes),
-        'inputs_sha256' => $inputsSnapshot['sha256'],
-        'input_files' => $inputsSnapshot['files'],
-    ]));
-};
-
 $graph = new SymfonyGraph();
-$sortedKinds = $validKinds;
-sort($sortedKinds, SORT_STRING);
-$pairs = [];
-$count = count($sortedKinds);
-for ($i = 0; $i < $count; ++$i) {
-    for ($j = $i + 1; $j < $count; ++$j) {
-        $ka = $sortedKinds[$i];
-        $kb = $sortedKinds[$j];
-        $idA = $ka . ':shared_target';
-        $idB = $kb . ':shared_target';
-        // Reverse insertion order [B, A] so priority must actually sort rather than preserve input order.
-        $writeGraph([
-            $idB => ['id' => $idB, 'kind' => $kb, 'name' => 'shared_target'],
-            $idA => ['id' => $idA, 'kind' => $ka, 'name' => 'shared_target'],
-        ]);
-        $res = $graph->query($appRoot, action: 'node', query: 'shared_target', includeDocs: false);
-        $pairs[$ka . '|' . $kb] = [
-            'found' => $res['found'] ?? false,
-            'primary' => $res['node']['id'] ?? null,
-            'ambiguous' => $res['ambiguous'] ?? null,
-            'candidates' => $res['candidates'] ?? null,
-            'related' => $res['related'] ?? null,
-        ];
+$intel = new ApplicationIntelligence();
+$results = [];
+foreach ($contract['discriminating_collisions'] as $case) {
+    $nodes = [];
+    foreach ($case['kinds'] as $kind) {
+        $id = $kind . ':' . $case['query'];
+        $nodes[$id] = ['id' => $id, 'kind' => $kind, 'name' => $case['query']];
     }
+    $fixture->publishRawGraph(nodes: $nodes, referenceSha256: $referenceSha, inputsSnapshot: $inputsSnapshot, preparationId: str_repeat('a', 32));
+    $g = $graph->query($appRoot, action: 'node', query: $case['query'], includeDocs: false);
+    $t = $intel->query($appRoot, action: 'trace', options: ['query' => $case['query']]);
+    $results[$case['id']] = [
+        'graph' => [
+            'found' => $g['found'] ?? false,
+            'primary' => $g['node']['id'] ?? null,
+            'ambiguous' => $g['ambiguous'] ?? null,
+            'candidates' => $g['candidates'] ?? [],
+            'related' => $g['related'] ?? [],
+        ],
+        'trace' => [
+            'found' => $t['found'] ?? false,
+            'primary' => $t['root']['id'] ?? null,
+            'ambiguous' => $t['ambiguous'] ?? null,
+            'candidates' => $t['candidates'] ?? [],
+            'related' => $t['related'] ?? [],
+        ],
+    ];
 }
 
-$writeGraph([
-    'route:only_route' => ['id' => 'route:only_route', 'kind' => 'route', 'name' => 'only_route'],
-]);
-$single = $graph->query($appRoot, action: 'node', query: 'only_route', includeDocs: false);
+$ctrl = $contract['single_node_control'];
+$fixture->publishRawGraph(
+    nodes: [$ctrl['expected_id'] => ['id' => $ctrl['expected_id'], 'kind' => $ctrl['kind'], 'name' => $ctrl['query']]],
+    referenceSha256: $referenceSha,
+    inputsSnapshot: $inputsSnapshot,
+    preparationId: str_repeat('a', 32),
+);
+$singleGraph = $graph->query($appRoot, action: 'node', query: $ctrl['query'], includeDocs: false);
+$singleTrace = $intel->query($appRoot, action: 'trace', options: ['query' => $ctrl['query']]);
 
 echo json_encode([
-    'valid_kinds' => $validKinds,
-    'kind_priority' => $priority,
-    'pairs' => $pairs,
-    'single_ambiguous' => $single['ambiguous'] ?? null,
+    'valid_kinds' => SymfonyGraph::VALID_KINDS,
+    'kind_priority' => SymfonyGraph::KIND_PRIORITY,
+    'cases' => $results,
+    'single_graph_ambiguous' => $singleGraph['ambiguous'] ?? null,
+    'single_trace_ambiguous' => $singleTrace['ambiguous'] ?? null,
 ], JSON_THROW_ON_ERROR);
 """
         php_root = self.root / "php_app"
         php_root.mkdir(parents=True)
         php_data = _run_php_json(php_probe, str(php_root))
+        self.assertEqual(set(authoritative_order), set(php_data["valid_kinds"]))
+        self.assertEqual(expected_rank, php_data["kind_priority"])
 
-        # 1. Exact kind list and priority map parity between PHP and Python.
-        self.assertEqual(20, len(VALID_KINDS))
-        self.assertEqual(set(php_data["valid_kinds"]), set(VALID_KINDS))
-        self.assertEqual(
-            php_data["kind_priority"],
-            dict(graph_mod._KIND_PRIORITY),
-            "PHP SymfonyGraph::KIND_PRIORITY and Python symple_php_domain.graph._KIND_PRIORITY must be identical.",
-        )
-
-        # 2. All 190 pairs must agree 100% on primary node, ambiguous=True, candidates, and related.
         py_root = self.root / "py_app"
         graph_dir = py_root / ".symple/mago"
         graph_dir.mkdir(parents=True)
         graph_file = graph_dir / "symfony-graph.dev.json"
         gen = "d" * 64
 
-        sorted_kinds = sorted(VALID_KINDS)
-        all_pairs = list(combinations(sorted_kinds, 2))
-        self.assertEqual(190, len(all_pairs))
-
-        for kind_a, kind_b in all_pairs:
-            key = f"{kind_a}|{kind_b}"
-            php_pair = php_data["pairs"][key]
-            id_a = f"{kind_a}:shared_target"
-            id_b = f"{kind_b}:shared_target"
-
-            # Reverse insertion order [B, A] in Python too.
+        for case in cases:
+            nodes = {
+                f"{kind}:{case['query']}": {"id": f"{kind}:{case['query']}", "kind": kind, "name": case["query"]}
+                for kind in case["kinds"]
+            }
             graph_file.write_text(
-                json.dumps(
-                    {
-                        "schema_version": "1",
-                        "environment": "dev",
-                        "nodes": {
-                            id_b: {"id": id_b, "kind": kind_b, "name": "shared_target"},
-                            id_a: {"id": id_a, "kind": kind_a, "name": "shared_target"},
-                        },
-                        "edges": [],
-                        "graph_complete": True,
-                        "incomplete_files": [],
-                        "dynamic_edges": [],
-                        "sources": {"container": True},
-                    }
-                ),
-                encoding="utf-8",
-            )
-            py_res = resolve_graph_node(
-                py_root, "shared_target", include_docs=False, generation_override=gen
-            )
-
-            with self.subTest(pair=key):
-                self.assertTrue(php_pair["found"])
-                self.assertTrue(py_res["found"])
-                self.assertTrue(
-                    php_pair["ambiguous"], f"PHP must report ambiguous=True for {key}"
-                )
-                self.assertTrue(
-                    py_res.get("ambiguous"), f"Python must report ambiguous=True for {key}"
-                )
-                self.assertEqual(
-                    php_pair["primary"],
-                    py_res["node"]["id"],
-                    f"PHP and Python chose different primary node for {key}",
-                )
-                self.assertEqual(
-                    php_pair["candidates"],
-                    py_res.get("candidates"),
-                    f"PHP and Python candidates list diverged for {key}",
-                )
-                self.assertEqual(2, len(py_res["candidates"]))
-                self.assertEqual(py_res["node"]["id"], py_res["candidates"][0])
-                self.assertEqual(php_pair["related"], py_res["related"])
-
-        # Non-colliding single node reports ambiguous=False on both sides.
-        graph_file.write_text(
-            json.dumps(
-                {
+                json.dumps({
                     "schema_version": "1",
                     "environment": "dev",
-                    "nodes": {
-                        "route:only_route": {
-                            "id": "route:only_route",
-                            "kind": "route",
-                            "name": "only_route",
-                        }
-                    },
+                    "nodes": nodes,
                     "edges": [],
                     "graph_complete": True,
                     "incomplete_files": [],
                     "dynamic_edges": [],
                     "sources": {"container": True},
-                }
-            ),
+                }),
+                encoding="utf-8",
+            )
+            py_res = resolve_graph_node(py_root, case["query"], include_docs=False, generation_override=gen)
+            php_case = php_data["cases"][case["id"]]
+            observations = [
+                ResolutionObservation(
+                    surface="python_graph",
+                    found=bool(py_res.get("found")),
+                    primary_id=(py_res.get("node") or {}).get("id"),
+                    ambiguous=py_res.get("ambiguous"),
+                    candidates=tuple(py_res.get("candidates") or ()),
+                    related=tuple(py_res.get("related") or ()),
+                ),
+                ResolutionObservation(
+                    surface="symfony_graph",
+                    found=bool(php_case["graph"]["found"]),
+                    primary_id=php_case["graph"]["primary"],
+                    ambiguous=php_case["graph"]["ambiguous"],
+                    candidates=tuple(php_case["graph"]["candidates"]),
+                    related=tuple(php_case["graph"]["related"]),
+                ),
+                ResolutionObservation(
+                    surface="intelligence_trace",
+                    found=bool(php_case["trace"]["found"]),
+                    primary_id=php_case["trace"]["primary"],
+                    ambiguous=php_case["trace"]["ambiguous"],
+                    candidates=tuple(php_case["trace"]["candidates"]),
+                    related=tuple(php_case["trace"]["related"]),
+                ),
+            ]
+            for obs in observations:
+                with self.subTest(case=case["id"], surface=obs.surface):
+                    evaluate_resolution_observation(case, obs).assert_passed()
+
+        # Non-colliding single node reports ambiguous=False across PHP graph, PHP trace, and Python graph.
+        graph_file.write_text(
+            json.dumps({
+                "schema_version": "1",
+                "environment": "dev",
+                "nodes": {
+                    control["expected_id"]: {
+                        "id": control["expected_id"],
+                        "kind": control["kind"],
+                        "name": control["query"],
+                    }
+                },
+                "edges": [],
+                "graph_complete": True,
+                "incomplete_files": [],
+                "dynamic_edges": [],
+                "sources": {"container": True},
+            }),
             encoding="utf-8",
         )
-        py_single = resolve_graph_node(
-            py_root, "only_route", include_docs=False, generation_override=gen
-        )
-        self.assertIs(False, php_data["single_ambiguous"])
+        py_single = resolve_graph_node(py_root, control["query"], include_docs=False, generation_override=gen)
+        self.assertIs(False, php_data["single_graph_ambiguous"])
+        self.assertIs(False, php_data["single_trace_ambiguous"])
         self.assertIs(False, py_single.get("ambiguous"))
 
     def test_cross_language_20_kind_docs_expansion_parity(self):
-        cases = {
-            "service": ("service:App\\Billing\\PaymentGateway", "PaymentGateway"),
-            "symbol": ("symbol:App\\Order\\OrderController::checkout", "OrderController::checkout"),
-            "route": ("route:order_checkout", "order_checkout"),
-            "template": ("template:order/checkout.html.twig", "order/checkout.html.twig"),
-            "event": ("event:App\\Event\\OrderSubmittedEvent", "OrderSubmittedEvent"),
-            "command": ("command:app:reconcile-orders", "app:reconcile-orders"),
-            "message": ("message:App\\Message\\DispatchShipment", "DispatchShipment"),
-            "attribute": ("attribute:App\\Security\\Attribute\\RequireTenant", "RequireTenant"),
-            "entity": ("entity:App\\Entity\\InvoiceRecord", "InvoiceRecord"),
-            "permission": ("permission:ROLE_BILLING_AUDITOR", "ROLE_BILLING_AUDITOR"),
-            "form": ("form:App\\Form\\CheckoutAddressType", "CheckoutAddressType"),
-            "component": ("component:OrderSummaryCard", "OrderSummaryCard"),
-            "config": ("config:config/packages/messenger.yaml#framework.messenger", "framework.messenger"),
-            "parameter": ("parameter:app.billing_currency", "app.billing_currency"),
-            "translation": ("translation:messages:checkout.submit", "checkout.submit"),
-            "stimulus": ("stimulus:checkout", "checkout"),
-            "workflow": ("workflow:order_lifecycle", "order_lifecycle"),
-            "firewall": ("firewall:main", "main"),
-            "env_var": ("env_var:STRIPE_KEY", "STRIPE_KEY"),
-            "test": ("test:App\\Tests\\OrderCheckoutTest", "OrderCheckoutTest"),
-        }
+        raw_cases = load_config_graph(REPO_ROOT).ref("conf.contracts.resolution#docs_target_expansion")
+        cases = {kind: (entry["target"], entry["bare_span"]) for kind, entry in raw_cases.items()}
         self.assertEqual(set(cases.keys()), set(VALID_KINDS))
 
         docs_app = self.root / "docs_app"

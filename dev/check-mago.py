@@ -10,21 +10,52 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-LAUNCHER = REPOSITORY / "bin/symple-mago"
+DEV_DIR = Path(__file__).resolve().parent
+if str(DEV_DIR) not in sys.path:
+    sys.path.insert(0, str(DEV_DIR))
+
+from conf_graph import load_config_graph  # noqa: E402
+from testkit.adapters import serena_probe_to_observation  # noqa: E402
+from testkit.contracts import evaluate_stale_refusal  # noqa: E402
+
+_RUNTIME_CONF = load_config_graph(REPOSITORY).data("conf.harness.runtime")
+_TIMEOUTS = _RUNTIME_CONF["timeouts"]
+LAUNCHER = REPOSITORY / str(_RUNTIME_CONF["paths"]["launcher_mago"])
+_SESSION_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+
+
+def _extract_repl_session(instructions: str) -> str | None:
+    """Zero-regex extractor for Serena's REPL session id from initial_instructions."""
+    for line in instructions.splitlines():
+        low = line.lower()
+        idx = low.find("session")
+        while idx != -1:
+            window = line[idx:idx + 64]
+            for quote in ("`", "'", '"'):
+                q1 = window.find(quote)
+                if q1 == -1:
+                    continue
+                q2 = window.find(quote, q1 + 1)
+                if q2 > q1 + 1:
+                    candidate = window[q1 + 1:q2]
+                    if all(ch in _SESSION_CHARS for ch in candidate):
+                        return candidate
+            idx = low.find("session", idx + 7)
+    return None
 
 
 def analyze(launcher: Path, cwd: Path, *sources: str) -> tuple[int, dict[str, set[tuple[str, int]]]]:
     report = subprocess.run([launcher, "--trust-project-code", "analyze", "--reporting-format", "json", *sources], cwd=cwd,
-                            capture_output=True, text=True, timeout=90)
+                            capture_output=True, text=True, timeout=int(_TIMEOUTS["mago_analyze_seconds"]))
     assert report.returncode in (0, 1), (report.returncode, report.stderr)
     diagnostics = {}
     for issue in json.loads(report.stdout)["issues"]:
@@ -51,12 +82,12 @@ async def check_language_server(launcher: Path, cwd: Path, symbols: list[tuple[s
             return text
 
         instructions = await call("initial_instructions", {})
-        match = re.search(r"session(?:\s+id)?[^\n]{0,40}?[`'\"]([a-zA-Z0-9_-]+)[`'\"]", instructions, re.I)
-        if not match:
+        session_id = _extract_repl_session(instructions)
+        if not session_id:
             raise RuntimeError("Serena returned no REPL session")
 
         async def repl(code):
-            return await call("serena_repl", {"session": match[1], "code": code})
+            return await call("serena_repl", {"session": session_id, "code": code})
 
         for path, name, body in symbols:
             result = json.loads(await repl(f"s.lsp.find_symbol({name!r}, relative_path={path!r}, include_body=True)"))
@@ -131,12 +162,12 @@ async def provider_session(launcher: Path, root: Path):
             return text
 
         instructions = await tool("initial_instructions", {})
-        session = re.search(r"session(?:\s+id)?[^\n]{0,40}?[\x60'\"]([a-zA-Z0-9_-]+)[\x60'\"]", instructions, re.I)
-        if not session:
+        session_id = _extract_repl_session(instructions)
+        if not session_id:
             raise RuntimeError("Installed Serena returned no REPL session")
 
         async def repl(code, *, allow_error=False):
-            return await tool("serena_repl", {"session": session[1], "code": code}, allow_error=allow_error)
+            return await tool("serena_repl", {"session": session_id, "code": code}, allow_error=allow_error)
 
         await repl("import json")
         yield repl
@@ -168,19 +199,10 @@ def _flatten_diagnostics(grouped: dict, path: str) -> list[dict]:
 def assert_stale_refusal(outcome: dict) -> None:
     """Assert that a stale-preparation lookup actually RAISED a staleness error.
 
-    Rejects:
-    - Any successful reply (raised=False), even when its JSON contains keys like
-      `preparation_generation`.
-    - Any unrelated error (e.g., transport/connection failure) that does not report
-      stale preparation.
+    Delegates to the shared hexagonal contract evaluator (`dev/testkit/contracts.py`)
+    driven by `dev/conf/contracts/stale_binding.yml`.
     """
-    assert isinstance(outcome, dict), outcome
-    assert outcome.get("raised") is True, f"Expected stale-preparation refusal exception, got successful reply: {outcome!r}"
-    error_text = str(outcome.get("error") or "")
-    low = error_text.lower()
-    assert any(token in low for token in ("stale", "prepare", "preparation")), (
-        f"Expected stale-preparation reason in refusal error, got unrelated failure: {outcome!r}"
-    )
+    evaluate_stale_refusal(serena_probe_to_observation(outcome)).assert_passed()
 
 
 async def _probe_repl_expression(repl, expr_code: str) -> dict:

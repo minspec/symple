@@ -1,0 +1,82 @@
+version: 1
+description: >-
+  Product observer calibration requirements and test-kit fault-witness catalog.
+  Product calibration judges application observers; fault witnesses calibrate
+  whether Symple's own test assertions catch planted defects.
+
+product_calibration:
+  required_observers:
+    - plane_drift
+    - wiring_integrity
+    - security
+    - worker_safety
+    - coverage_strength
+  min_broken_controls_per_observer: 1
+  min_valid_controls_per_observer: 1
+  reject_orphan_controls: true
+  empty_controls_status: uncalibrated
+  allow_extra_valid_controls: true
+
+fault_witnesses:
+  - id: stale_success_with_generation
+    language: python
+    guarantee: stale_binding_lifecycle
+    expected_classification: caught_fault
+    expected_violation: STALE_SUCCESS_RETURNED
+    description: Obsolete binding A reply containing preparation_generation must be caught.
+
+  - id: stale_success_without_generation
+    language: python
+    guarantee: stale_binding_lifecycle
+    expected_classification: caught_fault
+    expected_violation: STALE_SUCCESS_RETURNED
+    description: Obsolete binding A reply without preparation_generation must be caught.
+
+  - id: unrelated_transport_error
+    language: python
+    guarantee: stale_binding_lifecycle
+    expected_classification: caught_fault
+    expected_violation: UNRELATED_ERROR_NOT_STALE
+    description: Unrelated transport failure must not satisfy stale-preparation refusal.
+
+  - id: empty_overlay_findings
+    language: both
+    guarantee: multi_plane_drift
+    expected_classification: caught_fault
+    expected_violation: MISSING_OVERLAY_FINDING
+    description: Emptying public overlay findings while keeping envelope text must be caught.
+
+  - id: swapped_overlay_target
+    language: both
+    guarantee: multi_plane_drift
+    expected_classification: caught_fault
+    expected_violation: WRONG_OVERLAY_TARGET_OR_PLANES
+    description: Swapping target or plane pair while retaining prose must be caught.
+
+  - id: post_405_false_proven
+    language: php
+    guarantee: runtime_route_attribution
+    expected_classification: caught_fault
+    expected_violation: FALSE_PROVEN_ON_METHOD_MISMATCH
+    description: Labeling a 405 POST on a GET-only route as Proven must be caught.
+
+  - id: orphan_calibration_control
+    language: php
+    guarantee: observer_calibration
+    expected_classification: caught_fault
+    expected_violation: ORPHAN_CALIBRATION_CONTROL
+    description: Assigning a valid control to a nonexistent observer must fail calibration.
+
+  - id: missing_observer_valid_control
+    language: php
+    guarantee: observer_calibration
+    expected_classification: caught_fault
+    expected_violation: MISSING_VALID_CONTROL
+    description: Leaving a production observer without any valid control must be caught.
+
+  - id: unfinalized_commit_sibling_rollback
+    language: php
+    guarantee: transaction_integrity
+    expected_classification: caught_fault
+    expected_violation: COMMITTED_SIBLING_REVERTED
+    description: Rolling back committed siblings after an intervening edit must be caught.

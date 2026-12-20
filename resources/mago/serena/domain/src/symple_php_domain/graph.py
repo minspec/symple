@@ -125,6 +125,15 @@ def _normalize_kind(kind: str | None) -> str:
     return cleaned
 
 
+def resolve_graph_candidates(
+    nodes: dict[str, dict[str, Any]],
+    query: str,
+    kind: str | None = None,
+) -> tuple[str | None, list[str]]:
+    """Pure resolution boundary returning `(primary_id, related_ids)` sorted by `_KIND_PRIORITY`."""
+    return _resolve_node_id(nodes, query, _normalize_kind(kind))
+
+
 def _resolve_node_id(nodes: dict[str, dict[str, Any]], query: str, kind: str) -> tuple[str | None, list[str]]:
     trimmed = query.strip()
     if trimmed in nodes:

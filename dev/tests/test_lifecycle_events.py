@@ -21,7 +21,7 @@ class LifecycleEventsTest(unittest.TestCase):
         self.addCleanup(environment.stop)
 
     def test_nested_operations_and_failure_keep_their_order_and_safe_names(self):
-        with self.assertRaisesRegex(ValueError, "private test detail"):
+        with self.assertRaises(ValueError) as ctx:
             with operation("upgrade"):
                 with operation("composer.install"):
                     pass
@@ -33,6 +33,7 @@ class LifecycleEventsTest(unittest.TestCase):
                     scope = live["timeline"][0]
                     self.assertEqual(scope["operation_id"], live["current_operation"]["parent_id"])
                     raise ValueError("private test detail")
+        self.assertIn("private test detail", str(ctx.exception))
         rows = progress(self.path, timeline=True)["timeline"]
         self.assertEqual(["upgrade", "composer.install", "mate.discover"], [row["name"] for row in rows])
         self.assertEqual(["failed", "succeeded", "failed"], [row["state"] for row in rows])

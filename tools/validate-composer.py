@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strictly validate symple's manifest and lock, allowing its two native provider version pins."""
+"""Strictly validate symple's manifest and lock, allowing its configured native provider pins."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,12 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE_PROVIDERS = ("carthage-software/mago", "byte-kitsune/mago-symfony-wiring")
+if str(ROOT / "dev") not in sys.path:
+    sys.path.insert(0, str(ROOT / "dev"))
+
+from conf_graph import load_config_graph  # noqa: E402
+
+NATIVE_PROVIDERS = tuple(load_config_graph(ROOT).ref("conf.packaging.archive#native_providers"))
 
 
 def main() -> int:

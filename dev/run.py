@@ -18,20 +18,31 @@ import urllib.request
 # development directory (image recipes and local state) and the consumer application installed from the package.
 ROOT = Path(__file__).resolve().parents[1]
 DEV = Path(__file__).resolve().parent
-APP = DEV / "app"
+if str(DEV) not in sys.path:
+    sys.path.insert(0, str(DEV))
+
+from conf_graph import load_config_graph  # noqa: E402
+
+_RUNTIME_CONF = load_config_graph(ROOT).data("conf.harness.runtime")
+_PATHS = _RUNTIME_CONF["paths"]
+_NETWORK = _RUNTIME_CONF["network"]
+_TIMEOUTS = _RUNTIME_CONF["timeouts"]
+APP = ROOT / _PATHS["app"]
 
 
 def workspace_identity(root: Path) -> tuple[str, int]:
     identity = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
-    return "symple-" + identity[:12], 20000 + int(identity[:8], 16) % 10000
+    return "symple-" + identity[:12], int(_NETWORK["port_base"]) + int(identity[:8], 16) % int(_NETWORK["port_span"])
 
 
 def environment(native: bool = False) -> dict[str, str]:
     env = dict(os.environ)
     _, port = workspace_identity(ROOT)
     selected_port = env.get("SYMPLE_HTTP_PORT", str(port))
-    if not selected_port.isdigit() or not 1024 <= int(selected_port) <= 65535:
-        raise ValueError("SYMPLE_HTTP_PORT must be a port between 1024 and 65535")
+    port_min = int(_NETWORK["port_min"])
+    port_max = int(_NETWORK["port_max"])
+    if not selected_port.isdigit() or not port_min <= int(selected_port) <= port_max:
+        raise ValueError(f"SYMPLE_HTTP_PORT must be a port between {port_min} and {port_max}")
     env.update({
         "SYMPLE_NATIVE": "1" if native else "0",
         "SYMPLE_HTTP_PORT": selected_port,
@@ -39,7 +50,8 @@ def environment(native: bool = False) -> dict[str, str]:
         "SYMPLE_GID": str(os.getgid()),
     })
     if not native:
-        recipe = (DEV / "images/php/Dockerfile").read_bytes()
+        dockerfile_rel = Path(_PATHS["php_dockerfile"]).relative_to("dev")
+        recipe = (DEV / dockerfile_rel).read_bytes()
         image_hash = hashlib.sha256(recipe).hexdigest()[:16]
         env["SYMPLE_PHP_IMAGE"] = f"symple-php:{image_hash}-{os.getuid()}-{os.getgid()}"
     return env
@@ -65,8 +77,9 @@ def prepare_image(env: dict[str, str]) -> None:
 
 def compose(arguments: list[str], env: dict[str, str], *, capture: bool = False):
     project, _ = workspace_identity(ROOT)
+    compose_rel = Path(_PATHS["compose_file"]).relative_to("dev")
     return run(["docker", "compose", "--project-directory", str(DEV),
-                "--project-name", project, "--file", str(DEV / "compose.yaml"),
+                "--project-name", project, "--file", str(DEV / compose_rel),
                 *arguments], env=env, capture=capture)
 
 
@@ -131,13 +144,16 @@ def prepare(env: dict[str, str], native: bool, *, assets: bool = True) -> None:
 
 
 def readiness(env: dict[str, str]) -> None:
-    url = "http://127.0.0.1:" + env["SYMPLE_HTTP_PORT"] + "/health"
+    host = str(_NETWORK["host"])
+    health_path = str(_NETWORK["health_path"])
+    health_body = str(_NETWORK["health_body"]).encode()
+    url = f"http://{host}:" + env["SYMPLE_HTTP_PORT"] + health_path
     # A public proxy must not decide whether a loopback application is ready.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(url, timeout=5) as response:
-        if response.status != 200 or response.read(256) != b"symple-ready":
+    with opener.open(url, timeout=int(_TIMEOUTS["readiness_seconds"])) as response:
+        if response.status != 200 or response.read(256) != health_body:
             raise ValueError("The development application's health response is not valid")
-    print(json.dumps({"status": "ready", "application": str(APP), "url": url.removesuffix("/health")}))
+    print(json.dumps({"status": "ready", "application": str(APP), "url": url.removesuffix(health_path)}))
 
 
 def main(arguments=None) -> int:
@@ -165,13 +181,13 @@ def main(arguments=None) -> int:
         if args.native:
             raise ValueError("Use --native prepare followed by --native serve; native serving runs in the foreground")
         prepare(env, False)
-        compose(["up", "--detach", "--wait", "--wait-timeout", "90"], env)
+        compose(["up", "--detach", "--wait", "--wait-timeout", str(int(_TIMEOUTS["compose_wait_seconds"]))], env)
         check_running_image(env)
         readiness(env)
     elif args.command == "serve":
         if not args.native:
             raise ValueError("serve is the native foreground command; use up for FrankenPHP")
-        run(native_command(["php", "-S", "127.0.0.1:" + env["SYMPLE_HTTP_PORT"],
+        run(native_command(["php", "-S", f"{_NETWORK['host']}:" + env["SYMPLE_HTTP_PORT"],
                             "-t", "public", "public/index.php"]), cwd=APP, env=env)
     elif args.command == "status":
         if not args.native:

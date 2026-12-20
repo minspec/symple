@@ -26,8 +26,10 @@ jobs:
             test: ${{ steps.classify.outputs.test }}
             harness: ${{ steps.classify.outputs.harness }}
             archive_consumer: ${{ steps.classify.outputs.archive_consumer }}
+            providers: ${{ steps.classify.outputs.providers }}
             classification: ${{ steps.classify.outputs.classification }}
             reason: ${{ steps.classify.outputs.reason }}
+            providers_reason: ${{ steps.classify.outputs.providers_reason }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -94,8 +96,10 @@ jobs:
             - name: Verify generated command and configuration guides
               run: composer run docs:check
 
-            - name: Check Python syntax
-              run: python3 -m py_compile dev/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
+            - name: Check Python syntax and configuration graph
+              run: |
+                  python3 -m py_compile dev/*.py dev/testkit/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
+                  python3 dev/conf_graph.py --validate
 
             - name: Cache pinned actionlint and ShellCheck binaries
               id: ci-tools-cache
@@ -346,7 +350,7 @@ jobs:
                       exit "$launch_status"
                   fi
                   watch_status=0
-                  python3 "$harness" watch "$run_dir" || watch_status=$?
+                  python3 dev/tests/test_live_consumer.py --observe "$run_dir" || watch_status=$?
                   if (( watch_status == 0 && using_shm )) && [[ $run_dir == /dev/shm/symple-lifecycle-* ]]; then
                       rm -rf "$run_dir"
                   fi
@@ -374,6 +378,8 @@ jobs:
                   REASON: ${{ needs.changes.outputs.reason }}
                   SELECT_HARNESS: ${{ needs.changes.outputs.harness }}
                   SELECT_ARCHIVE_CONSUMER: ${{ needs.changes.outputs.archive_consumer }}
+                  SELECT_PROVIDERS: ${{ needs.changes.outputs.providers }}
+                  PROVIDERS_REASON: ${{ needs.changes.outputs.providers_reason }}
                   LINT: ${{ needs.lint.result }}
                   TEST: ${{ needs.test.result }}
                   WEBSITE: ${{ needs.website.result }}
@@ -420,6 +426,7 @@ jobs:
                       echo "| \`website\` | always | \`${WEBSITE:-unknown}\` | ${website_status} |"
                       echo "| \`harness\` | \`${SELECT_HARNESS:-unknown}\` | \`${HARNESS:-unknown}\` | ${harness_status} |"
                       echo "| \`archive-consumer\` | \`${SELECT_ARCHIVE_CONSUMER:-unknown}\` | \`${ARCHIVE_CONSUMER:-unknown}\` | ${archive_status} |"
+                      echo "| \`providers\` (separate workflow) | \`${SELECT_PROVIDERS:-unknown}\` | ${PROVIDERS_REASON:-unknown} | advisory |"
                   } >> "$GITHUB_STEP_SUMMARY"
 
                   test "$CHANGES" = success

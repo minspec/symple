@@ -93,6 +93,8 @@ class LifecycleHarnessTest(unittest.TestCase):
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(HARNESS, self.script)
         shutil.copyfile(HARNESS.with_name("lifecycle_events.py"), self.script.with_name("lifecycle_events.py"))
+        shutil.copyfile(HARNESS.with_name("conf_graph.py"), self.script.with_name("conf_graph.py"))
+        shutil.copytree(HARNESS.with_name("conf"), self.checkout / "dev/conf")
         suite = self.checkout / "tools/check-package.py"
         suite.parent.mkdir()
         suite.write_text(SHORT_SUITE)
