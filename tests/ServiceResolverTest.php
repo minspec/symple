@@ -7,8 +7,7 @@ namespace Minspec\Symple\Tests;
 use Minspec\Symple\Console\Application;
 use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
-use Minspec\Symple\Preparation\PreparationSnapshot;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -77,7 +76,9 @@ final class ServiceResolverTest extends TestCase
         $data = $cli['data'];
         self::assertTrue($data['found']);
         self::assertTrue($data['complete']);
-        self::assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $data['preparation_generation']);
+        self::assertIsString($data['preparation_generation']);
+        self::assertSame(64, strlen($data['preparation_generation']));
+        self::assertTrue(ctype_xdigit($data['preparation_generation']) && strtolower($data['preparation_generation']) === $data['preparation_generation']);
         self::assertSame('App\\LegacyContract', $data['query']);
         self::assertSame('App\\LocalGateway', $data['service_id']);
         self::assertSame('App\\LocalGateway', $data['resolved_class']);
@@ -173,107 +174,55 @@ final class ServiceResolverTest extends TestCase
 
     private function writePreparedProject(string $stateDir = '.symple', bool $publishArtifacts = true): void
     {
-        $composer = [
-            'name' => 'fixture/consumer',
-            'autoload' => ['psr-4' => ['App\\' => 'src/']],
-        ];
-        if ('.symple' !== $stateDir) {
-            $composer['extra'] = ['symple' => ['state-dir' => $stateDir]];
-        }
-        $files = [
-            'composer.json' => json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
-            'composer.lock' => "{}\n",
-            'bin/console' => "<?php // fixture\n",
-            'src/Consumer.php' => "<?php namespace App; final class Consumer {}\n",
-            'config/services.yaml' => "services: {}\n",
-            'mago.toml' => sprintf("extends = [\"%s/mago/config.toml\"]\n", $stateDir),
-            'vendor/autoload.php' => "<?php // fixture autoload\n",
-            'vendor/composer/installed.json' => json_encode(['packages' => [
-                ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-                ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-            ]], JSON_THROW_ON_ERROR),
-            'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php // sdk\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php // wiring\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php // exporter\n",
-        ];
-        foreach ($files as $relative => $content) {
-            $path = $this->root.'/'.$relative;
-            if (!is_dir(dirname($path))) {
-                mkdir(dirname($path), 0777, true);
-            }
-            file_put_contents($path, $content);
-        }
+        $fixture = (new PreparedWorkspaceFixture($this->root, $stateDir))
+            ->writeBaseSkeleton('fixture/consumer')
+            ->writeFiles([
+                'src/Consumer.php' => "<?php namespace App; final class Consumer {}\n",
+                'config/services.yaml' => "services: {}\n",
+            ]);
 
         if (!$publishArtifacts) {
             return;
         }
 
-        foreach (SymfonyPreparation::configurationFiles('vendor', $stateDir) as $relative => $content) {
-            $path = $this->root.'/'.$relative;
-            if (!is_dir(dirname($path))) {
-                mkdir(dirname($path), 0777, true);
-            }
-            file_put_contents($path, $content);
-        }
-
-        $paths = PreparationSnapshot::pathsFor($stateDir);
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig($stateDir));
-
-        $reference = json_encode([
-            'schema_version' => '3',
-            'environment' => 'dev',
-            'scope' => 'compiled_container_autowiring',
-            'definitions' => [
-                'App\\Consumer' => [
-                    'class' => 'App\\Consumer',
-                    'arguments' => ['App\\Contract'],
-                    'tags' => [],
+        $fixture->publishPrepared(
+            container: [
+                'definitions' => [
+                    'App\\Consumer' => [
+                        'class' => 'App\\Consumer',
+                        'arguments' => ['App\\Contract'],
+                        'tags' => [],
+                    ],
+                    'App\\LocalGateway' => [
+                        'class' => 'App\\LocalGateway',
+                        'arguments' => ['app.clock'],
+                        'tags' => ['kernel.event_listener' => [['event' => 'kernel.request', 'method' => 'onRequest']]],
+                    ],
+                    'app.clock' => [
+                        'class' => 'App\\SystemClock',
+                        'arguments' => [],
+                        'tags' => [],
+                    ],
+                    'app.worker.a' => [
+                        'class' => 'App\\SharedWorker',
+                        'arguments' => [],
+                        'tags' => [],
+                    ],
+                    'app.worker.b' => [
+                        'class' => 'App\\SharedWorker',
+                        'arguments' => [],
+                        'tags' => [],
+                    ],
                 ],
-                'App\\LocalGateway' => [
-                    'class' => 'App\\LocalGateway',
-                    'arguments' => ['app.clock'],
-                    'tags' => ['kernel.event_listener' => [['event' => 'kernel.request', 'method' => 'onRequest']]],
+                'aliases' => [
+                    'App\\Contract' => 'App\\LocalGateway',
+                    'App\\LegacyContract' => 'App\\Contract',
                 ],
-                'app.clock' => [
-                    'class' => 'App\\SystemClock',
-                    'arguments' => [],
-                    'tags' => [],
-                ],
-                'app.worker.a' => [
-                    'class' => 'App\\SharedWorker',
-                    'arguments' => [],
-                    'tags' => [],
-                ],
-                'app.worker.b' => [
-                    'class' => 'App\\SharedWorker',
-                    'arguments' => [],
-                    'tags' => [],
-                ],
+                'source_sha256' => str_repeat('a', 64),
             ],
-            'aliases' => [
-                'App\\Contract' => 'App\\LocalGateway',
-                'App\\LegacyContract' => 'App\\Contract',
-            ],
-            'source_sha256' => str_repeat('a', 64),
-        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        file_put_contents($this->root.'/'.$paths['reference'], $reference);
-
-        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor', null, $stateDir, 'mago.toml');
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('b', 32),
-            'prepared_at' => '2026-01-01T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => hash('sha256', $reference),
-            'inputs_sha256' => $snapshot['sha256'],
-            'input_files' => $snapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+            publishGraph: false,
+            preparationId: str_repeat('b', 32),
+            preparedAt: '2026-01-01T00:00:00+00:00',
+        );
     }
 }

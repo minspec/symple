@@ -1,6 +1,7 @@
 """Host-independent unit tests for `symple-php-domain` (must run with zero Serena imports)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -92,6 +93,12 @@ class PhpDomainTest(unittest.TestCase):
         }))
         (self.root / "src/Controller").mkdir(parents=True, exist_ok=True)
         (self.root / "templates").mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def assertRaisesMessage(self, exc_type, expected_substring: str):
+        with self.assertRaises(exc_type) as ctx:
+            yield
+        self.assertIn(expected_substring, str(ctx.exception))
 
     def test_domain_imports_without_serena_or_solidlsp(self):
         for forbidden in ("serena", "solidlsp"):
@@ -270,7 +277,7 @@ class PhpDomainTest(unittest.TestCase):
         self.make_symfony_workspace()
         (self.root / "src/Controller/ProbeController.php").write_text("<?php\n")
         provider = SymfonyDiagnosticsProvider(binary="/nonexistent/symfony-lsp")
-        with self.assertRaisesRegex(IncompleteAnalysisError, "unavailable"):
+        with self.assertRaisesMessage(IncompleteAnalysisError, "unavailable"):
             compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
@@ -309,7 +316,7 @@ class PhpDomainTest(unittest.TestCase):
                  [], 12, symfony_json_payload(diagnostics=[sf_diag], complete=False, project_complete=False,
                                               errors=[{"category": "operational", "message": "Kernel failed to boot."}]), ""
              )):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "Kernel failed to boot"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "Kernel failed to boot"):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
@@ -333,7 +340,7 @@ class PhpDomainTest(unittest.TestCase):
              patch("symple_php_domain.symfony.subprocess.run", return_value=subprocess.CompletedProcess(
                  [], 0, symfony_json_payload(mode="source-only"), ""
              )):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "Source-only"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "Source-only"):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
@@ -367,7 +374,7 @@ class PhpDomainTest(unittest.TestCase):
 
         with patch.object(provider, "_resolve_binary", return_value="/fake/symfony-lsp"), \
              patch("symple_php_domain.symfony.subprocess.run", side_effect=mutating_run):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "changed"):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
@@ -381,7 +388,7 @@ class PhpDomainTest(unittest.TestCase):
         self.make_symfony_workspace()
         (self.root / "src/Controller/ProbeController.php").write_text("<?php\n")
         provider = SymfonyDiagnosticsProvider(binary="/fake/symfony-lsp")
-        with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
+        with self.assertRaisesMessage(RuntimeError, "--trust-project-code"):
             compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
@@ -482,7 +489,7 @@ class PhpDomainTest(unittest.TestCase):
 
         with patch.object(provider, "_resolve_binary", return_value="/fake/symfony-lsp"), \
              patch("symple_php_domain.symfony.subprocess.run", side_effect=mutating_project_run):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "changed"):
                 provider.check_project(
                     self.root,
                     ["src/Controller", "templates/*.twig"],
@@ -547,12 +554,12 @@ class PhpDomainTest(unittest.TestCase):
 
         # Unprepared fails closed.
         with patch("symple_php_domain.container.preparation_generation", return_value=None):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "not prepared"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "not prepared"):
                 resolve_service_binding(self.root, "App\\Contract", trust_project_code=True)
 
         # Mid-read generation change fails closed.
         with patch("symple_php_domain.container.preparation_generation", side_effect=["a" * 64, "b" * 64]):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "changed"):
                 resolve_service_binding(self.root, "App\\Contract", trust_project_code=True)
 
     def test_symfony_graph_queries_nodes_neighbors_impact_and_fails_closed(self):
@@ -639,10 +646,10 @@ class PhpDomainTest(unittest.TestCase):
 
         # Fail closed when unprepared or when preparation changes mid-read.
         with patch("symple_php_domain.graph.preparation_generation", return_value=None):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "not prepared"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "not prepared"):
                 graph_summary(self.root, trust_project_code=True)
         with patch("symple_php_domain.graph.preparation_generation", side_effect=["a" * 64, "b" * 64]):
-            with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
+            with self.assertRaisesMessage(IncompleteAnalysisError, "changed"):
                 resolve_graph_node(self.root, "route:app_home", trust_project_code=True)
 
         # Input validation (including negative depth, invalid limits, and truncation).
@@ -747,7 +754,7 @@ class PhpDomainTest(unittest.TestCase):
         self.assertNotIn("Third body.", dups_after)
         self.assertIn("Second suffixed.", dups_after)
 
-        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+        with self.assertRaisesMessage(ValueError, "Ambiguous"):
             replace_doc_section(self.root, "docs/DUPS.md", "Overview", "Should fail.")
 
     def test_docs_ast_ignores_multiline_html_comments_in_outline_links_and_edits(self):

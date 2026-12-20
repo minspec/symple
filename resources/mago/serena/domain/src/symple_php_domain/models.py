@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-ProviderState = Literal["ready", "not_applicable", "source_only", "incomplete", "unavailable"]
+ProviderState = Literal["ready", "not_applicable", "source_only", "incomplete", "unknown", "unavailable"]
 
 SEVERITY_BY_NAME: dict[str, int] = {
     "error": 1,
@@ -65,6 +65,17 @@ class Diagnostic:
         if self.provenance:
             data["provenance"] = dict(self.provenance)
         return data
+
+
+@dataclass(frozen=True)
+class DiagnosticsObservation:
+    """Versioned diagnostics publication distinguishing confirmed empty from unconfirmed/stale."""
+
+    diagnostics: tuple[Diagnostic, ...] = ()
+    completeness: Literal["complete", "partial", "unknown", "unavailable"] = "complete"
+    document_version: int | None = None
+    published_version: int | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True)

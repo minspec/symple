@@ -20,7 +20,7 @@ final class SymfonyGraph
     ];
     public const VALID_DIRECTIONS = ['in', 'out', 'both'];
 
-    private const KIND_PRIORITY = [
+    public const KIND_PRIORITY = [
         'route' => 0,
         'template' => 1,
         'component' => 2,
@@ -28,8 +28,8 @@ final class SymfonyGraph
         'event' => 4,
         'command' => 5,
         'message' => 6,
-        'entity' => 7,
-        'workflow' => 8,
+        'workflow' => 7,
+        'entity' => 8,
         'form' => 9,
         'permission' => 10,
         'firewall' => 11,
@@ -37,10 +37,10 @@ final class SymfonyGraph
         'config' => 13,
         'parameter' => 14,
         'env_var' => 15,
-        'test' => 16,
-        'attribute' => 17,
-        'service' => 18,
-        'symbol' => 19,
+        'attribute' => 16,
+        'service' => 17,
+        'symbol' => 18,
+        'test' => 19,
     ];
 
     private readonly PreparationSnapshot $snapshot;
@@ -329,6 +329,8 @@ final class SymfonyGraph
                 'action' => 'node',
                 'query' => $query,
                 'found' => false,
+                'ambiguous' => false,
+                'candidates' => [],
                 'complete' => true,
                 'graph_complete' => $graphComplete,
                 'incomplete_files_count' => count($incompleteFiles),
@@ -359,6 +361,8 @@ final class SymfonyGraph
         ));
         $docRefs = $includeDocs ? $this->docsIndex->referencesForTargets($root, [$resolvedId]) : [];
 
+        $allCandidates = [$resolvedId, ...$relatedIds];
+
         return [
             'status' => 'completed',
             'summary' => sprintf(
@@ -370,6 +374,8 @@ final class SymfonyGraph
             'action' => 'node',
             'query' => $query,
             'found' => true,
+            'ambiguous' => count($allCandidates) > 1,
+            'candidates' => $allCandidates,
             'complete' => true,
             'graph_complete' => $graphComplete,
             'incomplete_files_count' => count($incompleteFiles),
@@ -423,6 +429,8 @@ final class SymfonyGraph
                 'depth' => $depth,
                 'edge_kinds' => $edgeKinds,
                 'found' => false,
+                'ambiguous' => false,
+                'candidates' => [],
                 'complete' => true,
                 'graph_complete' => $graphComplete,
                 'incomplete_files_count' => count($incompleteFiles),
@@ -520,6 +528,8 @@ final class SymfonyGraph
         ));
         $docRefs = $includeDocs ? $this->docsIndex->referencesForTargets($root, array_keys($visited)) : [];
 
+        $allCandidates = [$rootId, ...$relatedIds];
+
         return [
             'status' => 'completed',
             'summary' => sprintf(
@@ -537,6 +547,8 @@ final class SymfonyGraph
             'depth' => $depth,
             'edge_kinds' => $edgeKinds,
             'found' => true,
+            'ambiguous' => count($allCandidates) > 1,
+            'candidates' => $allCandidates,
             'complete' => true,
             'graph_complete' => $graphComplete,
             'incomplete_files_count' => count($incompleteFiles),

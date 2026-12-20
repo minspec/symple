@@ -28,6 +28,7 @@ _EXCLUDED_DIRS: frozenset[str] = frozenset({
 _SEMANTIC_KINDS: frozenset[str] = frozenset({
     "service", "symbol", "route", "template", "event", "command", "message",
     "attribute", "entity", "permission", "form", "component", "config", "parameter",
+    "translation", "stimulus", "workflow", "firewall", "env_var", "test",
 })
 
 
@@ -608,6 +609,10 @@ def _semantic_tokens(target: str) -> list[str]:
                 raw_tokens.append(cfg_file)
                 if cfg_key:
                     raw_tokens.append(cfg_key)
+            if kind == "translation" and ":" in name:
+                _, tr_key = name.split(":", 1)
+                if tr_key:
+                    raw_tokens.append(tr_key)
             if "::" in name:
                 cls, meth = name.split("::", 1)
                 raw_tokens.append(cls)

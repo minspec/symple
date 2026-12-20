@@ -29,6 +29,9 @@ of regex grep or line/character offsets.
        references, orphan surfaces, untested keystones, doc drift, dependency cycles, leaky architecture,
        CSP inline styles, undeclared env vars, plus custom `<state_dir>/mago/invariants.json` rules).
      - `s.intel.domains()`, `s.intel.trace(node_id)`, `s.intel.evolution()`, and `s.intel.invariants(check=True)`.
+     - `s.intel.overlay(buffers)`, `s.intel.drift(buffers)`, and `s.intel.calibrate()` — compose multi-plane
+       truth (`buffer | disk | compiled | runtime`) with explicit blind spots and shared budgets, surface
+       live cross-plane divergence for unsaved edits without touching disk, and audit observer calibration.
      - `s.intel.simulate(targets)` — run BEFORE editing a node ID or file path to see impacted layers,
        exact `required_tests`, untested impacted nodes, security impact, affected docs, and dynamic warnings.
    - **Transactional cross-layer refactoring (`s.intel.rename_*` / `symple refactor` / `symple_refactor`)**:

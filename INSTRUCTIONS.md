@@ -21,9 +21,10 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
   - After preparing Symfony facts in application PHP (`vendor/bin/symple prepare --trust-project-code`, which
     also snapshots the bounded evolution ledger), start with `vendor/bin/symple intel briefing --format=json`,
     `symple_intel`, or `s.intel.briefing()` to see the detected ecosystem, bounded contexts, keystones, 12
-    cross-plane anomalies, and temporal deltas; use `intel simulate` / `s.intel.simulate(...)` before editing
-    and `vendor/bin/symple refactor ...` / `symple_refactor` / `s.intel.rename_*` for AST-verified cross-layer
-    renames across PHP, Twig, YAML, and Markdown.
+    cross-plane anomalies, and temporal deltas; use `intel overlay` / `intel drift` / `s.intel.overlay(buffers=...)`
+    to evaluate unsaved in-memory edits across Buffer, Disk, Compiled, and Runtime planes without touching disk,
+    `intel simulate` / `s.intel.simulate(...)` before editing, and `vendor/bin/symple refactor ...` /
+    `symple_refactor` / `s.intel.rename_*` for receiver-typed, journaled AST-verified cross-layer renames.
   - Traverse all 20 semantic node kinds (services, PHP symbols, routes, templates, events, commands, messages,
     attributes, entities, permissions, forms, components, config, parameters, translations, Stimulus controllers,
     workflows, firewalls, env var names, tests) and live doc cross-references through `vendor/bin/symple graph`,

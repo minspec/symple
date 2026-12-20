@@ -5,7 +5,13 @@ import hashlib
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .models import Diagnostic, FileDiagnosticsReport, IncompleteAnalysisError, ProviderStatus
+from .models import (
+    Diagnostic,
+    DiagnosticsObservation,
+    FileDiagnosticsReport,
+    IncompleteAnalysisError,
+    ProviderStatus,
+)
 from .symfony import SymfonyDiagnosticsProvider, normalize_relative_path
 
 
@@ -29,7 +35,7 @@ def compose_file_diagnostics(
     workspace_root: Path,
     relative_path: str,
     *,
-    mago_supplier: Callable[[str], Sequence[Diagnostic]] | None = None,
+    mago_supplier: Callable[[str], Sequence[Diagnostic] | DiagnosticsObservation | None] | None = None,
     symfony_provider: SymfonyDiagnosticsProvider | None = None,
     trust_project_code: Any = False,
     source_only: bool = False,
@@ -60,9 +66,76 @@ def compose_file_diagnostics(
                 )
             )
         else:
-            mago_findings = tuple(mago_supplier(normalized))
-            combined.extend(mago_findings)
-            providers.append(ProviderStatus(provider="mago", state="ready", complete=True, mode="lsp"))
+            raw_mago = mago_supplier(normalized)
+            if raw_mago is None:
+                providers.append(
+                    ProviderStatus(
+                        provider="mago",
+                        state="unknown",
+                        complete=False,
+                        mode="lsp",
+                        reason="Mago diagnostics supplier returned no publication for the current document.",
+                    )
+                )
+            elif isinstance(raw_mago, DiagnosticsObservation):
+                combined.extend(raw_mago.diagnostics)
+                version_missing = (
+                    raw_mago.document_version is not None and raw_mago.published_version is None
+                )
+                version_stale = (
+                    raw_mago.document_version is not None
+                    and raw_mago.published_version is not None
+                    and raw_mago.published_version != raw_mago.document_version
+                )
+                if raw_mago.completeness == "unavailable":
+                    providers.append(
+                        ProviderStatus(
+                            provider="mago",
+                            state="unavailable",
+                            complete=False,
+                            mode="lsp",
+                            reason=raw_mago.reason or "Mago diagnostics provider is unavailable.",
+                        )
+                    )
+                elif raw_mago.completeness == "unknown" or version_missing or version_stale:
+                    reason = raw_mago.reason
+                    if not reason:
+                        if version_stale:
+                            reason = (
+                                f"Mago diagnostics publication is stale "
+                                f"(published v{raw_mago.published_version}, document v{raw_mago.document_version})."
+                            )
+                        elif version_missing:
+                            reason = (
+                                f"No Mago diagnostics publication observed for document v{raw_mago.document_version}."
+                            )
+                        else:
+                            reason = "Mago diagnostics completeness is unknown."
+                    providers.append(
+                        ProviderStatus(
+                            provider="mago",
+                            state="unknown",
+                            complete=False,
+                            mode="lsp",
+                            reason=reason,
+                        )
+                    )
+                elif raw_mago.completeness == "partial":
+                    providers.append(
+                        ProviderStatus(
+                            provider="mago",
+                            state="incomplete",
+                            complete=False,
+                            mode="lsp",
+                            reason=raw_mago.reason or "Mago diagnostics observation is partial.",
+                        )
+                    )
+                else:
+                    providers.append(ProviderStatus(provider="mago", state="ready", complete=True, mode="lsp"))
+            else:
+                mago_findings = tuple(raw_mago)
+                combined.extend(mago_findings)
+                providers.append(ProviderStatus(provider="mago", state="ready", complete=True, mode="lsp"))
     else:
         providers.append(
             ProviderStatus(

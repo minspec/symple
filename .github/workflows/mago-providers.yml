@@ -6,7 +6,18 @@ on:
             - resources/mago/**
             - bin/symple-mago
             - src/Preparation/**
+            - src/Contract/**
+            - src/Engine/**
+            - src/Adapter/**
             - src/SymfonyPreparation.php
+            - src/SymfonyGraph.php
+            - src/SymfonyGraphBuilder.php
+            - src/ServiceResolver.php
+            - src/ApplicationIntelligence.php
+            - src/CrossLayerRefactor.php
+            - src/DocsIndex.php
+            - src/AstQuery.php
+            - src/BrowserDiagnostics.php
             - src/EnvironmentSetup.php
             - src/EnvironmentStatus.php
             - src/SetupOwnership.php
@@ -17,6 +28,7 @@ on:
             - dev/environment_acceptance.py
             - dev/tests/test_mago.py
             - dev/tests/test_php_domain.py
+            - dev/tests/test_ports_and_contracts.py
             - dev/tests/test_serena_provider.py
             - dev/tests/test_verify.py
             - tools/check-package.py

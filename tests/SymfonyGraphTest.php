@@ -9,7 +9,7 @@ use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\SymfonyGraphBuilder;
-use Minspec\Symple\SymfonyPreparation;
+use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -668,48 +668,16 @@ TWIG;
     private function writePreparedGraphProject(): void
     {
         $this->writeApplicationSources();
-        foreach (SymfonyPreparation::configurationFiles() as $relative => $content) {
-            $path = $this->root.'/'.$relative;
-            if (!is_dir(dirname($path))) {
-                mkdir(dirname($path), 0777, true);
-            }
-            file_put_contents($path, $content);
-        }
-        $paths = PreparationSnapshot::pathsFor();
-        file_put_contents($this->root.'/'.$paths['config'], PreparationSnapshot::activeConfig());
-
-        $container = $this->sampleContainerReference();
-        $referenceBytes = json_encode($container, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
-        file_put_contents($this->root.'/'.$paths['reference'], $referenceBytes);
-
-        $graphBytes = PreparationSnapshot::json((new SymfonyGraphBuilder())->build(
-            $this->root,
-            $container,
-            $this->sampleRoutes(),
-            $this->sampleEvents(),
-            $this->sampleMessenger(),
-            $this->sampleTwigDebug(),
-        ));
-        file_put_contents($this->root.'/'.$paths['graph'], $graphBytes);
-
-        $snapshot = (new PreparationSnapshot())->snapshot($this->root, 'vendor');
-        $manifest = [
-            'schema' => 1,
-            'state' => 'ready',
-            'enabled' => true,
-            'preparation_id' => str_repeat('c', 32),
-            'prepared_at' => '2026-01-01T00:00:00+00:00',
-            'environment' => 'dev',
-            'debug' => true,
-            'vendor_directory' => 'vendor',
-            'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => hash('sha256', $referenceBytes),
-            'graph_sha256' => hash('sha256', $graphBytes),
-            'inputs_sha256' => $snapshot['sha256'],
-            'input_files' => $snapshot['files'],
-        ];
-        file_put_contents($this->root.'/'.$paths['manifest'], PreparationSnapshot::json($manifest));
+        (new PreparedWorkspaceFixture($this->root))->publishPrepared(
+            container: $this->sampleContainerReference(),
+            publishGraph: true,
+            routes: $this->sampleRoutes(),
+            events: $this->sampleEvents(),
+            messenger: $this->sampleMessenger(),
+            twigDebug: $this->sampleTwigDebug(),
+            preparationId: str_repeat('c', 32),
+            preparedAt: '2026-01-01T00:00:00+00:00',
+        );
     }
 
     /** @return array<string, mixed> */

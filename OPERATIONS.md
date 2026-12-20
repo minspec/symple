@@ -352,13 +352,14 @@ Inspect the selected application metadata and extra.symple configuration.
 
 ### `intel`
 
-Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, temporal evolution ledger, and invariant gates.
+Whole-application intelligence: architectural briefing, 12 cross-plane proactive anomaly detectors, bounded-context domain clustering, end-to-end execution traces, pre-flight change simulation, multi-plane overlay/drift/calibration, temporal evolution ledger, and invariant gates.
 
-- `[<action>]` — briefing, anomalies, domains, trace, simulate, evolution, or invariants
+- `[<action>]` — briefing, anomalies, domains, trace, simulate, evolution, invariants, overlay, drift, or calibrate
 - `[<query>]` — Target semantic node ID or file path (for trace or simulate)
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
 - `[--targets TARGETS]` — Comma-separated semantic node IDs or project-relative file paths for simulate
+- `[--buffers BUFFERS]` — JSON object mapping project-relative paths to unsaved buffer contents (for overlay, drift, or calibrate)
 - `[--severity SEVERITY]` — Filter anomalies by severity: high, medium, or low
 - `[--category CATEGORY]` — Filter anomalies by category (e.g. unprotected_mutating_route, stateful_service_mutation, doc_drift, dependency_cycle)
 - `[--depth DEPTH]` — Traversal depth (1–6; defaults to 6 for trace, 3 for simulate)

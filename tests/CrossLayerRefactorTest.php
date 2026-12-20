@@ -56,11 +56,36 @@ PHP,
 <?php
 declare(strict_types=1);
 namespace App\Tests;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 final class OrderControllerTest
 {
-    public function run(object $router): string
+    public function run(UrlGeneratorInterface $router): string
     {
         return $router->generate('order_checkout');
+    }
+}
+PHP,
+            'src/Report/ReportGenerator.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Report;
+final class ReportGenerator
+{
+    public function generate(string $reportKey): string
+    {
+        return $reportKey;
+    }
+}
+PHP,
+            'src/Report/BillingReport.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Report;
+final class BillingReport
+{
+    public function renderReport(ReportGenerator $reports): string
+    {
+        return $reports->generate('order_checkout');
     }
 }
 PHP,
@@ -133,6 +158,10 @@ MD,
 
         $testAfter = (string) file_get_contents($this->root.'/tests/OrderControllerTest.php');
         self::assertStringContainsString("generate('billing_checkout')", $testAfter);
+
+        $reportAfter = (string) file_get_contents($this->root.'/src/Report/BillingReport.php');
+        self::assertStringContainsString("->generate('order_checkout')", $reportAfter);
+        self::assertStringNotContainsString('billing_checkout', $reportAfter);
 
         $twigAfter = (string) file_get_contents($this->root.'/templates/order/nav.html.twig');
         self::assertStringContainsString("{# path('order_checkout') must never be rewritten inside comments #}", $twigAfter);
@@ -247,6 +276,7 @@ PHP,
 <?php
 declare(strict_types=1);
 namespace App\Service;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final class LimitService
 {
@@ -257,7 +287,7 @@ final class LimitService
         private readonly int $mirror,
     ) {}
 
-    public function read(object $controller): mixed
+    public function read(AbstractController $controller): mixed
     {
         return $controller->getParameter('app.order_limit');
     }
@@ -484,6 +514,75 @@ YAML,
         self::assertNotEmpty($toLink['data']['conflicts']);
         self::assertFileExists($this->root.'/templates/local.html.twig');
         self::assertFileDoesNotExist($outside.'/escaped.html.twig');
+    }
+
+    public function testAmbiguousUntypedObjectReceiverIsFlaggedAndRefusedInsteadOfSilentlyRewritten(): void
+    {
+        $this->writeFiles([
+            'src/Controller/OrderController.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Controller;
+use Symfony\Component\Routing\Attribute\Route;
+final class OrderController
+{
+    #[Route('/checkout', name: 'order_checkout')]
+    public function checkout(): void {}
+}
+PHP,
+            'src/Helper/MysteryHelper.php' => <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace App\Helper;
+final class MysteryHelper
+{
+    public function link(object $mystery): string
+    {
+        return $mystery->generate('order_checkout');
+    }
+}
+PHP,
+        ]);
+
+        // Preview MUST NOT plan a silent rewrite of MysteryHelper and MUST flag the ambiguous receiver!
+        $preview = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => false,
+        ]);
+        self::assertSame('completed', $preview['status']);
+        $plannedPaths = array_column($preview['data']['files'], 'path');
+        self::assertContains('src/Controller/OrderController.php', $plannedPaths);
+        self::assertNotContains('src/Helper/MysteryHelper.php', $plannedPaths);
+
+        $warningsAndConflicts = array_merge(
+            (array) ($preview['data']['dynamic_warnings'] ?? []),
+            (array) ($preview['data']['conflicts'] ?? []),
+            (array) ($preview['data']['blind_spots'] ?? []),
+        );
+        self::assertNotEmpty($warningsAndConflicts, 'Untyped object $mystery->generate() must be surfaced as an ambiguous receiver warning/conflict.');
+        $serialized = strtolower(json_encode($warningsAndConflicts, JSON_THROW_ON_ERROR));
+        self::assertStringContainsString('mysteryhelper.php', $serialized);
+        self::assertTrue(
+            str_contains($serialized, 'ambiguous') || str_contains($serialized, 'receiver'),
+            'Ambiguous untyped receiver must be explicitly explained rather than silently ignored.',
+        );
+
+        // Unacknowledged apply MUST refuse and leave every file untouched!
+        $refused = $this->operations->run('refactor', [
+            'project_root' => $this->root,
+            'action' => 'rename-route',
+            'from' => 'order_checkout',
+            'to' => 'billing_checkout',
+            'apply' => true,
+            'acknowledge_dynamic' => false,
+        ]);
+        self::assertSame('incomplete', $refused['status']);
+        self::assertFalse($refused['data']['applied']);
+        self::assertStringContainsString("name: 'order_checkout'", (string) file_get_contents($this->root.'/src/Controller/OrderController.php'));
+        self::assertStringContainsString("->generate('order_checkout')", (string) file_get_contents($this->root.'/src/Helper/MysteryHelper.php'));
     }
 
     /** @param array<string, string> $files */

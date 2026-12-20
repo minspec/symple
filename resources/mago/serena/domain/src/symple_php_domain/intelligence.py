@@ -200,6 +200,87 @@ def intel_invariants(
     )
 
 
+def _validate_buffers(buffers: dict[str, str] | None) -> str | None:
+    if buffers is None:
+        return None
+    if not isinstance(buffers, dict):
+        raise ValueError("Buffers must be a mapping of project-relative paths to string contents.")
+    cleaned: dict[str, str] = {}
+    for raw_path, content in buffers.items():
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError("Each buffer path must be a non-empty string.")
+        if not isinstance(content, str):
+            raise ValueError(f"Buffer content for {raw_path!r} must be a string.")
+        norm = raw_path.strip().replace("\\", "/")
+        if norm.startswith("/") or ".." in norm.split("/") or "\x00" in norm:
+            raise ValueError(f"Buffer path must stay inside the project root: {raw_path!r}")
+        cleaned[norm] = content
+    return json.dumps(cleaned, separators=(",", ":"))
+
+
+def intel_overlay(
+    workspace_root: Path,
+    *,
+    buffers: dict[str, str] | None = None,
+    trust_project_code: Any = False,
+    php_binary: str | None = None,
+) -> dict[str, Any]:
+    require_project_trust(trust_project_code)
+    encoded = _validate_buffers(buffers)
+    args = ["overlay"]
+    if encoded is not None:
+        args.append(f"--buffers={encoded}")
+    return _run_symple_command(
+        workspace_root,
+        "intel",
+        args,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+    )
+
+
+def intel_drift(
+    workspace_root: Path,
+    *,
+    buffers: dict[str, str] | None = None,
+    trust_project_code: Any = False,
+    php_binary: str | None = None,
+) -> dict[str, Any]:
+    require_project_trust(trust_project_code)
+    encoded = _validate_buffers(buffers)
+    args = ["drift"]
+    if encoded is not None:
+        args.append(f"--buffers={encoded}")
+    return _run_symple_command(
+        workspace_root,
+        "intel",
+        args,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+    )
+
+
+def intel_calibrate(
+    workspace_root: Path,
+    *,
+    buffers: dict[str, str] | None = None,
+    trust_project_code: Any = False,
+    php_binary: str | None = None,
+) -> dict[str, Any]:
+    require_project_trust(trust_project_code)
+    encoded = _validate_buffers(buffers)
+    args = ["calibrate"]
+    if encoded is not None:
+        args.append(f"--buffers={encoded}")
+    return _run_symple_command(
+        workspace_root,
+        "intel",
+        args,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+    )
+
+
 def refactor_cross_layer(
     workspace_root: Path,
     action: str,
@@ -228,9 +309,12 @@ def refactor_cross_layer(
 __all__ = [
     "intel_anomalies",
     "intel_briefing",
+    "intel_calibrate",
     "intel_domains",
+    "intel_drift",
     "intel_evolution",
     "intel_invariants",
+    "intel_overlay",
     "intel_simulate",
     "intel_trace",
     "refactor_cross_layer",
