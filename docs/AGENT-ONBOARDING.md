@@ -296,7 +296,7 @@ The standalone browser has its own private runtime. The bridge imports the separ
 test workspace that resolves that import from `.symple/browser.mjs`. For a disposable checkout
 without a package manifest, first run `npm --prefix "$PWD" init -y` in the application root.
 Check that `npm prefix` names the intended project. Install the runner as a development dependency
-(tested with 1.66.0), then install Chromium separately. Set `test_package` to the scoped package
+(tested with 1.66.1), then install Chromium separately. Set `test_package` to the scoped package
 name from the first import in `.symple/browser.mjs`.
 
 ```sh

@@ -624,10 +624,11 @@ final class HomeController
 }
 PHP,
             'vendor/autoload.php' => "<?php // fixture autoload\n",
-            'vendor/composer/installed.json' => json_encode(['packages' => [
-                ['name' => 'carthage-software/mago', 'version' => '1.61.0'],
-                ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => '1.3.1'],
-            ]], JSON_THROW_ON_ERROR),
+            'vendor/composer/installed.json' => json_encode(['packages' => array_map(
+                static fn (string $name, string $version): array => ['name' => $name, 'version' => $version],
+                array_keys(PreparationSnapshot::REQUIREMENTS),
+                array_values(PreparationSnapshot::REQUIREMENTS),
+            )], JSON_THROW_ON_ERROR),
             'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php // sdk\n",
             'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php // wiring\n",
             'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php // exporter\n",

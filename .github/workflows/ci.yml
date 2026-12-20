@@ -64,7 +64,7 @@ jobs:
                   fetch-depth: 0
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: intl, mbstring, pdo_sqlite, zip
@@ -96,10 +96,11 @@ jobs:
             - name: Verify generated command and configuration guides
               run: composer run docs:check
 
-            - name: Check Python syntax and configuration graph
+            - name: Check Python syntax, configuration graph, and dependency pins
               run: |
                   python3 -m py_compile dev/*.py dev/testkit/*.py dev/tests/*.py tools/*.py scripts/*.py tests/*.py resources/mago/serena/*.py
                   python3 dev/conf_graph.py --validate
+                  python3 tools/sync-deps.py --check
 
             - name: Cache pinned actionlint and ShellCheck binaries
               id: ci-tools-cache
@@ -163,7 +164,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: intl, mbstring, pdo_sqlite, zip
@@ -204,7 +205,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: mbstring
@@ -241,7 +242,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: intl, mbstring, pdo_sqlite, zip
@@ -291,7 +292,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+            - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
                   php-version: '8.4'
                   extensions: intl, mbstring, pdo_sqlite, zip

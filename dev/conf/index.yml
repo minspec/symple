@@ -30,14 +30,44 @@ nodes:
       - fail-closed
     exported: false
 
+  - id: conf.deps.pins
+    path: dev/conf/deps/pins.yml
+    category: deps
+    title: Repository-wide dependency, container, tool, and GitHub Action pins
+    description: >-
+      Single source of truth for exact Composer provider pins, npm/Playwright
+      pins, Docker image digests, provider tags, CI tool hashes, and GitHub
+      Action SHAs synchronized and verified by tools/sync-deps.py.
+    depends_on: []
+    consumers:
+      - tools/sync-deps.py
+      - tools/validate-composer.py
+      - dev/environment_acceptance.py
+      - dev/tests/test_serena_provider.py
+    enforced_by:
+      - dev/tests/test_deps_pins.py
+      - dev/tests/test_config_graph.py
+    ci_lanes:
+      - lint
+      - harness
+      - providers
+    tags:
+      - deps
+      - pins
+      - docker
+      - actions
+      - security
+    exported: false
+
   - id: conf.packaging.archive
     path: dev/conf/packaging/archive.yml
     category: packaging
     title: Shipped Composer archive containment and consumer defaults
     description: >-
       Allowlist and denylist for exported Composer archives, native provider
-      version pins, Mate tool inventory, and consumer acceptance fixture rules.
-    depends_on: []
+      allowlist, Mate tool inventory, and consumer acceptance fixture rules.
+    depends_on:
+      - conf.deps.pins
     consumers:
       - tools/check-package.py
       - tools/validate-composer.py
@@ -217,6 +247,7 @@ nodes:
       targets, and CI lanes so missing obligations fail visibly.
     depends_on:
       - conf.ci.lanes
+      - conf.deps.pins
       - conf.packaging.archive
       - conf.harness.runtime
       - conf.contracts.resolution
