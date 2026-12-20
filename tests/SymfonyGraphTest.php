@@ -280,6 +280,68 @@ final class SymfonyGraphTest extends TestCase
         self::assertSame('invalid_input', json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR)['error']['type']);
     }
 
+    public function testGraphRejectsNegativeDepthAndInvalidLimitAcrossAllConsumersAndTruncatesCleanly(): void
+    {
+        $this->writePreparedGraphProject();
+        $tester = new CommandTester((new Application($this->operations))->find('graph'));
+        $mate = new Capabilities($this->operations, $this->root);
+
+        // 1. Negative depth MUST fail with invalid_input across Operations, CLI, and Mate.
+        $opNegDepth = $this->operations->run('graph', [
+            'project_root' => $this->root,
+            'action' => 'neighbors',
+            'query' => 'route:app_home',
+            'depth' => -1,
+        ]);
+        self::assertSame('failed', $opNegDepth['status']);
+        self::assertSame('invalid_input', $opNegDepth['error']['type']);
+
+        self::assertSame(1, $tester->execute([
+            'action' => 'neighbors',
+            'query' => 'route:app_home',
+            '--depth' => '-1',
+            '--project-root' => $this->root,
+            '--format' => 'json',
+        ]));
+        $cliNegDepth = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('failed', $cliNegDepth['status']);
+        self::assertSame('invalid_input', $cliNegDepth['error']['type']);
+
+        $mateNegDepth = ResponseEncoder::decode($mate->graph('neighbors', 'route:app_home', depth: -1))['untrusted_data'];
+        self::assertSame('failed', $mateNegDepth['status'], 'Mate symple_graph must reject negative depth instead of falling back to default.');
+        self::assertSame('invalid_input', $mateNegDepth['error']['type']);
+
+        // 2. Depth=0 in Mate still uses the action default (1 for neighbors, 3 for impact).
+        $mateDefaultDepth = ResponseEncoder::decode($mate->graph('impact', 'template:base.html.twig', depth: 0))['untrusted_data'];
+        self::assertSame('completed', $mateDefaultDepth['status']);
+        self::assertSame(3, $mateDefaultDepth['data']['depth']);
+
+        // 3. Invalid limits (0, -1, 201) fail across CLI and Mate.
+        foreach ([0, -1, 201] as $badLimit) {
+            $mateBadLimit = ResponseEncoder::decode($mate->graph('neighbors', 'route:app_home', limit: $badLimit))['untrusted_data'];
+            self::assertSame('failed', $mateBadLimit['status']);
+            self::assertSame('invalid_input', $mateBadLimit['error']['type']);
+        }
+
+        // 4. Small traversal limit caps returned nodes and sets truncated=true identically across CLI and Mate.
+        self::assertSame(0, $tester->execute([
+            'action' => 'neighbors',
+            'query' => 'route:app_home',
+            '--direction' => 'out',
+            '--depth' => '3',
+            '--limit' => '2',
+            '--project-root' => $this->root,
+            '--format' => 'json',
+        ]));
+        $cliTruncated = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('completed', $cliTruncated['status']);
+        self::assertTrue($cliTruncated['data']['truncated']);
+        self::assertCount(2, $cliTruncated['data']['nodes']);
+
+        $mateTruncated = ResponseEncoder::decode($mate->graph('neighbors', 'route:app_home', direction: 'out', depth: 3, limit: 2))['untrusted_data'];
+        self::assertSame($cliTruncated, $mateTruncated);
+    }
+
     private function writeApplicationSources(bool $withTemplates = true): void
     {
         $files = [

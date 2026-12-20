@@ -337,9 +337,9 @@ def traverse_graph(
     if eff_direction not in VALID_DIRECTIONS:
         raise ValueError("Graph direction must be one of: in, out, both.")
     eff_depth = depth if depth is not None else (3 if action == "impact" else 1)
-    if not isinstance(eff_depth, int) or eff_depth < 1 or eff_depth > 6:
+    if not isinstance(eff_depth, int) or isinstance(eff_depth, bool) or eff_depth < 1 or eff_depth > 6:
         raise ValueError("Graph depth must be an integer between 1 and 6.")
-    if not isinstance(limit, int) or limit < 1 or limit > 200:
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1 or limit > 200:
         raise ValueError("Graph limit must be an integer between 1 and 200.")
 
     raw_edge_kinds = (edge_kinds,) if isinstance(edge_kinds, str) else tuple(edge_kinds)

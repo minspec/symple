@@ -625,11 +625,22 @@ class PhpDomainTest(unittest.TestCase):
             with self.assertRaisesRegex(IncompleteAnalysisError, "changed"):
                 resolve_graph_node(self.root, "route:app_home", trust_project_code=True)
 
-        # Input validation.
+        # Input validation (including negative depth, invalid limits, and truncation).
         with self.assertRaises(ValueError):
             search_graph_nodes(self.root, kind="bogus", generation_override=gen)
         with self.assertRaises(ValueError):
             traverse_graph(self.root, "route:app_home", depth=99, generation_override=gen)
+        with self.assertRaises(ValueError):
+            traverse_graph(self.root, "route:app_home", depth=-1, generation_override=gen)
+        with self.assertRaises(ValueError):
+            traverse_graph(self.root, "route:app_home", depth=0, generation_override=gen)
+        with self.assertRaises(ValueError):
+            traverse_graph(self.root, "route:app_home", limit=0, generation_override=gen)
+        with self.assertRaises(ValueError):
+            traverse_graph(self.root, "route:app_home", limit=-1, generation_override=gen)
+        truncated = traverse_graph(self.root, "route:app_home", direction="out", depth=3, limit=2, generation_override=gen)
+        self.assertTrue(truncated["truncated"])
+        self.assertEqual(2, len(truncated["nodes"]))
 
 
 if __name__ == "__main__":

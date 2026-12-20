@@ -130,7 +130,7 @@ final class Capabilities
             'kind' => $kind,
             'direction' => $direction,
             'edge_kinds' => $edges,
-            'depth' => $depth > 0 ? $depth : '',
+            'depth' => 0 === $depth ? '' : $depth,
             'limit' => $limit,
         ]));
     }
