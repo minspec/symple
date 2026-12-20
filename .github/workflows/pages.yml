@@ -51,6 +51,11 @@ jobs:
             echo "::error::Invalid commit hash '$commit'"
             exit 1
           fi
+          relation=$(gh api "repos/$REPO/compare/main...$commit" --jq .status)
+          if [ "$relation" != "identical" ] && [ "$relation" != "behind" ]; then
+            echo "::error::Release $version commit $commit is not on protected main (status: ${relation:-unknown})"
+            exit 1
+          fi
           if [[ -n "$INPUT_RELEASE$INPUT_COMMIT" && ( "$INPUT_RELEASE" != "$version" || "$INPUT_COMMIT" != "$commit" ) ]]; then
             echo "::error::Expected $INPUT_RELEASE at $INPUT_COMMIT, latest release is $version at $commit"
             exit 1
@@ -67,23 +72,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.resolve.outputs.commit }}
+          ref: main
           fetch-depth: 0
+          fetch-tags: true
 
-      - name: Verify checked-out commit and release tag
+      - name: Verify release tag against protected main
+        id: verify
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$(git rev-parse HEAD)" != "$COMMIT" ]; then
-            echo "::error::The checkout ($(git rev-parse HEAD)) does not match $COMMIT"
+          if ! git merge-base --is-ancestor "$COMMIT" HEAD; then
+            echo "::error::Commit $COMMIT is not on protected main"
             exit 1
           fi
-          tagged=$(git rev-parse --verify --quiet "refs/tags/$VERSION^{commit}" || true)
-          if [ "$tagged" != "$COMMIT" ]; then
-            echo "::error::Tag $VERSION (${tagged:-none}) does not match $COMMIT"
+          plan=$(scripts/release-plan.sh --ref HEAD "$VERSION")
+          if [ "$plan" != "$VERSION $COMMIT tagged" ]; then
+            echo "::error::Release $VERSION at $COMMIT is not authorized by main (${plan:-none})"
+            exit 1
+          fi
+          git checkout --detach "$COMMIT"
+          if [ "$(git rev-parse HEAD)" != "$COMMIT" ]; then
+            echo "::error::The checkout ($(git rev-parse HEAD)) does not match $COMMIT"
             exit 1
           fi
 
@@ -145,8 +157,9 @@ jobs:
           set -euo pipefail
           latest=$(gh api "repos/$REPO/releases/latest" --jq 'select(.draft == false and .prerelease == false) | .tag_name')
           tagged=$(gh api "repos/$REPO/commits/refs/tags/$VERSION" --jq .sha)
-          if [ "$latest" != "$VERSION" ] || [ "$tagged" != "$COMMIT" ]; then
-            echo "::error::Release $VERSION at $COMMIT is no longer current. Run Pages again."
+          relation=$(gh api "repos/$REPO/compare/main...$COMMIT" --jq .status)
+          if [ "$latest" != "$VERSION" ] || [ "$tagged" != "$COMMIT" ] || { [ "$relation" != "identical" ] && [ "$relation" != "behind" ]; }; then
+            echo "::error::Release $VERSION at $COMMIT is no longer current on protected main (latest=${latest:-none}, status=${relation:-unknown}). Run Pages again."
             exit 1
           fi
 

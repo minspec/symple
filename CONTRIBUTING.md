@@ -149,6 +149,9 @@ managed settings can override it. The history audit remains the repository polic
 
 Merges that do not publish a release leave GitHub Pages unchanged. To rebuild the latest published
 stable release, run the Pages workflow from `main` with `gh workflow run pages.yml --repo minspec/symple --ref main`.
-The workflow builds the tagged commit and checks the release and tag again before deploying.
+The workflow verifies that the tag belongs to protected `main` and matches the commit recorded in
+`main`'s `CHANGELOG.md` via `scripts/release-plan.sh` before checking out or building the site, and
+re-verifies the release, tag, and `main` ancestry again before deploying. Maintainers should also
+protect release tags (`X.Y.Z`) with a repository tag ruleset to prevent updates or deletions.
 Verify that [release.json](https://minspec.github.io/symple/release.json) reports the release number
 in both `version` and `ref`, and the tagged commit in `commit`.
