@@ -9,15 +9,17 @@ import sys
 import tarfile
 import tomllib
 
-import serena
+import serena.repl.api.lsp_api as serena_lsp_api
 import serena_mago.server
+import symple_serena_backend
+import symple_serena_backend.backend
+import symple_serena_backend.freshness
+import symple_serena_backend.lsp_api
 
 
 ROOT = Path("/opt/mago-serena-provider")
 LICENSES = ROOT / "licenses"
 PATCHES = ROOT / "patches"
-sys.path.insert(0, str(PATCHES))
-from apply_serena import apply
 
 
 def digest(path):
@@ -61,12 +63,23 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
     serena_source = json.loads(serena_dist.read_text("direct_url.json"))["vcs_info"]["commit_id"]
     if serena_source != serena_pin["source"]["git"].rsplit("#", 1)[1]:
         raise RuntimeError("Installed Serena source revision differs from the provider lock")
-    facade = apply(Path(serena.__file__).resolve().parent.parent)
+    backend, server_id = symple_serena_backend.verify_registered_backend()
+    backend_dist = distribution("symple-serena-backend")
+    backend_files = {
+        Path(module.__file__).name: digest(Path(module.__file__).resolve())
+        for module in (
+            symple_serena_backend,
+            symple_serena_backend.backend,
+            symple_serena_backend.freshness,
+            symple_serena_backend.lsp_api,
+        )
+    }
     php_version = command("php", "-r", "echo PHP_VERSION;")
     collect_licenses(php_version)
     packages = ROOT / "os-packages.txt"
     packages.write_text(command("dpkg-query", "-W") + "\n")
     binary = Path("/usr/local/bin/mago")
+    ls_class = server_id.get_ls_class()
     identity = {
         "base_image": php_image,
         "build_images": {"python": python_image, "uv": uv_image, "composer": composer_image, "rust": rust_image},
@@ -80,8 +93,13 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
         "uv_lock_sha256": digest(lock),
         "serena": serena_dist.version,
         "serena_source_sha": serena_source,
-        "serena_facade_sha256": digest(facade),
-        "serena_patch_sha256": digest(PATCHES / "serena-symbol-references.patch"),
+        "serena_lsp_api_sha256": digest(Path(serena_lsp_api.__file__).resolve()),
+        "serena_backend_key": backend.get_key(),
+        "serena_backend_class": f"{type(backend).__module__}.{type(backend).__qualname__}",
+        "serena_backend_version": backend_dist.version,
+        "serena_backend_sha256": backend_files,
+        "adapter_key": server_id.get_key(),
+        "adapter_class": f"{ls_class.__module__}.{ls_class.__qualname__}",
         "adapter_source_sha": (ROOT / "poc-source.sha").read_text().strip(),
         "adapter_sha256": digest(Path(serena_mago.server.__file__)),
         "mago": command(binary, "--version"),

@@ -102,7 +102,6 @@ COPY --from=mago /licenses/ /opt/mago-serena-provider/licenses/
 COPY --from=mago /patches/ /opt/mago-serena-provider/patches/
 COPY --from=poc-source /poc-source.sha /opt/mago-serena-provider/
 COPY --from=poc-source /poc/LICENSE /opt/mago-serena-provider/licenses/poc/LICENSE
-COPY --from=poc-source /poc/patches/apply_serena.py /poc/patches/serena-symbol-references.patch /opt/mago-serena-provider/patches/
 RUN install -d -m0755 /opt/mago-serena-provider/licenses/composer
 ADD --checksum=sha256:7855ac293067aebe7e51afdd23b9dea54b8be24187dbecc9b9142581c37f596c --chmod=0644 https://raw.githubusercontent.com/composer/composer/e4a580d4d41edb0eb5a470f441c9780ba49df75f/LICENSE /opt/mago-serena-provider/licenses/composer/LICENSE
 
@@ -110,6 +109,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never
 COPY --from=poc-source /poc/adapter /opt/adapter
 WORKDIR /opt/provider
 COPY pyproject.toml uv.lock identity.py ./
+COPY backend ./backend
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=secret,id=proxy_ca \
     --mount=type=cache,target=/root/.cache/uv <<'SH'

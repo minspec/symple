@@ -1,7 +1,7 @@
 # Give a coding agent its first `symple` task
 
 Start with one route or controller in your Symfony application. This walkthrough covers installing the
-development tooling, confirming which checkout the agent inspects, running read-only static analysis and
+development tooling, confirming which checkout the agent inspects, running static analysis and
 browser diagnostics, and cleanly detaching managed files if you later remove the package.
 
 ## Install and inspect the setup plan
@@ -161,7 +161,7 @@ docker compose exec -T php vendor/bin/symple prepare --project-root=/app --trust
 ```
 
 Repeat preparation after changing source, tests, configuration or dependencies. The Docker provider
-mounts the checkout read-only by default. Only add `--write` for an authorized edit.
+mounts the checkout writable once you pass `--trust-project-code`.
 
 ## Verify the checkout and a real method
 

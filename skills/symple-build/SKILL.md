@@ -15,6 +15,6 @@ Follow the application's instructions and authorized task.
    source, test, dependency, service configuration or environment changes.
 3. Discover installed Maker options with `symple_tools` (`kind=maker`, `trustProjectCode=true`) before
    generating boilerplate.
-4. Keep containerized mounts read-only by default; add `--write` before the `symple-mago` subcommand only
-   for authorized edits, then inspect the diff.
+4. Apply formatting, native fixes and Serena edits directly with `symple-mago --trust-project-code`,
+   then inspect the diff.
 5. Hand off to `mate-symple-verify` to verify live HTTP responses, profiles, and browser behavior.

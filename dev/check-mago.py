@@ -89,12 +89,12 @@ async def check_consumer(launcher: Path = LAUNCHER):
         unformatted = root / "src/FormattingProbe.php"
         unformatted.write_text("<?php\nnamespace Demo;final class FormattingProbe{public function value():int{return 7;}}\n")
         before_format = unformatted.read_bytes()
-        preview = subprocess.run([launcher, "--trust-project-code", "format", "src/FormattingProbe.php"], cwd=root,
+        preview = subprocess.run([launcher, "--trust-project-code", "format", "--check", "src/FormattingProbe.php"], cwd=root,
                                  capture_output=True, text=True, timeout=60)
         assert preview.returncode == 1 and unformatted.read_bytes() == before_format, preview
-        subprocess.run([launcher, "--trust-project-code", "--write", "format", "src/FormattingProbe.php"], cwd=root, check=True, timeout=60)
-        assert unformatted.read_bytes() != before_format, "Explicit formatting did not change the unformatted source"
         subprocess.run([launcher, "--trust-project-code", "format", "src/FormattingProbe.php"], cwd=root, check=True, timeout=60)
+        assert unformatted.read_bytes() != before_format, "Formatting did not change the unformatted source"
+        subprocess.run([launcher, "--trust-project-code", "format", "--check", "src/FormattingProbe.php"], cwd=root, check=True, timeout=60)
         templates = root / "templates"
         templates.mkdir()
         twig = templates / "acceptance.html.twig"
@@ -115,8 +115,8 @@ async def check_consumer(launcher: Path = LAUNCHER):
 
 
 @asynccontextmanager
-async def provider_session(launcher: Path, root: Path, *, write: bool = False):
-    params = StdioServerParameters(command=str(launcher), args=["--trust-project-code", *(["--write"] if write else []), "serena"],
+async def provider_session(launcher: Path, root: Path):
+    params = StdioServerParameters(command=str(launcher), args=["--trust-project-code", "serena"],
                                   cwd=root, env={name: os.environ[name] for name in
                                   ("SYMPLE_MAGO_IMAGE", "DOCKER_HOST", "DOCKER_CONTEXT") if name in os.environ})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
@@ -159,8 +159,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
     """Qualify the installed archive, real Symfony wiring and writable Serena together."""
     php = os.environ.get("PHP_BIN", "php")
     for arguments in (["analyze", "src/Controller/SympleAcceptanceController.php"],
-                      ["--write", "analyze", "src/Controller/SympleAcceptanceController.php"],
-                      ["--write", "serena"]):
+                      ["serena"]):
         refused = subprocess.run([launcher, *arguments], cwd=root, capture_output=True, text=True, timeout=30)
         assert refused.returncode == 2 and "--trust-project-code" in refused.stderr, (refused.returncode, refused.stderr)
     directory = root / "src/SympleProviderAcceptance"
@@ -226,14 +225,23 @@ async def check_installed(launcher: Path, root: Path) -> None:
             cwd=root, timeout=30)
         (root / ".symple/mago/config.toml").write_bytes(native)
         async with asyncio.timeout(240), provider_session(launcher, root) as repl:
+            identity_check = json.loads(await repl(
+                "json.dumps({"
+                "'patched_base': hasattr(__import__('serena.repl.api.lsp_api', fromlist=['LspApi']).LspApi, 'get_symbol_references'),"
+                "'backend_key': __import__('serena.language_backend', fromlist=['LanguageBackendRegistry']).LanguageBackendRegistry.get_instance().resolve('symple-mago').get_key(),"
+                "'has_symbol_diags': hasattr(s.lsp, 'get_diagnostics_for_symbol'),"
+                "'has_replace_lines': hasattr(s.edit, 'replace_lines'),"
+                "})"
+            ))
+            assert identity_check == {
+                "patched_base": False,
+                "backend_key": "symple-mago",
+                "has_symbol_diags": True,
+                "has_replace_lines": True,
+            }, identity_check
             native_graph = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert interface.lower() in native_graph.get("signature", set()), native_graph
             assert concrete.lower() not in native_graph.get("body", set()), native_graph
-            before = (root / source).read_bytes()
-            denied = await repl(f"s.edit.replace_content({source!r}, \"return 'wrong';\", 'return 4;', 'literal')",
-                                allow_error=True)
-            assert (root / source).read_bytes() == before, "Read-only Serena changed application source"
-            assert re.search(r"error|exception|read.only|disabled|no attribute", denied, re.I), denied
 
         generation = prepare()
         binding = root / ".symple/mcp.json"
@@ -243,7 +251,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
         status, diagnostics = analyze(launcher, root, source)
         expected = diagnostics.get(source, set())
         assert status == 1 and any(code == "invalid-return-statement" for code, _ in expected), (status, diagnostics)
-        async with asyncio.timeout(300), provider_session(launcher, root, write=True) as repl:
+        async with asyncio.timeout(300), provider_session(launcher, root) as repl:
             enriched = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert interface.lower() in enriched.get("signature", set()), enriched
             assert concrete.lower() in enriched.get("body", set()), enriched
@@ -255,9 +263,13 @@ async def check_installed(launcher: Path, root: Path) -> None:
                             for groups in diagnostic_result.get(source, {}).values() for group in groups.values()
                             for issue in group if issue["source"] == "mago"}
             assert expected <= before_codes, (expected, before_codes)
+            symbol_diags = json.loads(await repl(f"s.lsp.get_diagnostics_for_symbol('RepairProbe/total', reference_file={source!r})"))
+            assert any(issue["code"] == "invalid-return-statement"
+                       for groups in symbol_diags.get(source, {}).values() for group in groups.values()
+                       for issue in group if issue["source"] == "mago"), symbol_diags
             await repl("symple_acceptance_state = 41")
             await repl(f"s.edit.replace_content({source!r}, \"return 'wrong';\", 'return 4;', 'literal')")
-            assert "return 4;" in (root / source).read_text(), "Writable Serena did not perform the requested repair"
+            assert "return 4;" in (root / source).read_text(), "Serena did not perform the requested repair"
             assert "keep-project-value" in (root / source).read_text(), "The repair replaced unrelated customization"
             configuration.write_text(configuration.read_text().replace(concrete, replacement))
             stale = await repl(graph_code(), allow_error=True)
@@ -284,7 +296,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
             result = json.loads(await repl(f"s.lsp.find_symbol('total', relative_path={source!r}, include_body=True)"))
             assert any("return 4;" in symbol.get("body", "") for symbol in result), result
         assert settings.read_text() == "project_name: application-owned\nlanguage_servers: [php]\n"
-        print("Installed archive: native/enriched graph controls, current binding, writable repair, read-only refusal, reconnect and real PHP execution passed.")
+        print("Installed archive: unpatched Serena backend, native/enriched graph controls, current binding, direct repair, reconnect and real PHP execution passed.")
     finally:
         shutil.rmtree(directory)
         configuration.unlink(missing_ok=True)

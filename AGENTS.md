@@ -22,13 +22,13 @@ govern a consuming Symfony application's own work.
   `extra.symple`. Development installs and updates configure Symple and initialize Mate by default.
   Document the opt-out before installation. An explicit `auto-setup: false` must prevent automatic setup
   and discovery by Symple. Manual setup writes require `setup --apply`. Provider execution of application PHP
-  requires `--trust-project-code` and source edits require `--write`.
+  requires `--trust-project-code`.
 - Never hand-edit generated blocks in `OPERATIONS.md` or `docs/CONFIGURATION.md`; regenerate and verify via
   `composer run docs:generate` / `composer run docs:check`.
 - Keep pinned native provider packages (`carthage-software/mago`, `byte-kitsune/mago-symfony-wiring`) aligned
   with `resources/mago/Dockerfile` and `src/Preparation/PreparationSnapshot.php` (`contributing-provider-pins`).
 - Distinguish hard boundaries from revisable choices. Shipped-archive containment (`.gitattributes` +
-  `tools/check-package.py`), `auto-setup: false`/execution-trust/write boundaries, legal/attribution rules, and
+  `tools/check-package.py`), `auto-setup: false`/execution-trust boundaries, legal/attribution rules, and
   human merge authority are hard boundaries. Internal scripts, CI wiring, and non-shipped helpers are revisable
   — simplify them rather than working around awkward constraints.
 

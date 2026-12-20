@@ -144,6 +144,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.publish_manifest(vendor, state_dir=state_dir, mago_config=mago_config)
         self.assertTrue(json.loads(self.producer("status", vendor, state_dir=state_dir, mago_config=mago_config))["fresh"])
         self.assertFalse((self.project / "autoload-canary").exists())
+        self.addCleanup(self.helper.freshness.reset_project_code_authorization)
         return directory
 
     def verify(self):
@@ -210,30 +211,34 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         for name in ("autoload-canary", "worker-canary"):
             self.assertFalse((self.project / name).exists(), name)
 
-    def test_graph_guard_requires_execution_trust_before_installation(self):
-        modules, api_type = self.lsp_modules()
-        original = api_type.get_symbol_references
-        with patch.dict(sys.modules, modules):
-            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
-                self.helper.install_graph_guard()
-        self.assertIs(original, api_type.get_symbol_references)
+    def test_project_code_authorization_requires_explicit_trust(self):
+        self.helper.freshness.reset_project_code_authorization()
+        self.assertFalse(self.helper.freshness.is_project_code_authorized())
+        for value in (False, None, "true", 1):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
+                    self.helper.freshness.authorize_project_code(trust_project_code=value)
+        self.assertFalse(self.helper.freshness.is_project_code_authorized())
+        self.helper.freshness.authorize_project_code(trust_project_code=True)
+        self.assertTrue(self.helper.freshness.is_project_code_authorized())
+        self.helper.freshness.reset_project_code_authorization()
 
-    def test_direct_startup_without_trust_or_with_only_write_does_not_create_state_or_start_serena(self):
+    def test_direct_startup_without_trust_or_with_removed_write_flag_does_not_create_state_or_start_serena(self):
         home = self.state / "serena"
         cli = types.ModuleType("serena.cli")
         started = []
         cli.top_level = lambda **kwargs: started.append(kwargs)
-        for arguments in ([], ["--write"], ["--trust-project"], ["--trust-project-code=true"]):
+        for arguments in ([], ["--write"], ["--trust-project-code", "--write"], ["--trust-project"], ["--trust-project-code=true"]):
             with self.subTest(arguments=arguments):
                 with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
                      patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", *arguments]), \
-                     patch.object(self.helper, "install_graph_guard") as install, \
+                     patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, \
                      patch.dict(sys.modules, {"serena.cli": cli}), redirect_stderr(io.StringIO()) as stderr:
                     with self.assertRaises(SystemExit) as stopped:
                         self.helper.main()
                 self.assertEqual(2, stopped.exception.code)
-                self.assertIn("--trust-project-code", stderr.getvalue())
-                install.assert_not_called()
+                self.assertTrue(stderr.getvalue().strip())
+                verify_backend.assert_not_called()
                 self.assertEqual([], started)
                 self.assertEqual([], list(self.state.iterdir()))
 
@@ -270,7 +275,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         verifier = HELPER.with_name("verify-preparation.php").resolve()
         self.assertEqual(verifier, self.helper.PREPARATION_VERIFIER)
         real_run = subprocess.run
-        with patch.object(self.helper.subprocess, "run", wraps=real_run) as run:
+        with patch.object(self.helper.freshness.subprocess, "run", wraps=real_run) as run:
             generation = self.verify()
         self.assertRegex(generation, r"^[0-9a-f]{64}$")
         self.assertEqual(1, run.call_count)
@@ -280,7 +285,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
 
     def test_provider_response_requires_bounded_verified_generation(self):
         generation = "1a" * 32
-        with patch.object(self.helper.subprocess, "run", return_value=self.response({
+        with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response({
             "enabled": True, "fresh": True, "generation": generation,
         })):
             self.assertEqual(generation, self.verify())
@@ -293,21 +298,21 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             {"enabled": True, "fresh": True, "preparationId": "a" * 32},
         ]:
             with self.subTest(document=document):
-                with patch.object(self.helper.subprocess, "run", return_value=self.response(document)):
+                with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response(document)):
                     with self.assertRaises(RuntimeError):
                         self.verify()
         for stdout in ("{broken", " " * 4097):
-            with patch.object(self.helper.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
+            with patch.object(self.helper.freshness.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
                 with self.assertRaises(RuntimeError):
                     self.verify()
 
     def test_failed_or_unavailable_provider_verifier_never_returns_a_generation(self):
         for failure in (OSError("missing PHP"), subprocess.TimeoutExpired(["php"], 60)):
             with self.subTest(failure=type(failure).__name__):
-                with patch.object(self.helper.subprocess, "run", side_effect=failure):
+                with patch.object(self.helper.freshness.subprocess, "run", side_effect=failure):
                     with self.assertRaises(RuntimeError):
                         self.verify()
-        with patch.object(self.helper.subprocess, "run", return_value=self.response({
+        with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response({
             "enabled": True, "fresh": True, "generation": "a" * 64,
         }, status=3)):
             with self.assertRaisesRegex(RuntimeError, "stale|unavailable"):
@@ -604,129 +609,128 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
                  for path in self.project.rglob("*") if path.is_file()}
         self.assertEqual(before, after)
 
-    def lsp_modules(self):
-        class LspApi:
-            def __init__(self):
-                self.restarts = 0
-                self.queries = []
+    def test_preparation_guard_restarts_once_per_changed_preparation_and_forwards_the_exact_query(self):
+        restarts = 0
+        queries = []
+        generations = iter(["a" * 64, "a" * 64, "a" * 64, "a" * 64, "b" * 64, "b" * 64])
+        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
 
-            def restart_language_server(self):
-                self.restarts += 1
+        def restart():
+            nonlocal restarts
+            guard.invalidate()
+            restarts += 1
 
-            def get_symbol_references(self, relative_path, symbol, member=""):
-                self.queries.append((relative_path, symbol, member))
-                return {"source": {"symbol": symbol, "member": member}, "references": []}
+        for expected_restarts in (1, 1, 2):
+            result = guard.run_guarded(
+                restart,
+                lambda: (queries.append(("src/Consumer.php", "App\\Consumer", "__construct"))
+                         or {"source": {"symbol": "App\\Consumer", "member": "__construct"}, "references": []}),
+            )
+            self.assertEqual(expected_restarts, restarts)
+            self.assertEqual({"symbol": "App\\Consumer", "member": "__construct"}, result["source"])
+        self.assertEqual([("src/Consumer.php", "App\\Consumer", "__construct")] * 3, queries)
 
-        modules = {}
-        for name in ("serena", "serena.repl", "serena.repl.api", "serena.repl.api.lsp_api"):
-            modules[name] = types.ModuleType(name)
-            modules[name].__path__ = []
-        modules["serena.repl.api.lsp_api"].LspApi = LspApi
-        return modules, LspApi
+    def test_preparation_guard_stops_before_query_on_stale_or_invalid_path_and_rejects_mid_query_change(self):
+        restarts = 0
+        queries = []
 
-    def test_graph_restarts_once_per_changed_preparation_and_forwards_the_exact_query(self):
-        modules, api_type = self.lsp_modules()
-        with patch.dict(sys.modules, modules):
-            self.helper.install_graph_guard(trust_project_code=True)
-        api = api_type()
-        first, second = "a" * 64, "b" * 64
-        with patch.object(self.helper, "preparation_generation", side_effect=[first, first, first, first, second, second]):
-            for expected_restarts in (1, 1, 2):
-                result = api.get_symbol_references("src/Consumer.php", "App\\Consumer", "__construct")
-                self.assertEqual(expected_restarts, api.restarts)
-                self.assertEqual({"symbol": "App\\Consumer", "member": "__construct"}, result["source"])
-        self.assertEqual([("src/Consumer.php", "App\\Consumer", "__construct")] * 3, api.queries)
+        def fail_stale():
+            raise RuntimeError("stale")
 
-    def test_stale_preparation_stops_before_query_and_mid_query_change_rejects_result(self):
-        modules, api_type = self.lsp_modules()
-        with patch.dict(sys.modules, modules):
-            self.helper.install_graph_guard(trust_project_code=True)
-        api = api_type()
-        with patch.object(self.helper, "preparation_generation", side_effect=RuntimeError("stale")):
-            with self.assertRaisesRegex(RuntimeError, "stale"):
-                api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-        self.assertEqual([], api.queries)
-        with patch.object(self.helper, "preparation_generation", side_effect=["a" * 64, "b" * 64]):
-            with self.assertRaisesRegex(RuntimeError, "changed"):
-                api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-        self.assertEqual(1, len(api.queries))
+        guard = self.helper.freshness.PreparationGuard(fail_stale)
+        with self.assertRaisesRegex(RuntimeError, "stale"):
+            guard.run_guarded(lambda: None, lambda: queries.append("run"))
+        self.assertEqual([], queries)
+
+        generations = iter(["a" * 64, "b" * 64])
+        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        with self.assertRaisesRegex(ValueError, "outside"):
+            guard.run_guarded(
+                lambda: (_ for _ in ()).throw(AssertionError("should not restart on invalid path")),
+                lambda: queries.append("run"),
+                validate=lambda: (_ for _ in ()).throw(ValueError("outside project")),
+            )
+        self.assertEqual([], queries)
+
+        generations = iter(["a" * 64, "b" * 64])
+        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            guard.run_guarded(lambda: None, lambda: queries.append("run"))
+        self.assertEqual(["run"], queries)
+        self.assertEqual(0, restarts)
 
     def test_first_native_query_and_prepared_to_native_transition_restart_the_language_server(self):
-        modules, api_type = self.lsp_modules()
-        with patch.dict(sys.modules, modules):
-            self.helper.install_graph_guard(trust_project_code=True)
-        api = api_type()
+        restarts = 0
         prepared = "b" * 64
-        with patch.object(self.helper, "preparation_generation",
-                          side_effect=[None, None, None, None, prepared, prepared, None, None, None, None]):
-            for expected_restarts in (1, 1, 2, 3, 3):
-                api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-                self.assertEqual(expected_restarts, api.restarts)
+        generations = iter([None, None, None, None, prepared, prepared, None, None, None, None])
+        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
 
-    def test_explicit_restart_invalidates_verification_and_preserves_arguments_and_results(self):
-        modules, api_type = self.lsp_modules()
-        restarts = []
-        response = object()
+        def restart():
+            nonlocal restarts
+            guard.invalidate()
+            restarts += 1
 
-        def restart(api, *args, **kwargs):
-            api.restarts += 1
-            restarts.append((args, kwargs))
-            if kwargs.get("fail"):
-                raise RuntimeError("restart failed")
-            return response
+        for expected_restarts in (1, 1, 2, 3, 3):
+            guard.run_guarded(restart, lambda: {"references": []})
+            self.assertEqual(expected_restarts, restarts)
 
-        api_type.restart_language_server = restart
-        with patch.dict(sys.modules, modules):
-            self.helper.install_graph_guard(trust_project_code=True)
+    def test_explicit_and_failed_restarts_invalidate_guard_verification(self):
         for generation in (None, "a" * 64):
             with self.subTest(generation=generation):
-                api = api_type()
-                with patch.object(self.helper, "preparation_generation", return_value=generation):
-                    api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-                    self.assertEqual(1, api.restarts)
-                    self.assertIs(response, api.restart_language_server("manual", clear_cache=True))
-                    self.assertEqual((("manual",), {"clear_cache": True}), restarts[-1])
-                    self.assertEqual(2, api.restarts)
-                    api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-                    self.assertEqual(3, api.restarts)
-                    api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-                    self.assertEqual(3, api.restarts)
-                    with self.assertRaisesRegex(RuntimeError, "restart failed"):
-                        api.restart_language_server(fail=True)
-                    api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-                    self.assertEqual(5, api.restarts)
+                restarts = 0
+                guard = self.helper.freshness.PreparationGuard(lambda: generation)
+
+                def restart(*, fail=False):
+                    nonlocal restarts
+                    guard.invalidate()
+                    restarts += 1
+                    if fail:
+                        raise RuntimeError("restart failed")
+                    return "ok"
+
+                guard.run_guarded(restart, lambda: {"references": []})
+                self.assertEqual(1, restarts)
+                self.assertEqual("ok", restart())
+                self.assertEqual(2, restarts)
+                guard.run_guarded(restart, lambda: {"references": []})
+                self.assertEqual(3, restarts)
+                guard.run_guarded(restart, lambda: {"references": []})
+                self.assertEqual(3, restarts)
+                with self.assertRaisesRegex(RuntimeError, "restart failed"):
+                    restart(fail=True)
+                guard.run_guarded(restart, lambda: {"references": []})
+                self.assertEqual(5, restarts)
 
     def test_real_verification_rejects_changes_before_and_during_graph_queries(self):
         self.prepared()
-        modules, api_type = self.lsp_modules()
         source = self.project / "src/Consumer.php"
         original_source = source.read_text()
-        original_query = api_type.get_symbol_references
+        restarts = 0
+        queries = []
 
-        def changing_query(api, relative_path, symbol, member=""):
-            result = original_query(api, relative_path, symbol, member)
+        def verify_selected():
+            return self.helper.preparation_generation(self.project, trust_project_code=True)
+
+        def restart():
+            nonlocal restarts
+            guard.invalidate()
+            restarts += 1
+
+        def changing_query():
+            queries.append(("src/Consumer.php", "App\\Consumer", "__construct"))
             source.write_text(original_source + "// changed during query\n")
-            return result
+            return {"source": {"symbol": "App\\Consumer", "member": "__construct"}, "references": []}
 
-        api_type.get_symbol_references = changing_query
-        real_generation = self.helper.preparation_generation
-        with patch.dict(sys.modules, modules):
-            self.helper.install_graph_guard(trust_project_code=True)
-        api = api_type()
-
-        def verify_selected(*, trust_project_code=False):
-            return real_generation(self.project, trust_project_code=trust_project_code)
-
-        with patch.object(self.helper, "preparation_generation", side_effect=verify_selected):
-            source.write_text(original_source + "// changed before query\n")
-            with self.assertRaises(RuntimeError):
-                api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-            self.assertEqual([], api.queries)
-            source.write_text(original_source)
-            with self.assertRaises(RuntimeError):
-                api.get_symbol_references("src/Consumer.php", "App\\Consumer")
-        self.assertEqual(1, len(api.queries))
-        self.assertEqual(1, api.restarts)
+        guard = self.helper.freshness.PreparationGuard(verify_selected)
+        source.write_text(original_source + "// changed before query\n")
+        with self.assertRaises(RuntimeError):
+            guard.run_guarded(restart, changing_query)
+        self.assertEqual([], queries)
+        source.write_text(original_source)
+        with self.assertRaises(RuntimeError):
+            guard.run_guarded(restart, changing_query)
+        self.assertEqual(1, len(queries))
+        self.assertEqual(1, restarts)
         self.assertFalse((self.project / "autoload-canary").exists())
 
     def test_busy_session_fails_without_replacing_existing_configuration(self):
@@ -738,14 +742,28 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
                  patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
-                 patch.object(self.helper, "install_graph_guard") as install, redirect_stderr(io.StringIO()):
+                 patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as stopped:
                     self.helper.main()
                 self.assertEqual(2, stopped.exception.code)
-                install.assert_not_called()
+                verify_backend.assert_not_called()
         self.assertEqual("keep-existing-session\n", configuration.read_text())
 
-    def test_session_configuration_switches_edit_access_without_touching_application_settings(self):
+    def test_startup_fails_closed_when_registered_backend_verification_fails(self):
+        home = self.state / "serena"
+        cli = types.ModuleType("serena.cli")
+        started = []
+        cli.top_level = lambda **kwargs: started.append(kwargs)
+        with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
+             patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
+             patch.object(self.helper.symple_serena_backend, "verify_registered_backend", side_effect=RuntimeError("missing backend")), \
+             patch.dict(sys.modules, {"serena.cli": cli}):
+            with self.assertRaisesRegex(RuntimeError, "missing backend"):
+                self.helper.main()
+        self.assertEqual([], started)
+        self.assertFalse((self.state / "project/project.yml").exists())
+
+    def test_session_configuration_selects_registered_writable_backend_without_touching_application_settings(self):
         settings = self.project / ".serena/project.yml"
         settings.parent.mkdir()
         settings.write_text("project_name: consumer-owned\n")
@@ -753,23 +771,37 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         calls = []
         cli.top_level = lambda **kwargs: calls.append(kwargs)
         home = self.state / "serena"
-        for arguments, expected in (([], True), (["--write"], False), ([], True)):
-            with self.subTest(arguments=arguments):
-                with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
-                     patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code", *arguments]), \
-                     patch.object(self.helper, "install_graph_guard"), patch.dict(sys.modules, {"serena.cli": cli}):
-                    previous_mask = os.umask(0o077)
-                    try:
-                        self.helper.main()
-                    finally:
-                        os.umask(previous_mask)
-                config = json.loads((self.state / "project/project.yml").read_text())
-                self.assertEqual(expected, config["read_only"])
-                self.assertIn("mago", config["language_servers"])
-                self.assertIn("lsp.get_symbol_references", config["included_apis"])
-                self.assertEqual("project_name: consumer-owned\n", settings.read_text())
-                self.assertIn(str(self.project), calls[-1]["args"])
-        self.assertEqual(3, len(calls))
+        with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
+             patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
+             patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, \
+             patch.dict(sys.modules, {"serena.cli": cli}):
+            previous_mask = os.umask(0o077)
+            try:
+                self.helper.main()
+            finally:
+                os.umask(previous_mask)
+        verify_backend.assert_called_once_with()
+        self.assertTrue(self.helper.freshness.is_project_code_authorized())
+        self.helper.freshness.reset_project_code_authorization()
+        config = json.loads((self.state / "project/project.yml").read_text())
+        self.assertFalse(config["read_only"])
+        self.assertEqual("symple-mago", config["language_backend"])
+        self.assertIn("mago", config["language_servers"])
+        for api in (
+            "lsp.restart_language_server",
+            "lsp.get_diagnostics_for_file",
+            "lsp.get_diagnostics_for_symbol",
+            "lsp.get_symbol_references",
+            "edit.delete_lines",
+            "edit.insert_at_line",
+            "edit.replace_lines",
+        ):
+            self.assertIn(api, config["included_apis"])
+        self.assertEqual("project_name: consumer-owned\n", settings.read_text())
+        self.assertEqual(1, len(calls))
+        launch_args = calls[0]["args"]
+        self.assertIn(str(self.project), launch_args)
+        self.assertEqual("symple-mago", launch_args[launch_args.index("--language-backend") + 1])
 
 
 if __name__ == "__main__":

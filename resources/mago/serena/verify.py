@@ -1,4 +1,4 @@
-"""Verify one tracked method in an isolated, read-only project provider session."""
+"""Verify one tracked method in an isolated project provider session."""
 import asyncio
 import json
 import os

@@ -50,7 +50,7 @@
         ]
     },
     "highlights_heading": "What it provides",
-    "highlights_intro": "Symple is a development dependency. Running `composer install --no-dev` omits its tools while keeping application runtime bundles. Symple distinguishes read-only inspection, trusted execution (`--trust-project-code`) and writes (`--write`).",
+    "highlights_intro": "Symple is a development dependency. Running `composer install --no-dev` omits its tools while keeping application runtime bundles. Application execution and edits require explicit project trust (`--trust-project-code`).",
     "highlights": [
         {
             "title": "Mago static analysis & Symfony wiring",
@@ -91,7 +91,7 @@
             "section": "Reference",
             "file": "OPERATIONS.md",
             "title": "CLI & operations reference",
-            "description": "Complete CLI command reference, provider lifecycle, execution-trust boundaries, write gates, and relocated vendor-dir guidance."
+            "description": "Complete CLI command reference, provider lifecycle, execution-trust boundaries, and relocated vendor-dir guidance."
         },
         "configuration": {
             "section": "Reference",
