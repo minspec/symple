@@ -83,6 +83,21 @@ final class ServiceResolverTest extends TestCase
         $missing = $this->driver->run('resolve-service', ['query' => 'App\\DoesNotExist']);
         self::assertFalse($missing['data']['found']);
         self::assertSame([], $missing['data']['matches']);
+
+        // byte-kitsune/mago-symfony-wiring emits schema_version '2' when no framework hook tags exist.
+        (new PreparedWorkspaceFixture($this->workspace->root, '.tooling/sf'))->publishPrepared(
+            container: [
+                'schema_version' => '2',
+                'definitions' => ['App\\TaglessService' => ['class' => 'App\\TaglessService', 'arguments' => []]],
+                'aliases' => ['App\\TaglessContract' => 'App\\TaglessService'],
+                'source_sha256' => str_repeat('a', 64),
+            ],
+            publishGraph: false,
+            preparationId: str_repeat('c', 32),
+        );
+        $v2 = $this->driver->run('resolve-service', ['query' => 'App\\TaglessContract']);
+        self::assertSame('completed', $v2['status']);
+        self::assertSame('App\\TaglessService', $v2['data']['resolved_class']);
     }
 
     public function testResolveServiceFailsClosedOnStalePreparationAndInvalidQuery(): void
