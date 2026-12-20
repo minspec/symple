@@ -175,7 +175,7 @@ final class Capabilities
             'heading' => $heading,
             'after' => $after,
             'body' => $body,
-            'level' => $level > 0 ? $level : '',
+            'level' => 0 === $level ? '' : $level,
             'include_subsections' => $effectiveInclude,
             'broken_only' => $brokenOnly,
             'limit' => $limit,

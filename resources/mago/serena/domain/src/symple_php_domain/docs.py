@@ -116,13 +116,23 @@ def _looks_like_non_setext(line: str) -> bool:
     )
 
 
-def _unique_slug(title: str, counts: dict[str, int]) -> str:
+def _unique_slug(title: str, used_slugs: dict[str, int] | set[str]) -> str:
     base = slugify(title) or "section"
-    if base not in counts:
-        counts[base] = 0
+    if base not in used_slugs:
+        if isinstance(used_slugs, set):
+            used_slugs.add(base)
+        else:
+            used_slugs[base] = 1
         return base
-    counts[base] += 1
-    return f"{base}-{counts[base]}"
+    suffix = 1
+    while f"{base}-{suffix}" in used_slugs:
+        suffix += 1
+    slug = f"{base}-{suffix}"
+    if isinstance(used_slugs, set):
+        used_slugs.add(slug)
+    else:
+        used_slugs[slug] = 1
+    return slug
 
 
 def _find_closing(text: str, start: int, opener: str, closer: str) -> int | None:
@@ -548,11 +558,22 @@ def _resolve_section(sections: list[dict[str, Any]], query: str, *, strict: bool
         raise ValueError("Section query must be a non-empty heading title or slug.")
     lower = trimmed.lower()
     slug_q = slugify(trimmed)
+    # Pass 1: exact case-sensitive slug match always uniquely addresses one section.
     for sec in sections:
-        if sec["slug"].lower() == lower or sec["title"].lower() == lower:
+        if sec["slug"] == trimmed:
             return sec
+    # Pass 2: exact title match; fail closed under strict mode when duplicate titles exist.
+    exact_titles = [sec for sec in sections if sec["title"].lower() == lower]
+    if len(exact_titles) == 1:
+        return exact_titles[0]
+    if strict and len(exact_titles) > 1:
+        slugs = ", ".join(sec["slug"] for sec in exact_titles)
+        raise ValueError(f"Ambiguous section {query!r} matched {len(exact_titles)} headings ({slugs}). Pass an exact slug.")
+    if exact_titles:
+        return exact_titles[0]
+    # Pass 3: case-insensitive / slugified exact slug match.
     for sec in sections:
-        if slug_q and sec["slug"].lower() == slug_q:
+        if sec["slug"].lower() == lower or (slug_q and sec["slug"].lower() == slug_q):
             return sec
     partials = [
         sec for sec in sections
@@ -1021,15 +1042,27 @@ def insert_doc_section(
         block.extend(norm_body.split("\n"))
     if insert_idx < len(lines) and lines[insert_idx].strip():
         block.append("")
+    starts_with_blank = True
     if insert_idx > 0 and not lines[insert_idx - 1].strip():
         block.pop(0)
+        starts_with_blank = False
+    inserted_heading_line = insert_idx + (2 if starts_with_blank else 1)
 
     lines[insert_idx:insert_idx] = block
-    (root / rel).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    updated = "\n".join(lines) + "\n"
+    (root / rel).write_text(updated, encoding="utf-8")
+
+    reparsed = parse_markdown(rel, updated)
+    assigned_slug = slugify(title)
+    for sec in reparsed["sections"]:
+        if sec["start_line"] == inserted_heading_line:
+            assigned_slug = sec["slug"]
+            break
+
     return {
         "action": "insert-section",
         "path": rel,
-        "slug": slugify(title),
+        "slug": assigned_slug,
         "heading": title,
         "level": eff_level,
     }

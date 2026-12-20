@@ -265,6 +265,74 @@ MD);
         self::assertStringContainsString("## After Comment\n\nFinal paragraph.", $updated);
     }
 
+    public function testDuplicateAndSuffixedHeadingsProduceUniqueSlugsAndEditOnlyIntendedSection(): void
+    {
+        file_put_contents($this->root.'/docs/DUPS.md', <<<'MD'
+# Dups
+
+## Overview
+
+First overview body.
+
+## Overview-1
+
+Explicitly suffixed overview-1 body.
+
+## Overview
+
+Second plain overview body.
+MD);
+
+        $docs = new DocsIndex();
+        $outline = $docs->query($this->root, 'outline', ['path' => 'docs/DUPS.md']);
+        $slugs = array_column($outline['sections'], 'slug');
+        self::assertSame(count($slugs), count(array_unique($slugs)), 'Every section slug must be unique: '.implode(', ', $slugs));
+        self::assertSame(['dups', 'overview', 'overview-1', 'overview-2'], $slugs);
+
+        // Insert another duplicate "Overview" and another "Overview-1": returned slugs MUST be unique & accurate!
+        $ins1 = $docs->query($this->root, 'insert-section', [
+            'path' => 'docs/DUPS.md',
+            'after' => 'overview-2',
+            'heading' => 'Overview',
+            'body' => 'Third plain overview body.',
+        ]);
+        self::assertSame('overview-3', $ins1['slug']);
+
+        $ins2 = $docs->query($this->root, 'insert-section', [
+            'path' => 'docs/DUPS.md',
+            'after' => $ins1['slug'],
+            'heading' => 'Overview-1',
+            'body' => 'Second overview-1 body.',
+        ]);
+        self::assertSame('overview-1-1', $ins2['slug']);
+
+        // Replace ONLY the newly inserted `overview-3` using its returned slug; siblings stay untouched!
+        $docs->query($this->root, 'replace-section', [
+            'path' => 'docs/DUPS.md',
+            'heading' => $ins1['slug'],
+            'body' => 'Updated third plain overview body.',
+        ]);
+        $after = (string) file_get_contents($this->root.'/docs/DUPS.md');
+        self::assertStringContainsString('First overview body.', $after);
+        self::assertStringContainsString('Explicitly suffixed overview-1 body.', $after);
+        self::assertStringContainsString('Second plain overview body.', $after);
+        self::assertStringContainsString('Updated third plain overview body.', $after);
+        self::assertStringNotContainsString('Third plain overview body.', $after);
+        self::assertStringContainsString('Second overview-1 body.', $after);
+
+        // Editing by ambiguous duplicate title ("Overview") MUST fail closed rather than editing the wrong section.
+        $ops = Operations::create();
+        $ambiguous = $ops->run('docs', [
+            'project_root' => $this->root,
+            'action' => 'replace-section',
+            'path' => 'docs/DUPS.md',
+            'heading' => 'Overview',
+            'body' => 'Should be refused.',
+        ]);
+        self::assertSame('failed', $ambiguous['status']);
+        self::assertSame('invalid_input', $ambiguous['error']['type']);
+    }
+
     private function removeTree(string $dir): void
     {
         if (!is_dir($dir)) {

@@ -624,10 +624,13 @@ final class DocsIndex
         if ($insertAtIdx < count($lines) && '' !== ($lines[$insertAtIdx] ?? '')) {
             $block[] = '';
         }
+        $startsWithBlank = '' === ($block[0] ?? null);
         // Avoid double blank line before inserted section.
         if ($insertAtIdx > 0 && '' === trim($lines[$insertAtIdx - 1] ?? '')) {
             array_shift($block);
+            $startsWithBlank = false;
         }
+        $insertedHeadingLine = $insertAtIdx + ($startsWithBlank ? 2 : 1);
 
         array_splice($lines, $insertAtIdx, 0, $block);
         $updated = implode("\n", $lines)."\n";
@@ -635,12 +638,21 @@ final class DocsIndex
             throw new \RuntimeException('Failed to write updated Markdown document: '.$rel);
         }
 
+        $reparsed = $this->parseMarkdown($rel, $updated);
+        $assignedSlug = self::slugify($trimmedHeading);
+        foreach ($reparsed['sections'] as $sec) {
+            if ($sec['start_line'] === $insertedHeadingLine) {
+                $assignedSlug = (string) $sec['slug'];
+                break;
+            }
+        }
+
         return [
             'status' => 'completed',
             'summary' => sprintf('Inserted section "%s" into %s.', $trimmedHeading, $rel),
             'action' => 'insert-section',
             'path' => $rel,
-            'slug' => self::slugify($trimmedHeading),
+            'slug' => $assignedSlug,
             'heading' => $trimmedHeading,
             'level' => $resolvedLevel,
             'changes' => [$rel],
@@ -1207,21 +1219,26 @@ final class DocsIndex
             || str_starts_with($trimmed, '|');
     }
 
-    /** @param array<string, int> $counts */
-    private function uniqueSlug(string $title, array &$counts): string
+    /** @param array<string, bool|int> $usedSlugs */
+    private function uniqueSlug(string $title, array &$usedSlugs): string
     {
         $base = self::slugify($title);
         if ('' === $base) {
             $base = 'section';
         }
-        if (!isset($counts[$base])) {
-            $counts[$base] = 0;
+        if (!isset($usedSlugs[$base])) {
+            $usedSlugs[$base] = true;
 
             return $base;
         }
-        ++$counts[$base];
+        $suffix = 1;
+        while (isset($usedSlugs[$base.'-'.$suffix])) {
+            ++$suffix;
+        }
+        $slug = $base.'-'.$suffix;
+        $usedSlugs[$slug] = true;
 
-        return $base.'-'.$counts[$base];
+        return $slug;
     }
 
     public static function slugify(string $text): string
@@ -1360,13 +1377,36 @@ final class DocsIndex
         $lower = strtolower($trimmed);
         $slugQuery = self::slugify($trimmed);
 
+        // Pass 1: exact case-sensitive slug match (always uniquely identifies one section).
         foreach ($sections as $section) {
-            if (strtolower($section['slug']) === $lower || strtolower($section['title']) === $lower) {
+            if ($section['slug'] === $trimmed) {
                 return $section;
             }
         }
+        // Pass 2: exact title match; fail closed under strict mode when duplicate titles exist.
+        $exactTitleMatches = [];
         foreach ($sections as $section) {
-            if ('' !== $slugQuery && strtolower($section['slug']) === $slugQuery) {
+            if (strtolower($section['title']) === $lower) {
+                $exactTitleMatches[] = $section;
+            }
+        }
+        if (1 === count($exactTitleMatches)) {
+            return $exactTitleMatches[0];
+        }
+        if ($strict && count($exactTitleMatches) > 1) {
+            throw new \InvalidArgumentException(sprintf(
+                'Ambiguous section "%s" matched %d headings (%s). Pass an exact slug.',
+                $query,
+                count($exactTitleMatches),
+                implode(', ', array_map(static fn (array $s): string => $s['slug'], $exactTitleMatches)),
+            ));
+        }
+        if ([] !== $exactTitleMatches) {
+            return $exactTitleMatches[0];
+        }
+        // Pass 3: case-insensitive / slugified exact slug match.
+        foreach ($sections as $section) {
+            if (strtolower($section['slug']) === $lower || ('' !== $slugQuery && strtolower($section['slug']) === $slugQuery)) {
                 return $section;
             }
         }

@@ -663,7 +663,7 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual("docs/ROUTES.md", base_impact["doc_references"][0]["file"])
         self.assertEqual("home-entry", base_impact["doc_references"][0]["slug"])
 
-    def test_docs_ast_and_yaml_config_ast_and_regex_toggle(self):
+    def test_allow_regex_search_reads_composer_extra_opt_in(self):
         self.make_symfony_workspace()
         self.assertFalse(allow_regex_search(self.root))
         (self.root / "composer.json").write_text(
@@ -672,6 +672,8 @@ class PhpDomainTest(unittest.TestCase):
         )
         self.assertTrue(allow_regex_search(self.root))
 
+    def test_docs_ast_list_outline_read_search_links_and_references(self):
+        self.make_symfony_workspace()
         (self.root / "docs").mkdir(exist_ok=True)
         (self.root / "README.md").write_text(
             "# Demo\n\n## Guide\n\n```sh\n# not a heading\n```\n\nSee [Arch](docs/ARCH.md#flow) and [Bad](docs/ARCH.md#missing).\n\n### Sub\n\nKeep me.\n",
@@ -702,15 +704,46 @@ class PhpDomainTest(unittest.TestCase):
         refs = doc_references(self.root, "route:app_checkout")
         self.assertEqual("docs/ARCH.md", refs["references"][0]["file"])
 
+    def test_docs_section_edits_and_duplicate_suffixed_headings_preserve_siblings(self):
+        self.make_symfony_workspace()
+        (self.root / "docs").mkdir(exist_ok=True)
+        (self.root / "README.md").write_text(
+            "# Demo\n\n## Guide\n\nOld guide.\n\n### Sub\n\nKeep me.\n",
+            encoding="utf-8",
+        )
         replace_doc_section(self.root, "README.md", "guide", "Replaced body.", include_subsections=False)
         updated_readme = (self.root / "README.md").read_text(encoding="utf-8")
         self.assertIn("Replaced body.", updated_readme)
         self.assertIn("### Sub", updated_readme)
 
-        insert_doc_section(self.root, "docs/ARCH.md", "Security", "Uses `#[IsGranted]`.", after_heading="flow")
-        self.assertEqual(["architecture", "flow", "security"], [s["slug"] for s in doc_outline(self.root, "docs/ARCH.md")["sections"]])
+        (self.root / "docs/DUPS.md").write_text(
+            "# Dups\n\n## Overview\n\nFirst body.\n\n## Overview-1\n\nSuffixed body.\n\n## Overview\n\nSecond body.\n",
+            encoding="utf-8",
+        )
+        slugs = [s["slug"] for s in doc_outline(self.root, "docs/DUPS.md")["sections"]]
+        self.assertEqual(len(slugs), len(set(slugs)))
+        self.assertEqual(["dups", "overview", "overview-1", "overview-2"], slugs)
 
-        # Multiline HTML comments must not emit headings or corrupt section replacement.
+        ins1 = insert_doc_section(self.root, "docs/DUPS.md", "Overview", "Third body.", after_heading="overview-2")
+        self.assertEqual("overview-3", ins1["slug"])
+        ins2 = insert_doc_section(self.root, "docs/DUPS.md", "Overview-1", "Second suffixed.", after_heading=ins1["slug"])
+        self.assertEqual("overview-1-1", ins2["slug"])
+
+        replace_doc_section(self.root, "docs/DUPS.md", ins1["slug"], "Updated third body.")
+        dups_after = (self.root / "docs/DUPS.md").read_text(encoding="utf-8")
+        self.assertIn("First body.", dups_after)
+        self.assertIn("Suffixed body.", dups_after)
+        self.assertIn("Second body.", dups_after)
+        self.assertIn("Updated third body.", dups_after)
+        self.assertNotIn("Third body.", dups_after)
+        self.assertIn("Second suffixed.", dups_after)
+
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            replace_doc_section(self.root, "docs/DUPS.md", "Overview", "Should fail.")
+
+    def test_docs_ast_ignores_multiline_html_comments_in_outline_links_and_edits(self):
+        self.make_symfony_workspace()
+        (self.root / "docs").mkdir(exist_ok=True)
         (self.root / "docs/COMMENTS.md").write_text(
             "# Guide\n\n<!-- marker -->\n\n## Live\n\nMention `<!--` inline.\n\n<!--\n## Hidden\n\nHidden Setext\n=============\n[dead](NOPE.md)\n-->\n\nTail.\n\n## End\n\nDone.\n",
             encoding="utf-8",
@@ -723,7 +756,8 @@ class PhpDomainTest(unittest.TestCase):
         self.assertNotIn("## Hidden", comments_after)
         self.assertIn("## End\n\nDone.", comments_after)
 
-        # YAML AST outline & wildcard dot-path query exclude config/secrets/.
+    def test_yaml_config_ast_outline_wildcard_query_and_secrets_exclusion(self):
+        self.make_symfony_workspace()
         (self.root / "config/packages").mkdir(parents=True, exist_ok=True)
         (self.root / "config/secrets/dev").mkdir(parents=True, exist_ok=True)
         (self.root / "config/packages/messenger.yaml").write_text(
