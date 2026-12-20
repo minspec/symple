@@ -215,8 +215,39 @@ async def check_installed(launcher: Path, root: Path) -> None:
         assert result.returncode == (0 if lookup == "resolved" else 2), report
         assert checks["symfony_wiring"] == wiring and checks["symbol"] == lookup, report
         if lookup == "resolved":
-            assert checks["language_server"] == "mago" and checks["analyzer"] == "started", report
+            assert checks["language_server"] == "symple-php" and checks["analyzer"] == "started", report
         assert report["file"] == source and report["method"] == method, report
+
+    composite_controller = "src/Controller/SympleCompositeProbeController.php"
+    composite_twig = "templates/symple_composite_probe.html.twig"
+    if (root / composite_controller).exists() or (root / composite_twig).exists():
+        raise RuntimeError("The composite acceptance probe files already belong to the application")
+    composite_controller_source = (
+        "<?php\n\n"
+        "declare(strict_types=1);\n\n"
+        "namespace App\\Controller;\n\n"
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;\n"
+        "use Symfony\\Component\\HttpFoundation\\Response;\n"
+        "use Symfony\\Component\\Routing\\Attribute\\Route;\n\n"
+        "final class SympleCompositeProbeController extends AbstractController\n"
+        "{\n"
+        "    #[Route('/symple-composite-probe', name: 'app_symple_composite_probe')]\n"
+        "    public function probe(): Response\n"
+        "    {\n"
+        "        $url = '🚀' . $this->generateUrl('app_symple_missing_route');\n"
+        "        return $url;\n"
+        "    }\n"
+        "}\n"
+    )
+    composite_twig_source = "<a href=\"{{ path('app_symple_missing_route') }}\">🚀 probe</a>\n"
+
+    def flatten_diagnostics(grouped: dict, path: str) -> list[dict]:
+        return [
+            issue
+            for groups in grouped.get(path, {}).values()
+            for group in groups.values()
+            for issue in group
+        ]
 
     try:
         # Native control uses the public, inert configuration supplied by setup.
@@ -229,15 +260,19 @@ async def check_installed(launcher: Path, root: Path) -> None:
                 "json.dumps({"
                 "'patched_base': hasattr(__import__('serena.repl.api.lsp_api', fromlist=['LspApi']).LspApi, 'get_symbol_references'),"
                 "'backend_key': __import__('serena.language_backend', fromlist=['LanguageBackendRegistry']).LanguageBackendRegistry.get_instance().resolve('symple-mago').get_key(),"
+                "'composite_key': __import__('solidlsp.ls_config', fromlist=['LanguageServerRegistry']).LanguageServerRegistry.get_instance().resolve('symple-php').get_key(),"
                 "'has_symbol_diags': hasattr(s.lsp, 'get_diagnostics_for_symbol'),"
                 "'has_replace_lines': hasattr(s.edit, 'replace_lines'),"
+                "'has_symfony_facade': hasattr(s, 'symfony') and hasattr(s.symfony, 'get_file_diagnostics'),"
                 "})"
             ))
             assert identity_check == {
                 "patched_base": False,
                 "backend_key": "symple-mago",
+                "composite_key": "symple-php",
                 "has_symbol_diags": True,
                 "has_replace_lines": True,
+                "has_symfony_facade": True,
             }, identity_check
             native_graph = references(json.loads(await repl(graph_code())), owner, "__construct")
             assert interface.lower() in native_graph.get("signature", set()), native_graph
@@ -283,6 +318,92 @@ async def check_installed(launcher: Path, root: Path) -> None:
             assert replacement.lower() in refreshed.get("body", set()), refreshed
             assert concrete.lower() not in refreshed.get("body", set()), refreshed
 
+            # Stage 2 Decision Test #2: Mago + Symfony composition, non-BMP offset, Twig, parity, and fail-closed checks.
+            (root / composite_controller).parent.mkdir(parents=True, exist_ok=True)
+            (root / composite_twig).parent.mkdir(parents=True, exist_ok=True)
+            (root / composite_controller).write_text(composite_controller_source, encoding="utf-8")
+            (root / composite_twig).write_text(composite_twig_source, encoding="utf-8")
+            await asyncio.to_thread(prepare)
+            await repl("s.lsp.restart_language_server()")
+
+            combined_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})"))
+            combined_issues = flatten_diagnostics(combined_grouped, composite_controller)
+            mago_issues = [i for i in combined_issues if i.get("source") == "mago"]
+            sf_issues = [i for i in combined_issues if i.get("source") == "symfony"]
+            assert any(i.get("code") == "invalid-return-statement" for i in mago_issues), combined_issues
+            assert any(i.get("code") == "route.not_found" for i in sf_issues), combined_issues
+
+            # Non-BMP offset proof: slice exact route string after '🚀' using returned code-point coordinates.
+            route_issue = next(i for i in sf_issues if i.get("code") == "route.not_found")
+            ctrl_lines = (root / composite_controller).read_text(encoding="utf-8").splitlines()
+            start_pos, end_pos = route_issue["range"]["start"], route_issue["range"]["end"]
+            assert start_pos["line"] == end_pos["line"], route_issue
+            assert ctrl_lines[start_pos["line"]][start_pos["character"]:end_pos["character"]] == "app_symple_missing_route", (
+                route_issue, ctrl_lines[start_pos["line"]]
+            )
+
+            # Parity check against `symfony-lsp check --format=json` on the exact same saved files.
+            checker_raw = json.loads(await repl(
+                "json.dumps((lambda p: {'code': p.returncode, 'body': json.loads(p.stdout)})("
+                f"__import__('subprocess').run(['symfony-lsp', 'check', '--format=json', '--workspace=/app', "
+                f"'/app/' + {composite_controller!r}, '/app/' + {composite_twig!r}], capture_output=True, text=True, timeout=120)))"
+            ))
+            assert checker_raw["code"] == 10 and checker_raw["body"]["complete"] is True, checker_raw
+            checker_ctrl = next(d for d in checker_raw["body"]["diagnostics"] if d["workspacePath"] == composite_controller)
+            assert checker_ctrl["code"] == route_issue["code"] and checker_ctrl["range"]["start"]["line"] == start_pos["line"]
+            # Checker reports UTF-16 (+1 after '🚀'); composite adapter translates to code points.
+            assert checker_ctrl["range"]["start"]["character"] == start_pos["character"] + 1, (checker_ctrl, route_issue)
+
+            # Rich s.symfony report preserves completeness and provenance.
+            sf_report = json.loads(await repl(f"json.dumps(s.symfony.get_file_diagnostics({composite_controller!r}))"))
+            assert sf_report["complete"] is True, sf_report
+            assert any(d["source"] == "mago" and d["code"] == "invalid-return-statement" for d in sf_report["diagnostics"]), sf_report
+            assert any(d["source"] == "symfony" and d["code"] == "route.not_found" and d.get("provenance", {}).get("feature") == "route"
+                       for d in sf_report["diagnostics"]), sf_report
+
+            # Fix ONLY the misspelled route and observe ONLY the Symfony finding disappear while Mago's stays.
+            await repl(f"s.edit.replace_content({composite_controller!r}, 'app_symple_missing_route', 'app_symple_composite_probe', 'literal')")
+            after_route_fix = flatten_diagnostics(
+                json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_controller!r})")),
+                composite_controller,
+            )
+            assert any(i.get("source") == "mago" and i.get("code") == "invalid-return-statement" for i in after_route_fix), after_route_fix
+            assert not any(i.get("source") == "symfony" and i.get("code") == "route.not_found" for i in after_route_fix), after_route_fix
+
+            # Twig proof: misspelled route in Twig is reported under <file> with exact range matching checker.
+            twig_grouped = json.loads(await repl(f"s.lsp.get_diagnostics_for_file({composite_twig!r})"))
+            twig_issues = flatten_diagnostics(twig_grouped, composite_twig)
+            twig_route = next((i for i in twig_issues if i.get("source") == "symfony" and i.get("code") == "route.not_found"), None)
+            assert twig_route is not None, twig_grouped
+            twig_line = (root / composite_twig).read_text(encoding="utf-8").splitlines()[twig_route["range"]["start"]["line"]]
+            assert twig_line[twig_route["range"]["start"]["character"]:twig_route["range"]["end"]["character"]] == "app_symple_missing_route", (
+                twig_route, twig_line
+            )
+
+            # Unavailable Symfony provider proof: fails closed on stock API and reports complete=False on s.symfony.
+            unavailable_check = json.loads(await repl(
+                "import os\n"
+                "os.environ['SYMFONY_LSP_BINARY'] = '/nonexistent/symfony-lsp'\n"
+                "try:\n"
+                "    stock_err = None\n"
+                "    try:\n"
+                f"        s.lsp.get_diagnostics_for_file({composite_controller!r})\n"
+                "    except Exception as exc:\n"
+                "        stock_err = str(exc)\n"
+                f"    rich_rep = s.symfony.get_file_diagnostics({composite_controller!r})\n"
+                "finally:\n"
+                "    os.environ.pop('SYMFONY_LSP_BINARY', None)\n"
+                "json.dumps({'stock_err': stock_err, 'complete': rich_rep['complete'], "
+                "'sf_state': {p['provider']: p['state'] for p in rich_rep['providers']}['symfony']})"
+            ))
+            assert unavailable_check["stock_err"] and "unavailable" in unavailable_check["stock_err"].lower(), unavailable_check
+            assert unavailable_check["complete"] is False and unavailable_check["sf_state"] == "unavailable", unavailable_check
+
+            # Clean up Stage 2 probes before running final clean-state verify_method().
+            (root / composite_controller).unlink(missing_ok=True)
+            (root / composite_twig).unlink(missing_ok=True)
+            await asyncio.to_thread(prepare)
+
         verify_method()
         assert binding.read_bytes() == before_binding, "Verification changed the saved binding"
         status, fixed = analyze(launcher, root, source)
@@ -296,10 +417,13 @@ async def check_installed(launcher: Path, root: Path) -> None:
             result = json.loads(await repl(f"s.lsp.find_symbol('total', relative_path={source!r}, include_body=True)"))
             assert any("return 4;" in symbol.get("body", "") for symbol in result), result
         assert settings.read_text() == "project_name: application-owned\nlanguage_servers: [php]\n"
-        print("Installed archive: unpatched Serena backend, native/enriched graph controls, current binding, direct repair, reconnect and real PHP execution passed.")
+        print("Installed archive: unpatched Serena backend, composite Mago+Symfony diagnostics, non-BMP offsets, Twig, fail-closed completeness, graph refresh, direct repair, reconnect and real PHP execution passed.")
     finally:
-        shutil.rmtree(directory)
+        shutil.rmtree(directory, ignore_errors=True)
         configuration.unlink(missing_ok=True)
+        (root / composite_controller).unlink(missing_ok=True)
+        (root / composite_twig).unlink(missing_ok=True)
+        shutil.rmtree(root / "var/symfony-lsp", ignore_errors=True)
         (root / ".symple/mago/config.toml").write_bytes(saved_config)
         if previous_settings is None:
             settings.unlink(missing_ok=True)

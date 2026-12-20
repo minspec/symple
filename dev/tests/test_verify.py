@@ -46,7 +46,7 @@ class VerificationTest(unittest.TestCase):
             "mcp": SimpleNamespace(ClientSession=lambda: self.client, StdioServerParameters=SimpleNamespace),
             "mcp.client.stdio": SimpleNamespace(stdio_client=lambda *args, **kwargs: self.streams),
         }
-        self.active = response("Active language servers: mago.\nSession ID is 'test'.")
+        self.active = response("Active language servers: symple-php.\nSession ID is 'test'.")
         self.overview = response('{"Class": ["Example"]}')
         self.worker = {"symple-wiring": {"enabled": True, "command": ["php", "state/mago/worker.php"]}}
 
@@ -102,5 +102,5 @@ class VerificationTest(unittest.TestCase):
                                  (wrong, "failed")]:
             with self.subTest(result=result):
                 checks = self.report(self.active, self.overview, result)
-                self.assertEqual("mago", checks["language_server"])
+                self.assertEqual("symple-php", checks["language_server"])
                 self.assertEqual(expected, checks["symbol"])

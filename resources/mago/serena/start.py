@@ -8,14 +8,15 @@ import re
 import sys
 
 try:
+    import symple_php_domain.freshness as freshness
     import symple_serena_backend
-    from symple_serena_backend import freshness
 except ModuleNotFoundError:
-    _BACKEND_SRC = Path(__file__).resolve().parent / "backend" / "src"
-    if _BACKEND_SRC.is_dir():
-        sys.path.insert(0, str(_BACKEND_SRC))
+    _PROVIDER_DIR = Path(__file__).resolve().parent
+    for _candidate in (_PROVIDER_DIR / "domain" / "src", _PROVIDER_DIR / "backend" / "src"):
+        if _candidate.is_dir() and str(_candidate) not in sys.path:
+            sys.path.insert(0, str(_candidate))
+    import symple_php_domain.freshness as freshness
     import symple_serena_backend
-    from symple_serena_backend import freshness
 
 
 PROJECT = Path("/app")
@@ -24,11 +25,14 @@ PHP_BINARY = freshness.PHP_BINARY
 PREPARATION_VERIFIER = Path(__file__).resolve().with_name("verify-preparation.php")
 TRUST_REQUIRED = freshness.TRUST_REQUIRED
 BACKEND_KEY = symple_serena_backend.BACKEND_KEY
+LANGUAGE_SERVER_KEY = symple_serena_backend.COMPOSITE_SERVER_KEY
 INCLUDED_APIS = [
     "lsp.restart_language_server",
     "lsp.get_diagnostics_for_file",
     "lsp.get_diagnostics_for_symbol",
     "lsp.get_symbol_references",
+    "symfony.get_file_diagnostics",
+    "symfony.check_status",
     "edit.delete_lines",
     "edit.insert_at_line",
     "edit.replace_lines",
@@ -107,7 +111,7 @@ def main():
         write_json(project / "project.yml", {
             "project_name": "application",
             "language_backend": BACKEND_KEY,
-            "language_servers": ["mago"],
+            "language_servers": [LANGUAGE_SERVER_KEY],
             "read_only": False,
             "ignored_paths": ignored_paths,
             "included_apis": list(INCLUDED_APIS),

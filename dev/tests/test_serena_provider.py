@@ -786,12 +786,14 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         config = json.loads((self.state / "project/project.yml").read_text())
         self.assertFalse(config["read_only"])
         self.assertEqual("symple-mago", config["language_backend"])
-        self.assertIn("mago", config["language_servers"])
+        self.assertIn("symple-php", config["language_servers"])
         for api in (
             "lsp.restart_language_server",
             "lsp.get_diagnostics_for_file",
             "lsp.get_diagnostics_for_symbol",
             "lsp.get_symbol_references",
+            "symfony.get_file_diagnostics",
+            "symfony.check_status",
             "edit.delete_lines",
             "edit.insert_at_line",
             "edit.replace_lines",

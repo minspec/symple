@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 dependencies = [
   "serena-agent @ git+https://github.com/oraios/serena.git@46f5dca7a0847be965bee988b4efa3ca14cedb3b",
   "serena-mago-adapter",
+  "symple-php-domain",
   "symple-serena-backend",
 ]
 
@@ -24,4 +25,5 @@ build-constraint-dependencies = [
 
 [tool.uv.sources]
 serena-mago-adapter = { path = "../adapter" }
+symple-php-domain = { path = "./domain" }
 symple-serena-backend = { path = "./backend" }

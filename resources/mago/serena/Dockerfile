@@ -75,6 +75,8 @@ ARG PYTHON_IMAGE
 ARG UV_IMAGE
 ARG COMPOSER_IMAGE
 ARG RUST_IMAGE
+ARG TARGETARCH
+ARG SYMFONY_LSP_VERSION=0.24.2
 
 # Install the PHP 8.6 extensions and Python/Composer runtime libraries from
 # the signed Trixie package snapshot, with PHP modules built from PHP's source.
@@ -102,13 +104,42 @@ COPY --from=mago /licenses/ /opt/mago-serena-provider/licenses/
 COPY --from=mago /patches/ /opt/mago-serena-provider/patches/
 COPY --from=poc-source /poc-source.sha /opt/mago-serena-provider/
 COPY --from=poc-source /poc/LICENSE /opt/mago-serena-provider/licenses/poc/LICENSE
-RUN install -d -m0755 /opt/mago-serena-provider/licenses/composer
+RUN install -d -m0755 /opt/mago-serena-provider/licenses/composer /opt/mago-serena-provider/licenses/symfony-lsp
 ADD --checksum=sha256:7855ac293067aebe7e51afdd23b9dea54b8be24187dbecc9b9142581c37f596c --chmod=0644 https://raw.githubusercontent.com/composer/composer/e4a580d4d41edb0eb5a470f441c9780ba49df75f/LICENSE /opt/mago-serena-provider/licenses/composer/LICENSE
+RUN --mount=type=secret,id=proxy_ca <<'SH'
+set -eu
+if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca CURL_CA_BUNDLE=/run/secrets/proxy_ca; fi
+case "${TARGETARCH:-amd64}" in
+    amd64)
+        sf_arch=linux-x64
+        sf_sha=d7e39420ad9058fb1edeaf13f0846c5e7c351467b90702336c12b8ce13f8a09f
+        ;;
+    arm64)
+        sf_arch=linux-arm64
+        sf_sha=61ab69f7dbfe2a3216584fdde9e2247e56085461796f96fa1e14711dcb729400
+        ;;
+    *)
+        echo "Unsupported TARGETARCH for symfony-lsp: ${TARGETARCH}" >&2
+        exit 1
+        ;;
+esac
+sf_dir="symfony-lsp-v${SYMFONY_LSP_VERSION}-${sf_arch}"
+sf_url="https://github.com/symfony/language-tools/releases/download/v${SYMFONY_LSP_VERSION}/${sf_dir}.tar.gz"
+curl -fsSL "$sf_url" -o /tmp/symfony-lsp.tar.gz
+printf '%s  %s\n' "$sf_sha" /tmp/symfony-lsp.tar.gz | sha256sum -c -
+tar -xzf /tmp/symfony-lsp.tar.gz -C /tmp
+install -m755 "/tmp/${sf_dir}/symfony-lsp" /usr/local/bin/symfony-lsp
+cp "/tmp/${sf_dir}/LICENSE" "/tmp/${sf_dir}/THIRD_PARTY_NOTICES.md" /opt/mago-serena-provider/licenses/symfony-lsp/
+cp -R "/tmp/${sf_dir}/THIRD_PARTY_LICENSES" /opt/mago-serena-provider/licenses/symfony-lsp/
+test "$(/usr/local/bin/symfony-lsp --version)" = "Symfony Language Tools ${SYMFONY_LSP_VERSION}"
+rm -rf /tmp/symfony-lsp.tar.gz "/tmp/${sf_dir}"
+SH
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never
 COPY --from=poc-source /poc/adapter /opt/adapter
 WORKDIR /opt/provider
 COPY pyproject.toml uv.lock identity.py ./
+COPY domain ./domain
 COPY backend ./backend
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=secret,id=proxy_ca \

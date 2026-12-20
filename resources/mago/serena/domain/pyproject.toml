@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "symple-php-domain"
+version = "0.1.0"
+description = "Host-agnostic PHP and Symfony diagnostics, position, and preparation contracts for Symple"
+requires-python = "==3.12.*"
+license = "MIT"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/symple_php_domain"]
