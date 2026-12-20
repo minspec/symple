@@ -707,6 +707,7 @@ def run_providers_only_scenario(archive: Path, temporary: Path, revision: str, t
     php = php_bin()
     execute("composer.install-providers", [*composer_command(), "install", *COMPOSER_OPTS], application)
     symple_op(application, php, "setup", "--apply", allowed=(0, 2))
+    run_cmd("symfony.warm-dev-cache", [php, "bin/console", "cache:warmup", "--env=dev", "--no-interaction"], application)
     execute(
         "provider.check",
         [sys.executable, str(ROOT / "dev/check-mago.py"), "--application", str(application),

@@ -222,7 +222,10 @@ async def check_consumer(launcher: Path = LAUNCHER) -> None:
         missing = subprocess.run([launcher, "--trust-project-code", "check"], cwd=root, capture_output=True, text=True, timeout=60)
         assert missing.returncode != 0 and "mago.toml" in missing.stderr, missing
         (root / "mago.toml").write_text(f'version = "{mago_ver}"\nphp-version = "8.4"\n[source]\npaths = ["src"]\n')
-        (root / "src/Receipt.php").write_text("<?php\ndeclare(strict_types=1);\nnamespace Demo;\nfinal class Receipt { public function total(): int { return 3; } }\n")
+        (root / "src/Receipt.php").write_text(
+            "<?php\n\ndeclare(strict_types=1);\n\nnamespace Demo;\n\nfinal class Receipt\n{\n"
+            "    public function total(): int\n    {\n        return 3;\n    }\n}\n"
+        )
         (root / ".serena").mkdir()
         settings = root / ".serena/project.yml"
         existing = "project_name: consumer\nlanguage_servers: [php]\n"
@@ -375,17 +378,18 @@ async def check_installed(launcher: Path, root: Path) -> None:
 
             # Composite Mago + Symfony LSP diagnostics (UTF-16 non-BMP emoji, Twig, YAML, fail-closed missing binary).
             (root / ctrl_rel).write_text(
-                "<?php\ndeclare(strict_types=1);\nnamespace App\\Controller;\n"
+                "<?php\n\ndeclare(strict_types=1);\n\nnamespace App\\Controller;\n\n"
                 "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;\n"
-                "use Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n"
-                "final class SympleCompositeProbeController extends AbstractController {\n"
+                "use Symfony\\Component\\HttpFoundation\\Response;\n"
+                "use Symfony\\Component\\Routing\\Attribute\\Route;\n\n"
+                "final class SympleCompositeProbeController extends AbstractController\n{\n"
                 "    #[Route('/symple-composite-probe', name: 'app_symple_composite_probe')]\n"
-                "    public function probe(): Response { $u = '🚀' . $this->generateUrl('app_symple_missing_route'); return $u; }\n"
-                "}\n",
+                "    public function probe(): Response\n    {\n"
+                "        $u = '🚀' . $this->generateUrl('app_symple_missing_route');\n"
+                "        return $u;\n    }\n}\n",
                 encoding="utf-8",
             )
             (root / twig_rel).write_text("<a href=\"{{ path('app_symple_missing_route') }}\">🚀</a>\n", encoding="utf-8")
-            (root / yaml_rel).write_text("services:\n    app.yaml_probe:\n        class: App\\Controller\\DevelopmentController\n        arguments: ['%app.missing_yaml_param%']\n", encoding="utf-8")
             await asyncio.to_thread(prepare)
             await repl("s.lsp.restart_language_server()")
 
@@ -395,6 +399,10 @@ async def check_installed(launcher: Path, root: Path) -> None:
             ctrl_line = (root / ctrl_rel).read_text(encoding="utf-8").splitlines()[route_issue["range"]["start"]["line"]]
             assert ctrl_line[route_issue["range"]["start"]["character"]:route_issue["range"]["end"]["character"]] == "app_symple_missing_route"
 
+            (root / yaml_rel).write_text(
+                "services:\n    app.yaml_probe:\n        class: App\\Controller\\DevelopmentController\n        arguments:\n            - '%app.missing_yaml_param%'\n",
+                encoding="utf-8",
+            )
             proj = json.loads(await repl(f"json.dumps(s.symfony.diagnose_project([{twig_rel!r}, {yaml_rel!r}]))"))
             assert proj["complete"] is True and {(d["path"], d["code"]) for d in proj["diagnostics"]} >= {(twig_rel, "route.not_found"), (yaml_rel, "parameter.not_found")}, proj
             (root / yaml_rel).unlink(missing_ok=True)
