@@ -7,7 +7,13 @@ import types
 import unittest
 from unittest.mock import patch
 
-CHECK = Path(__file__).resolve().parents[1] / "check-mago.py"
+DEV_DIR = Path(__file__).resolve().parents[1]
+if str(DEV_DIR) not in sys.path:
+    sys.path.insert(0, str(DEV_DIR))
+
+from conf_graph import load_config_graph  # noqa: E402
+
+CHECK = DEV_DIR / "check-mago.py"
 
 
 def load_check():
@@ -48,47 +54,24 @@ class AnalyzeReportTest(unittest.TestCase):
 
     def test_stale_refusal_check_rejects_stale_success_and_unrelated_errors(self):
         mod = load_check()
-        # 1. Genuine stale-preparation refusal -> accepted.
-        mod.assert_stale_refusal({
-            "raised": True,
-            "error": "IncompleteAnalysisError: Symfony preparation is stale; run symple prepare.",
-            "text": "IncompleteAnalysisError: Symfony preparation is stale; run symple prepare.",
-        })
+        replay_cases = load_config_graph().ref("conf.contracts.stale_binding#replay_cases")
+        self.assertGreaterEqual(len(replay_cases), 4)
 
-        # 2. Buggy stale SUCCESS containing 'preparation_generation' -> MUST FAIL (never escape!).
-        stale_success_payload = json.dumps({
-            "found": True,
-            "complete": True,
-            "preparation_generation": "a" * 64,
-            "resolved_class": "App\\SympleProviderAcceptance\\LocalGateway",
-        })
-        with self.assertRaises(AssertionError):
-            mod.assert_stale_refusal({
-                "raised": False,
-                "error": None,
-                "text": stale_success_payload,
-            })
+        for case in replay_cases:
+            with self.subTest(case=case["id"]):
+                outcome = dict(case["outcome"])
+                if case["expected_accepted"]:
+                    mod.assert_stale_refusal(outcome)
+                else:
+                    with self.assertRaises(AssertionError) as ctx:
+                        mod.assert_stale_refusal(outcome)
+                    self.assertIn(case["expected_violation"], str(ctx.exception))
 
-        # 3. Same stale success with preparation_generation stripped -> MUST FAIL.
-        no_gen_payload = json.dumps({
-            "found": True,
-            "complete": True,
-            "resolved_class": "App\\SympleProviderAcceptance\\LocalGateway",
-        })
-        with self.assertRaises(AssertionError):
-            mod.assert_stale_refusal({
-                "raised": False,
-                "error": None,
-                "text": no_gen_payload,
-            })
-
-        # 4. Unrelated transport/service error -> MUST FAIL (stale refusal not proved).
-        with self.assertRaises(AssertionError):
-            mod.assert_stale_refusal({
-                "raised": True,
-                "error": "RuntimeError: connection reset by peer",
-                "text": "RuntimeError: connection reset by peer",
-            })
+    def test_extract_repl_session_parses_without_regex(self):
+        mod = load_check()
+        self.assertEqual("sess_42-ok", mod._extract_repl_session("Use session id `sess_42-ok` to run Python."))
+        self.assertEqual("abc123", mod._extract_repl_session('Start REPL with session "abc123".'))
+        self.assertIsNone(mod._extract_repl_session("No session identifier present."))
 
 
 if __name__ == "__main__":

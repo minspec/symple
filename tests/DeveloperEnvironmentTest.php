@@ -635,7 +635,9 @@ final class DeveloperEnvironmentTest extends TestCase
         $source = (string) file_get_contents($this->project.'/.mcp.json');
         $client = json_decode($source, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         self::assertSame('keep', $client['application_setting']);
-        self::assertMatchesRegularExpression('/"modelBudget"\s*:\s*123456789012345678901(?=\s*[,}])/', $source);
+        self::assertSame('123456789012345678901', $client['modelBudget']);
+        self::assertStringContainsString('123456789012345678901', $source);
+        self::assertStringNotContainsString('"123456789012345678901"', $source);
         $neighbor = json_decode($source, flags: JSON_THROW_ON_ERROR)->mcpServers->existing;
         self::assertSame($server['command'], $neighbor->command);
         self::assertSame($server['args'], $neighbor->args);
@@ -901,7 +903,8 @@ JS);
         self::assertContains($code, [0, 2], json_encode($result));
         $codex = (string) file_get_contents($this->project.'/.codex/config.toml');
         self::assertStringContainsString($host.'/tools/bin/symple-mago', $codex);
-        self::assertMatchesRegularExpression('/cwd\s*=\s*["\']'.preg_quote($host, '/').'["\']/', $codex);
+        $codexMap = $this->parseTomlAssignments($codex);
+        self::assertSame($host, $codexMap['cwd'] ?? null);
     }
 
     public function testInvalidHostMappingsFailBeforeAnySetupWrites(): void
@@ -922,8 +925,9 @@ JS);
         [$code, $result] = $this->invoke('setup', ['--apply' => true]);
         self::assertContains($code, [0, 2], json_encode($result));
         $mago = (string) file_get_contents($this->project.'/mago.toml');
-        self::assertMatchesRegularExpression('/php-version\s*=\s*["\']8\.5["\']/', $mago);
-        self::assertMatchesRegularExpression('/["\']templates["\']/', $mago);
+        $magoMap = $this->parseTomlAssignments($mago);
+        self::assertSame('8.5', $magoMap['php-version'] ?? null);
+        self::assertTrue(str_contains($mago, '"templates"') || str_contains($mago, "'templates'"));
     }
 
     public function testSetupWritesBindingsWithoutSavedTrustByDefault(): void
@@ -942,8 +946,9 @@ JS);
             }
         }
         $codex = (string) file_get_contents($this->project.'/.codex/config.toml');
-        self::assertSame(1, preg_match('/^args\s*=\s*(\[.*\])\s*$/m', $codex, $match));
-        $arguments = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        $codexMap = $this->parseTomlAssignments($codex);
+        self::assertArrayHasKey('args', $codexMap);
+        $arguments = json_decode($codexMap['args'], true, 512, JSON_THROW_ON_ERROR);
         if (in_array('--trust-project-code', $arguments, true)) {
             $savedBindings[] = '.codex/config.toml';
         }
@@ -1042,9 +1047,12 @@ JS);
             self::assertSame([], $result['changes']);
             self::assertSame([], $result['data']['executions']);
             $nextSteps = implode("\n", $result['data']['next_steps']);
-            self::assertMatchesRegularExpression('/preserved.*execution permission/i', $nextSteps);
+            $lowerSteps = strtolower($nextSteps);
+            self::assertStringContainsString('preserved', $lowerSteps);
+            self::assertStringContainsString('execution permission', $lowerSteps);
             self::assertStringContainsString('--trust-project-code', $nextSteps);
-            self::assertMatchesRegularExpression('/remove.*flag/i', $nextSteps);
+            self::assertStringContainsString('remove', $lowerSteps);
+            self::assertStringContainsString('flag', $lowerSteps);
             self::assertSame($before, $this->snapshot($this->directory));
         }
         self::assertFileDoesNotExist($this->project.'/application-executed');
@@ -1115,5 +1123,29 @@ JS);
             self::assertSame($before, $this->snapshot($this->directory));
             self::assertFileDoesNotExist($this->project.'/application-executed');
         }
+    }
+
+    /** @return array<string, string> */
+    private function parseTomlAssignments(string $toml): array
+    {
+        $parsed = [];
+        foreach (explode("\n", $toml) as $line) {
+            $trimmed = trim($line);
+            if ('' === $trimmed || str_starts_with($trimmed, '#') || str_starts_with($trimmed, '[')) {
+                continue;
+            }
+            $eq = strpos($trimmed, '=');
+            if (false === $eq) {
+                continue;
+            }
+            $key = trim(substr($trimmed, 0, $eq));
+            $rawVal = trim(substr($trimmed, $eq + 1));
+            if (strlen($rawVal) >= 2 && (('"' === $rawVal[0] && '"' === $rawVal[-1]) || ("'" === $rawVal[0] && "'" === $rawVal[-1]))) {
+                $rawVal = substr($rawVal, 1, -1);
+            }
+            $parsed[$key] = $rawVal;
+        }
+
+        return $parsed;
     }
 }

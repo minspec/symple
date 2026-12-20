@@ -7,13 +7,22 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import stat
 import sys
 import time
 
 
-_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}\Z")
+_FIRST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+_REST_CHARS = _FIRST_CHARS | frozenset("._:-")
+
+
+def _is_valid_operation_name(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and 1 <= len(name) <= 128
+        and name[0] in _FIRST_CHARS
+        and all(ch in _REST_CHARS for ch in name[1:])
+    )
 
 
 class _Journal:
@@ -54,7 +63,7 @@ def operation(name: str):
     if not path:
         yield
         return
-    if not _NAME.fullmatch(name):
+    if not _is_valid_operation_name(name):
         raise ValueError("Use a static lifecycle operation identifier.")
     journal = _journal(path)
     operation_id = journal.seq + 1
@@ -100,7 +109,7 @@ def progress(path: Path, *, finished: float | None = None, finished_monotonic: f
                 operation_id, parent_id, name = data["operation_id"], data["parent_id"], data["name"]
                 event, timestamp, clock = data["event"], data["timestamp"], data["monotonic"]
                 if (type(data["seq"]) is not int or data["seq"] != seq or type(operation_id) is not int
-                        or (parent_id is not None and type(parent_id) is not int) or not _NAME.fullmatch(name)
+                        or (parent_id is not None and type(parent_id) is not int) or not _is_valid_operation_name(name)
                         or not _number(timestamp) or not _number(clock)
                         or (previous_clock is not None and clock < previous_clock)):
                     raise ValueError("invalid record")

@@ -203,10 +203,7 @@ class AttributionTests(unittest.TestCase):
         proposed = "d" * 64
         response = self.github_commit("e" * 64, (self.base,))
         with mock.patch.object(attribution, "_fetch_github_commit", return_value=response), \
-                self.assertRaisesRegex(
-                    attribution.AttributionCheckError,
-                    "does not match requested",
-                ):
+                self.assertRaises(attribution.AttributionCheckError) as ctx:
             attribution.inspect_github_history(
                 self.root,
                 "HEAD",
@@ -215,6 +212,7 @@ class AttributionTests(unittest.TestCase):
                 "https://api.github.test",
                 "fixture-token",
             )
+        self.assertIn("does not match requested", str(ctx.exception))
 
     def test_github_history_fails_closed_on_malformed_or_unavailable_metadata(self):
         proposed = "d" * 40
@@ -230,15 +228,17 @@ class AttributionTests(unittest.TestCase):
                 "_fetch_github_commit",
                 side_effect=result if isinstance(result, Exception) else None,
                 return_value=None if isinstance(result, Exception) else result,
-            ), self.assertRaisesRegex(attribution.AttributionCheckError, diagnostic):
-                attribution.inspect_github_history(
-                    self.root,
-                    "HEAD",
-                    proposed,
-                    "minspec/symple",
-                    "https://api.github.test",
-                    "fixture-token",
-                )
+            ):
+                with self.assertRaises(attribution.AttributionCheckError) as ctx:
+                    attribution.inspect_github_history(
+                        self.root,
+                        "HEAD",
+                        proposed,
+                        "minspec/symple",
+                        "https://api.github.test",
+                        "fixture-token",
+                    )
+                self.assertIn(diagnostic, str(ctx.exception))
 
     def test_github_history_requires_strict_head_repository_and_api_origin(self):
         cases = (
@@ -248,18 +248,17 @@ class AttributionTests(unittest.TestCase):
             ("d" * 64, "minspec/symple", "http://api.github.test", "HTTPS API origin"),
         )
         for head, repository, api_url, diagnostic in cases:
-            with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(
-                attribution.AttributionCheckError,
-                diagnostic,
-            ):
-                attribution.inspect_github_history(
-                    self.root,
-                    "HEAD",
-                    head,
-                    repository,
-                    api_url,
-                    "fixture-token",
-                )
+            with self.subTest(diagnostic=diagnostic):
+                with self.assertRaises(attribution.AttributionCheckError) as ctx:
+                    attribution.inspect_github_history(
+                        self.root,
+                        "HEAD",
+                        head,
+                        repository,
+                        api_url,
+                        "fixture-token",
+                    )
+                self.assertIn(diagnostic, str(ctx.exception))
 
     def test_github_history_fails_closed_at_remote_commit_limit(self):
         proposed = "d" * 40
@@ -269,18 +268,17 @@ class AttributionTests(unittest.TestCase):
             attribution,
             "_fetch_github_commit",
             return_value=response,
-        ) as fetched, self.assertRaisesRegex(
-            attribution.AttributionCheckError,
-            "remote audit limit",
-        ):
-            attribution.inspect_github_history(
-                self.root,
-                "HEAD",
-                proposed,
-                "minspec/symple",
-                "https://api.github.test",
-                "fixture-token",
-            )
+        ) as fetched:
+            with self.assertRaises(attribution.AttributionCheckError) as ctx:
+                attribution.inspect_github_history(
+                    self.root,
+                    "HEAD",
+                    proposed,
+                    "minspec/symple",
+                    "https://api.github.test",
+                    "fixture-token",
+                )
+            self.assertIn("remote audit limit", str(ctx.exception))
         fetched.assert_called_once()
 
     def test_github_commit_request_keeps_token_on_fixed_api_url(self):
@@ -678,8 +676,9 @@ class AttributionTests(unittest.TestCase):
         event.write_text(json.dumps({"pull_request": {"title": "Safe", "body": None}}))
         self.assertEqual(attribution.inspect_event(event), [])
         event.write_text("[]")
-        with self.assertRaisesRegex(attribution.AttributionCheckError, "must be an object"):
+        with self.assertRaises(attribution.AttributionCheckError) as ctx:
             attribution.inspect_event(event)
+        self.assertIn("must be an object", str(ctx.exception))
 
     def test_repository_wiring_runs_attribution_in_ci_and_disables_default_footer(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())

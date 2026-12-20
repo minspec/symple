@@ -18,6 +18,7 @@ use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\CalibrationHarness;
 use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Tests\Support\TestKit\CalibrationContractEvaluator;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -300,23 +301,8 @@ final class CalibrationHarnessContractTest extends TestCase
     {
         $report = (new CalibrationHarness())->evaluateStandardSuite(workerMode: true, budget: new Budget(maxSteps: 500));
 
-        self::assertSame('calibrated', $report['status'] ?? null);
-        self::assertTrue($report['calibrated'] ?? false);
-        self::assertSame([], $report['orphan_controls'] ?? null);
-        self::assertGreaterThanOrEqual(5, $report['expected_controls_count']);
-        self::assertGreaterThanOrEqual(5, $report['valid_controls_count']);
-
-        foreach (['plane_drift', 'wiring_integrity', 'security', 'worker_safety', 'coverage_strength'] as $observerName) {
-            self::assertArrayHasKey($observerName, $report['results'], 'Missing production observer in calibration suite: '.$observerName);
-            $obs = $report['results'][$observerName];
-            self::assertSame('calibrated', $obs['status'] ?? null, 'Production observer failed calibration: '.$observerName);
-            self::assertTrue($obs['calibrated'], 'Production observer not calibrated: '.$observerName);
-            self::assertGreaterThanOrEqual(1, $obs['expected_controls_count'] ?? 0, 'Observer must receive at least one broken control: '.$observerName);
-            self::assertGreaterThanOrEqual(1, $obs['valid_controls_count'] ?? 0, 'Observer must receive at least one valid control: '.$observerName);
-            self::assertGreaterThanOrEqual(1, $obs['true_positives'], 'Observer must catch at least one planted fault: '.$observerName);
-            self::assertSame(0, $obs['false_negatives'], 'Observer missed planted fault(s): '.$observerName);
-            self::assertSame(0, $obs['false_positives'], 'Observer flagged valid control(s): '.$observerName);
-        }
+        $verdict = (new CalibrationContractEvaluator())->evaluateStandardReport($report);
+        self::assertTrue($verdict->passed, $verdict->detail);
     }
 
     public function testOrphanControlAssignedToNonexistentObserverFailsCalibration(): void

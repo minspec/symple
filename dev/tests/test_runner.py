@@ -39,8 +39,21 @@ class DevelopmentRunnerTest(unittest.TestCase):
         self.assertIn('user: "${SYMPLE_UID:-1000}:${SYMPLE_GID:-1000}"', compose)
         self.assertIn("pull_policy: never", compose)
         recipe = (runner.DEV / "images/php/Dockerfile").read_text()
-        self.assertRegex(recipe, r"(?m)^FROM composer:[0-9.]+@sha256:[0-9a-f]{64} AS composer$")
-        self.assertRegex(recipe, r"(?m)^FROM dunglas/frankenphp:[0-9.]+-php8\.5\.[0-9]+-trixie@sha256:[0-9a-f]{64}$")
+        from_lines = [line.strip() for line in recipe.splitlines() if line.strip().startswith("FROM ")]
+        composer_line = next((line for line in from_lines if line.endswith(" AS composer")), "")
+        self.assertTrue(composer_line.startswith("FROM composer:"), from_lines)
+        composer_ref = composer_line.removeprefix("FROM composer:").removesuffix(" AS composer")
+        composer_ver, sep1, composer_sha = composer_ref.partition("@sha256:")
+        self.assertEqual("@sha256:", sep1)
+        self.assertTrue(all(p.isdigit() for p in composer_ver.split(".")) and len(composer_sha) == 64 and all(c in "0123456789abcdef" for c in composer_sha))
+
+        franken_line = next((line for line in from_lines if line.startswith("FROM dunglas/frankenphp:")), "")
+        self.assertTrue(franken_line, from_lines)
+        franken_ref, sep2, franken_sha = franken_line.removeprefix("FROM dunglas/frankenphp:").partition("@sha256:")
+        self.assertEqual("@sha256:", sep2)
+        self.assertIn("-php8.5.", franken_ref)
+        self.assertTrue(franken_ref.endswith("-trixie"))
+        self.assertTrue(len(franken_sha) == 64 and all(c in "0123456789abcdef" for c in franken_sha))
         with patch.object(runner, "require_docker"), patch.object(runner, "compose") as build:
             env = runner.environment()
             runner.prepare_image(env)
@@ -72,8 +85,9 @@ class DevelopmentRunnerTest(unittest.TestCase):
 
     def test_an_explicit_port_is_bounded(self):
         with patch.dict(runner.os.environ, {"SYMPLE_HTTP_PORT": "1"}):
-            with self.assertRaisesRegex(ValueError, "between"):
+            with self.assertRaises(ValueError) as ctx:
                 runner.environment(True)
+            self.assertIn("between", str(ctx.exception))
 
     def test_secret_is_private_and_repeated_prepare_preserves_it(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(runner, "APP", Path(temporary)):
@@ -94,8 +108,10 @@ class DevelopmentRunnerTest(unittest.TestCase):
                         self.assertEqual(0, runner.main(args))
                         execute.assert_called()
                     else:
-                        with self.assertRaisesRegex(ValueError, "run .* up"):
+                        with self.assertRaises(ValueError) as ctx:
                             runner.main(args)
+                        self.assertIn("run ", str(ctx.exception))
+                        self.assertIn(" up", str(ctx.exception))
                         execute.assert_not_called()
 
     def test_native_prepare_never_uses_docker_and_preserves_local_ownership(self):
@@ -115,8 +131,9 @@ class DevelopmentRunnerTest(unittest.TestCase):
         opener = Mock()
         opener.open.return_value = response
         with patch.object(runner.urllib.request, "build_opener", return_value=opener):
-            with self.assertRaisesRegex(ValueError, "not valid"):
+            with self.assertRaises(ValueError) as ctx:
                 runner.readiness({"SYMPLE_HTTP_PORT": "21080"})
+            self.assertIn("not valid", str(ctx.exception))
 
 
 if __name__ == "__main__":

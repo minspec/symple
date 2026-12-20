@@ -12,12 +12,15 @@ use Minspec\Symple\Adapter\Source\PhpAstFactSource;
 use Minspec\Symple\Adapter\Source\RuntimeBrowserFactSource;
 use Minspec\Symple\Adapter\Source\TwigFactSource;
 use Minspec\Symple\Contract\Budget;
+use Minspec\Symple\Contract\Certainty;
+use Minspec\Symple\Contract\Completeness;
 use Minspec\Symple\Contract\Finding;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\TestKit\OverlayContractEvaluator;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -120,56 +123,15 @@ PHP;
         self::assertNotNull($model->nodeOnPlane('route:billing_checkout', Plane::Buffer), 'Buffer plane must expose renamed route:billing_checkout.');
         self::assertNull($model->nodeOnPlane('route:order_checkout', Plane::Buffer), 'Buffer plane must no longer declare route:order_checkout.');
 
-        // PlaneDriftObserver reports exact structured buffer vs disk, buffer vs compiled, and buffer vs runtime drift.
+        // Evaluate combined structured drift & wiring findings against dev/conf/contracts/multi_plane.yml.
         $driftAssessment = (new PlaneDriftObserver())->analyze($model, new Budget(maxSteps: 500));
-        self::assertNotEmpty($driftAssessment->findings, 'PlaneDriftObserver must detect unsaved buffer drift.');
-
-        $hasExactDrift = static function (array $findings, string $target, string $leftPlane, string $rightPlane, string $change): bool {
-            foreach ($findings as $finding) {
-                if ('plane_drift' !== $finding->category || $target !== $finding->target) {
-                    continue;
-                }
-                $planes = (array) ($finding->evidence['planes'] ?? []);
-                if (in_array($leftPlane, $planes, true)
-                    && in_array($rightPlane, $planes, true)
-                    && ($finding->evidence['change'] ?? null) === $change) {
-                    return true;
-                }
-            }
-
-            return false;
-        };
-
-        self::assertTrue(
-            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'disk', 'removed_in_buffer'),
-            'PlaneDriftObserver must report route:order_checkout removed_in_buffer (buffer vs disk).',
-        );
-        self::assertTrue(
-            $hasExactDrift($driftAssessment->findings, 'route:billing_checkout', 'buffer', 'disk', 'added_in_buffer'),
-            'PlaneDriftObserver must report route:billing_checkout added_in_buffer (buffer vs disk).',
-        );
-        self::assertTrue(
-            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'compiled', 'stale_in_compiled'),
-            'PlaneDriftObserver must report route:order_checkout stale_in_compiled (buffer vs compiled).',
-        );
-        self::assertTrue(
-            $hasExactDrift($driftAssessment->findings, 'route:order_checkout', 'buffer', 'runtime', 'stale_in_runtime'),
-            'PlaneDriftObserver must report route:order_checkout stale_in_runtime (buffer vs runtime).',
-        );
-
-        // WiringIntegrityObserver flags exact broken_reference on Twig template pointing to missing route:order_checkout.
         $wiringAssessment = (new WiringIntegrityObserver())->analyze($model, new Budget(maxSteps: 500));
-        $brokenTwig = array_values(array_filter(
-            $wiringAssessment->findings,
-            static fn (Finding $finding): bool => 'broken_reference' === $finding->category
-                && 'template:order/nav.html.twig' === $finding->target
-                && 'route:order_checkout' === ($finding->evidence['missing_target'] ?? null),
-        ));
-        self::assertCount(
-            1,
-            $brokenTwig,
-            'WiringIntegrityObserver must emit exact broken_reference for template:order/nav.html.twig -> route:order_checkout.',
+        $combinedFindings = array_map(
+            static fn (Finding $finding): array => $finding->toArray(),
+            [...$driftAssessment->findings, ...$wiringAssessment->findings],
         );
+        $verdict = (new OverlayContractEvaluator())->evaluate(['findings' => $combinedFindings]);
+        self::assertTrue($verdict->passed, $verdict->detail);
 
         // Disk remains 100% untouched byte-for-byte.
         self::assertSame($diskShaBefore, hash_file('sha256', $this->root.'/src/Controller/OrderController.php'));
@@ -231,7 +193,7 @@ PHP;
         $this->assertVerifierFresh();
     }
 
-    public function testRuntimeBrowserFactSourceRejectsMethodNotAllowedPostOnGetOnlyRoute(): void
+    public function testRuntimeBrowserSourceDistinguishesMatchedGetFromPost405AndMissingProfiler(): void
     {
         (new PreparedWorkspaceFixture($this->root))
             ->writeBaseSkeleton('acme/runtime-method')
@@ -298,12 +260,13 @@ PHP,
             fileStore: new LocalFileSystemStore($this->root),
             budget: new Budget(maxSteps: 100),
         );
-        $post405Obs = (new RuntimeBrowserFactSource())->observe($context);
 
+        // 1. 405 POST on GET-only route must NOT emit a Runtime node or Proven fact.
+        $post405Obs = (new RuntimeBrowserFactSource())->observe($context);
         self::assertSame([], $post405Obs->nodes, 'A 405 POST to a GET-only route must NOT create a Runtime route node.');
         self::assertSame([], $post405Obs->facts, 'A 405 POST to a GET-only route must NOT emit a Proven observed_route fact.');
 
-        // Contrast: a 200 GET to the same GET-only route IS attributed as observed_route.
+        // 2. Contrast: 200 GET on GET-only route IS attributed as Proven observed_route.
         file_put_contents($this->root.'/var/symple/browser-diagnostics.json', json_encode([
             'version' => 1,
             'responses' => [
@@ -325,6 +288,15 @@ PHP,
         self::assertCount(1, $get200Obs->facts);
         self::assertSame('observed_route', $get200Obs->facts[0]->relation);
         self::assertSame('route:order_checkout', $get200Obs->facts[0]->object);
+        self::assertSame(Certainty::Proven, $get200Obs->facts[0]->certainty);
+
+        // 3. Missing browser/profiler artifact is an explicit observable Unavailable outcome with a blind spot.
+        unlink($this->root.'/var/symple/browser-diagnostics.json');
+        $missingObs = (new RuntimeBrowserFactSource())->observe($context);
+        self::assertSame(Completeness::Unavailable, $missingObs->completeness);
+        self::assertNotEmpty($missingObs->blindSpots, 'Missing runtime browser artifact must emit an explicit blind spot.');
+        self::assertSame([], $missingObs->nodes);
+        self::assertSame([], $missingObs->facts);
     }
 
     /** @param array<string, string> $appFiles */

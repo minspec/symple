@@ -15,9 +15,13 @@ use Minspec\Symple\Contract\Resolution;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\DocsIndex;
 use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Operations;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\SymfonyGraph;
+use Minspec\Symple\Tests\Support\ConfigGraph;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\TestKit\CliSurfaceAdapter;
+use Minspec\Symple\Tests\Support\TestKit\MateSurfaceAdapter;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -38,10 +42,77 @@ final class ResolutionParityContractTest extends TestCase
         (new Filesystem())->remove($this->directory);
     }
 
-    public function testAll190KindPairsAreAmbiguousInWorkspaceModelAndAgreeAcrossGraphAndIntelligence(): void
+    public function testAll190KindPairsObeyAuthoritativePriorityAndExplicitAmbiguity(): void
     {
-        $kinds = SymfonyGraph::VALID_KINDS;
-        self::assertCount(20, $kinds);
+        /** @var list<string> $authoritativeOrder */
+        $authoritativeOrder = array_values(array_map('strval', (array) ConfigGraph::load()->ref('conf.contracts.resolution#kind_priority')));
+        self::assertCount(20, $authoritativeOrder);
+        self::assertEqualsCanonicalizing($authoritativeOrder, SymfonyGraph::VALID_KINDS);
+
+        $expectedRank = array_flip($authoritativeOrder);
+        self::assertSame($expectedRank, SymfonyGraph::KIND_PRIORITY, 'Production KIND_PRIORITY diverged from dev/conf/contracts/resolution.yml.');
+
+        $symfonyGraph = new SymfonyGraph();
+        $intelligence = new ApplicationIntelligence();
+        $fileStore = new LocalFileSystemStore($this->root);
+
+        $pairCount = 0;
+        $totalKinds = count($authoritativeOrder);
+
+        // Exhaustive 190-pair x 2-insertion-order proof at the pure in-memory resolution boundary
+        // (eliminates 380 disk manifest writes while checking independent YAML priority order).
+        for ($i = 0; $i < $totalKinds; ++$i) {
+            for ($j = $i + 1; $j < $totalKinds; ++$j) {
+                ++$pairCount;
+                $higherKind = $authoritativeOrder[$i];
+                $lowerKind = $authoritativeOrder[$j];
+                $higherId = $higherKind.':shared_target';
+                $lowerId = $lowerKind.':shared_target';
+
+                $higherNode = ['id' => $higherId, 'kind' => $higherKind, 'name' => 'shared_target'];
+                $lowerNode = ['id' => $lowerId, 'kind' => $lowerKind, 'name' => 'shared_target'];
+
+                $revMap = [$lowerId => $lowerNode, $higherId => $higherNode];
+                $fwdMap = [$higherId => $higherNode, $lowerId => $lowerNode];
+
+                // 1. WorkspaceModel::resolve() must NEVER silently tie-break: always STATUS_AMBIGUOUS.
+                $model = $this->modelForNodes($fileStore, $revMap);
+                $resolution = $model->resolve('shared_target');
+                self::assertSame(Resolution::STATUS_AMBIGUOUS, $resolution->status, sprintf('(%s, %s)', $higherKind, $lowerKind));
+                self::assertNull($resolution->resolvedId);
+                self::assertCount(2, $resolution->candidates);
+
+                $disambiguated = $model->resolve('shared_target', kind: $lowerKind);
+                self::assertSame(Resolution::STATUS_RESOLVED, $disambiguated->status);
+                self::assertSame($lowerId, $disambiguated->resolvedId);
+
+                // 2. SymfonyGraph and ApplicationIntelligence must both match the INDEPENDENT priority order
+                //    in BOTH reverse and forward insertion orders.
+                foreach (['rev' => $revMap, 'fwd' => $fwdMap] as $order => $nodesMap) {
+                    [$graphPrimary, $graphRelated] = $symfonyGraph->resolveCandidates($nodesMap, 'shared_target');
+                    [$tracePrimary, $traceRelated] = $intelligence->resolveTraceCandidates($nodesMap, 'shared_target');
+
+                    self::assertSame(
+                        $higherId,
+                        $graphPrimary,
+                        sprintf('SymfonyGraph primary violated authoritative priority for (%s, %s) [%s].', $higherKind, $lowerKind, $order),
+                    );
+                    self::assertSame([$lowerId], $graphRelated);
+                    self::assertSame($higherId, $tracePrimary);
+                    self::assertSame([$lowerId], $traceRelated);
+                }
+            }
+        }
+
+        self::assertSame(190, $pairCount, 'Must exhaustively test all C(20, 2) = 190 pairs.');
+    }
+
+    public function testDiscriminatingCollisionsMatchAcrossGraphTraceCliAndMate(): void
+    {
+        $contract = ConfigGraph::load()->data('conf.contracts.resolution');
+        /** @var list<array<string, mixed>> $cases */
+        $cases = (array) $contract['discriminating_collisions'];
+        self::assertNotEmpty($cases);
 
         $this->prepareBaseFixture();
         $snapshot = new PreparationSnapshot();
@@ -50,152 +121,73 @@ final class ResolutionParityContractTest extends TestCase
         $referenceSha = hash_file('sha256', $this->root.'/'.$paths['reference']);
         self::assertIsString($referenceSha);
 
-        $symfonyGraph = new SymfonyGraph();
-        $intelligence = new ApplicationIntelligence();
-        $fileStore = new LocalFileSystemStore($this->root);
+        $operations = Operations::create();
+        $adapters = [
+            new CliSurfaceAdapter($operations, $this->root),
+            new MateSurfaceAdapter($operations, $this->root),
+        ];
 
-        $pairCount = 0;
-        $totalKinds = count($kinds);
+        foreach ($cases as $case) {
+            $query = (string) $case['query'];
+            /** @var list<string> $kinds */
+            $kinds = array_values(array_map('strval', (array) $case['kinds']));
+            $expectedPrimary = (string) $case['expected_primary'];
+            $expectedCandidates = array_values(array_map('strval', (array) $case['expected_candidates']));
+            $expectedRelated = array_values(array_map('strval', (array) $case['expected_related']));
 
-        for ($i = 0; $i < $totalKinds; ++$i) {
-            for ($j = $i + 1; $j < $totalKinds; ++$j) {
-                ++$pairCount;
-                $kindA = $kinds[$i];
-                $kindB = $kinds[$j];
-                $idA = $kindA.':shared_target';
-                $idB = $kindB.':shared_target';
+            // Test BOTH reverse (given order) and reversed order through full JSON manifest + CLI + Mate.
+            $orders = [$kinds, array_reverse($kinds)];
+            foreach ($orders as $orderIndex => $orderedKinds) {
+                $nodes = [];
+                foreach ($orderedKinds as $kind) {
+                    $id = $kind.':'.$query;
+                    $nodes[$id] = ['id' => $id, 'kind' => $kind, 'name' => $query];
+                }
+                $this->writeGraphAndManifest($nodes, $referenceSha, $inputsSnapshot);
 
-                $nodeA = ['id' => $idA, 'kind' => $kindA, 'name' => 'shared_target'];
-                $nodeB = ['id' => $idB, 'kind' => $kindB, 'name' => 'shared_target'];
+                foreach ($adapters as $adapter) {
+                    $graphEnv = $adapter->graphNode($query, includeDocs: false);
+                    $graphData = $graphEnv['data'] ?? [];
+                    self::assertSame('completed', $graphEnv['status'], sprintf('%s graph %s order %d', $adapter->name(), $case['id'], $orderIndex));
+                    self::assertTrue($graphData['found'] ?? false);
+                    self::assertTrue($graphData['ambiguous'] ?? false, sprintf('%s graph must expose ambiguous=true for %s', $adapter->name(), $case['id']));
+                    self::assertSame($expectedPrimary, $graphData['node']['id'] ?? null);
+                    self::assertSame($expectedCandidates, $graphData['candidates'] ?? null);
+                    self::assertSame($expectedRelated, $graphData['related'] ?? null);
 
-                // 1. WorkspaceModel::resolve() must NEVER silently tie-break: always STATUS_AMBIGUOUS.
-                $nodesForModel = [$idB => $nodeB, $idA => $nodeA];
-                $source = new class ($nodesForModel) implements FactSource {
-                    /** @param array<string, array<string, mixed>> $nodes */
-                    public function __construct(private readonly array $nodes)
-                    {
-                    }
-
-                    public function name(): string
-                    {
-                        return 'pair_source';
-                    }
-
-                    public function plane(): Plane
-                    {
-                        return Plane::Compiled;
-                    }
-
-                    public function observe(WorkspaceContext $context): Observation
-                    {
-                        return new Observation(
-                            source: $this->name(),
-                            plane: Plane::Compiled,
-                            completeness: Completeness::Complete,
-                            freshnessToken: 'pair-tok',
-                            nodes: $this->nodes,
-                        );
-                    }
-                };
-
-                $context = new WorkspaceContext(
-                    root: $this->root,
-                    stateDir: '.symple',
-                    fileStore: $fileStore,
-                    budget: new Budget(maxSteps: 100),
-                );
-                $model = WorkspaceModel::compose($context, [$source]);
-
-                $resolution = $model->resolve('shared_target');
-                self::assertSame(
-                    Resolution::STATUS_AMBIGUOUS,
-                    $resolution->status,
-                    sprintf('WorkspaceModel::resolve must report AMBIGUOUS for pair (%s, %s).', $kindA, $kindB),
-                );
-                self::assertTrue($resolution->isAmbiguous());
-                self::assertFalse($resolution->isResolved());
-                self::assertNull($resolution->resolvedId, sprintf('resolvedId must be null on ambiguity for (%s, %s).', $kindA, $kindB));
-                self::assertNull($resolution->node);
-
-                $candidateIds = array_map(
-                    static fn (mixed $c): string => is_array($c) ? (string) ($c['id'] ?? '') : (string) $c,
-                    $resolution->candidates,
-                );
-                self::assertCount(2, $candidateIds, sprintf('Both candidates must be returned for (%s, %s).', $kindA, $kindB));
-                self::assertContains($idA, $candidateIds);
-                self::assertContains($idB, $candidateIds);
-
-                // Explicit kind disambiguates cleanly.
-                $disambiguated = $model->resolve('shared_target', kind: $kindA);
-                self::assertSame(Resolution::STATUS_RESOLVED, $disambiguated->status);
-                self::assertTrue($disambiguated->isResolved());
-                self::assertSame($idA, $disambiguated->resolvedId);
-
-                // 2. SymfonyGraph (node) & ApplicationIntelligence (trace) MUST agree 100% regardless of JSON order.
-                // Test BOTH insertion orders (forward [A, B] and reverse [B, A]) to prevent insertion-order cheating!
-                $this->writeGraphAndManifest([$idB => $nodeB, $idA => $nodeA], $referenceSha, $inputsSnapshot);
-                $graphRev = $symfonyGraph->query($this->root, action: 'node', query: 'shared_target', includeDocs: false);
-                $traceRev = $intelligence->query($this->root, action: 'trace', options: ['query' => 'shared_target']);
-
-                self::assertSame('completed', $graphRev['status']);
-                self::assertTrue($graphRev['found']);
-                self::assertTrue(
-                    $graphRev['ambiguous'] ?? false,
-                    sprintf('SymfonyGraph must report ambiguous=true for colliding pair (%s, %s).', $kindA, $kindB),
-                );
-                self::assertIsArray($graphRev['candidates'] ?? null);
-                self::assertCount(2, $graphRev['candidates']);
-                self::assertSame($graphRev['node']['id'], $graphRev['candidates'][0]);
-                self::assertContains($idA, $graphRev['candidates']);
-                self::assertContains($idB, $graphRev['candidates']);
-
-                self::assertSame('completed', $traceRev['status']);
-                self::assertTrue($traceRev['found']);
-                self::assertSame(
-                    $graphRev['node']['id'],
-                    $traceRev['root']['id'],
-                    sprintf(
-                        'SymfonyGraph (%s) and ApplicationIntelligence::trace (%s) disagreed on pair (%s, %s) in reverse order.',
-                        (string) ($graphRev['node']['id'] ?? 'null'),
-                        (string) ($traceRev['root']['id'] ?? 'null'),
-                        $kindA,
-                        $kindB,
-                    ),
-                );
-
-                $this->writeGraphAndManifest([$idA => $nodeA, $idB => $nodeB], $referenceSha, $inputsSnapshot);
-                $graphFwd = $symfonyGraph->query($this->root, action: 'node', query: 'shared_target', includeDocs: false);
-                $traceFwd = $intelligence->query($this->root, action: 'trace', options: ['query' => 'shared_target']);
-
-                self::assertSame(
-                    $graphRev['node']['id'],
-                    $graphFwd['node']['id'],
-                    sprintf('SymfonyGraph primary changed with insertion order for pair (%s, %s).', $kindA, $kindB),
-                );
-                self::assertSame(
-                    $graphRev['candidates'],
-                    $graphFwd['candidates'],
-                    sprintf('SymfonyGraph candidates order changed with insertion order for pair (%s, %s).', $kindA, $kindB),
-                );
-                self::assertSame(
-                    $graphFwd['node']['id'],
-                    $traceFwd['root']['id'],
-                    sprintf('SymfonyGraph and ApplicationIntelligence disagreed in forward order for (%s, %s).', $kindA, $kindB),
-                );
+                    $traceEnv = $adapter->intel('trace', query: $query);
+                    $traceData = $traceEnv['data'] ?? [];
+                    self::assertSame('completed', $traceEnv['status'], sprintf('%s trace %s order %d', $adapter->name(), $case['id'], $orderIndex));
+                    self::assertTrue($traceData['found'] ?? false);
+                    self::assertTrue($traceData['ambiguous'] ?? false, sprintf('%s trace must expose explicit ambiguous=true for %s', $adapter->name(), $case['id']));
+                    self::assertSame($expectedPrimary, $traceData['root']['id'] ?? null);
+                    self::assertSame($expectedCandidates, $traceData['candidates'] ?? null);
+                    self::assertSame($expectedRelated, $traceData['related'] ?? null);
+                }
             }
         }
 
-        self::assertSame(190, $pairCount, 'Must exhaustively test all C(20, 2) = 190 pairs.');
-
-        // Non-colliding single node reports ambiguous=false.
+        // Single-node control reports ambiguous=false across both graph and trace on all surfaces.
+        $control = (array) $contract['single_node_control'];
+        $controlId = (string) $control['expected_id'];
         $this->writeGraphAndManifest(
-            ['route:unique_only' => ['id' => 'route:unique_only', 'kind' => 'route', 'name' => 'unique_only']],
+            [$controlId => ['id' => $controlId, 'kind' => (string) $control['kind'], 'name' => (string) $control['query']]],
             $referenceSha,
             $inputsSnapshot,
         );
-        $single = $symfonyGraph->query($this->root, action: 'node', query: 'unique_only', includeDocs: false);
-        self::assertTrue($single['found']);
-        self::assertFalse($single['ambiguous'] ?? true);
+        foreach ($adapters as $adapter) {
+            $singleGraph = $adapter->graphNode((string) $control['query'], includeDocs: false)['data'] ?? [];
+            self::assertTrue($singleGraph['found'] ?? false);
+            self::assertFalse($singleGraph['ambiguous'] ?? true);
+            self::assertSame($control['expected_candidates'], $singleGraph['candidates'] ?? null);
+            self::assertSame([], $singleGraph['related'] ?? null);
+
+            $singleTrace = $adapter->intel('trace', query: (string) $control['query'])['data'] ?? [];
+            self::assertTrue($singleTrace['found'] ?? false);
+            self::assertFalse($singleTrace['ambiguous'] ?? true);
+            self::assertSame($control['expected_candidates'], $singleTrace['candidates'] ?? null);
+            self::assertSame([], $singleTrace['related'] ?? null);
+        }
     }
 
     public function testDocsIndexReferencesForTargetsExpandsAllTwentySemanticKinds(): void
@@ -203,28 +195,7 @@ final class ResolutionParityContractTest extends TestCase
         file_put_contents($this->root.'/composer.json', json_encode(['name' => 'acme/docs-parity'], JSON_THROW_ON_ERROR)."\n");
 
         /** @var array<string, array{target: string, bare_span: string}> $cases */
-        $cases = [
-            'service' => ['target' => 'service:App\\Billing\\PaymentGateway', 'bare_span' => 'PaymentGateway'],
-            'symbol' => ['target' => 'symbol:App\\Order\\OrderController::checkout', 'bare_span' => 'OrderController::checkout'],
-            'route' => ['target' => 'route:order_checkout', 'bare_span' => 'order_checkout'],
-            'template' => ['target' => 'template:order/checkout.html.twig', 'bare_span' => 'order/checkout.html.twig'],
-            'event' => ['target' => 'event:App\\Event\\OrderSubmittedEvent', 'bare_span' => 'OrderSubmittedEvent'],
-            'command' => ['target' => 'command:app:reconcile-orders', 'bare_span' => 'app:reconcile-orders'],
-            'message' => ['target' => 'message:App\\Message\\DispatchShipment', 'bare_span' => 'DispatchShipment'],
-            'attribute' => ['target' => 'attribute:App\\Security\\Attribute\\RequireTenant', 'bare_span' => 'RequireTenant'],
-            'entity' => ['target' => 'entity:App\\Entity\\InvoiceRecord', 'bare_span' => 'InvoiceRecord'],
-            'permission' => ['target' => 'permission:ROLE_BILLING_AUDITOR', 'bare_span' => 'ROLE_BILLING_AUDITOR'],
-            'form' => ['target' => 'form:App\\Form\\CheckoutAddressType', 'bare_span' => 'CheckoutAddressType'],
-            'component' => ['target' => 'component:OrderSummaryCard', 'bare_span' => 'OrderSummaryCard'],
-            'config' => ['target' => 'config:config/packages/messenger.yaml#framework.messenger', 'bare_span' => 'framework.messenger'],
-            'parameter' => ['target' => 'parameter:app.billing_currency', 'bare_span' => 'app.billing_currency'],
-            'translation' => ['target' => 'translation:messages:checkout.submit', 'bare_span' => 'checkout.submit'],
-            'stimulus' => ['target' => 'stimulus:checkout', 'bare_span' => 'checkout'],
-            'workflow' => ['target' => 'workflow:order_lifecycle', 'bare_span' => 'order_lifecycle'],
-            'firewall' => ['target' => 'firewall:main', 'bare_span' => 'main'],
-            'env_var' => ['target' => 'env_var:STRIPE_KEY', 'bare_span' => 'STRIPE_KEY'],
-            'test' => ['target' => 'test:App\\Tests\\OrderCheckoutTest', 'bare_span' => 'OrderCheckoutTest'],
-        ];
+        $cases = (array) ConfigGraph::load()->ref('conf.contracts.resolution#docs_target_expansion');
 
         self::assertCount(20, $cases);
         self::assertEqualsCanonicalizing(SymfonyGraph::VALID_KINDS, array_keys($cases));
@@ -232,7 +203,6 @@ final class ResolutionParityContractTest extends TestCase
         mkdir($this->root.'/docs', 0777, true);
         $idx = 1;
         foreach ($cases as $kind => $case) {
-            // Heading is deliberately generic so only the bare/short code span can match!
             $doc = sprintf("# Entry %02d\n\nRef `%s`.\n", $idx++, $case['bare_span']);
             file_put_contents($this->root.'/docs/'.$kind.'.md', $doc);
         }
@@ -260,6 +230,48 @@ final class ResolutionParityContractTest extends TestCase
             self::assertContains($case['target'], $matchingHit['matched_targets']);
             self::assertContains('code_span', $matchingHit['match_kinds']);
         }
+    }
+
+    /** @param array<string, array<string, mixed>> $nodes */
+    private function modelForNodes(LocalFileSystemStore $fileStore, array $nodes): WorkspaceModel
+    {
+        $source = new class ($nodes) implements FactSource {
+            /** @param array<string, array<string, mixed>> $nodes */
+            public function __construct(private readonly array $nodes)
+            {
+            }
+
+            public function name(): string
+            {
+                return 'pair_source';
+            }
+
+            public function plane(): Plane
+            {
+                return Plane::Compiled;
+            }
+
+            public function observe(WorkspaceContext $context): Observation
+            {
+                return new Observation(
+                    source: $this->name(),
+                    plane: Plane::Compiled,
+                    completeness: Completeness::Complete,
+                    freshnessToken: 'pair-tok',
+                    nodes: $this->nodes,
+                );
+            }
+        };
+
+        return WorkspaceModel::compose(
+            new WorkspaceContext(
+                root: $this->root,
+                stateDir: '.symple',
+                fileStore: $fileStore,
+                budget: new Budget(maxSteps: 100),
+            ),
+            [$source],
+        );
     }
 
     private function prepareBaseFixture(): void

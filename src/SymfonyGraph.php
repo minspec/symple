@@ -565,6 +565,19 @@ final class SymfonyGraph
     }
 
     /**
+     * Pure resolution boundary: resolve an exact node ID or bare name/class against
+     * an in-memory node map, returning `[?primaryId, relatedIds]` sorted by KIND_PRIORITY.
+     *
+     * @param array<string, array<string, mixed>> $nodes
+     *
+     * @return array{0: ?string, 1: list<string>}
+     */
+    public function resolveCandidates(array $nodes, string $query, string $kind = ''): array
+    {
+        return $this->resolveNodeId($nodes, $query, strtolower(trim($kind)));
+    }
+
+    /**
      * @param array<string, array<string, mixed>> $nodes
      *
      * @return array{0: ?string, 1: list<string>}

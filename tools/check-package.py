@@ -18,7 +18,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import posixpath
-import re
 import secrets
 import shutil
 import subprocess
@@ -31,54 +30,102 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "dev"))
 
-PACKAGE_NAME = "minspec/symple"
-BROWSER_DIAGNOSTICS_MODULE = "resources/browser/diagnostics.mjs"
-CONSUMER_SKILL_NAMES = ("build", "setup", "verify")
-FIXTURE = ROOT / "dev/app"
-FIXTURE_PAGES = {"/health": "symple-ready", "/": "symple consumer", "/_symple_probe/production": '"value":"fixed"'}
-PANEL_PAGE = {"/panel": 'data-panel-owner="consumer"'}
-LEGACY_MATE_PACKAGES = ("symfony/ai-mate", "symfony/ai-mate-composer-plugin", "symfony/ai-symfony-mate-extension")
-RELEASE_NUMBER = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
-UPSTREAM = "https://github.com/minspec/symple.git"
-COMMIT_SHA_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+from conf_graph import load_config_graph  # noqa: E402
+
+_ARCHIVE_CONF = load_config_graph(ROOT).data("conf.packaging.archive")
+_FIXTURE_CONF = _ARCHIVE_CONF["fixture"]
+
+PACKAGE_NAME = str(_ARCHIVE_CONF["package_name"])
+BROWSER_DIAGNOSTICS_MODULE = str(_ARCHIVE_CONF["browser_diagnostics_module"])
+CONSUMER_SKILL_NAMES = tuple(_ARCHIVE_CONF["consumer_skills"])
+FIXTURE = ROOT / str(_FIXTURE_CONF["path"])
+FIXTURE_PAGES = dict(_FIXTURE_CONF["pages"])
+PANEL_PAGE = dict(_FIXTURE_CONF["panel_page"])
+LEGACY_MATE_PACKAGES = tuple(_ARCHIVE_CONF["legacy_mate_packages"])
+UPSTREAM = str(_ARCHIVE_CONF["upstream"])
 
 # Development-only content: no exported path may be inside these directories or be one of these files.
-DEVELOPMENT_DIRECTORIES = (
-    ".agents", ".claude", ".codex", ".git", ".github", ".phpunit.cache", "blob-report", "coverage",
-    "dev", "docs", "node_modules", "out", "playwright-report", "playwright-results", "scripts",
-    "test-results", "tests", "tools", "var", "vendor", "website",
-)
-DEVELOPMENT_FILES = {
-    ".editorconfig", ".gitattributes", ".gitignore", ".mcp.json", "AGENTS.md", "CHANGELOG.md",
-    "CLAUDE.local.md", "CONTRIBUTING.md", "SECURITY.md", "composer.lock", "mago.toml",
-    "phpunit.xml.dist",
-}
+DEVELOPMENT_DIRECTORIES = tuple(_ARCHIVE_CONF["development_directories"])
+DEVELOPMENT_FILES = set(_ARCHIVE_CONF["development_files"])
 # Every file the source tree holds under these package directories must be exported.
-PACKAGE_DIRECTORIES = ("bin", "config", "resources", "skills", "src")
-ENTRY_DOCUMENTS = ("README.md", "OPERATIONS.md")
-REQUIRED_FILES = (
-    "composer.json", "LICENSE", "INSTRUCTIONS.md",
-    *ENTRY_DOCUMENTS, BROWSER_DIAGNOSTICS_MODULE,
-    "bin/symple", "bin/symple-mago", "bin/symple-browser",
-    "config/services.php",
-)
-ALLOWED_ROOT_FILES = {"INSTRUCTIONS.md", "LICENSE", "OPERATIONS.md", "README.md", "composer.json"}
-PACKAGE_INSTRUCTIONS_HEADING = "Symfony development tooling"
-MATE_TOOLS = (
-    "symple_ast",
-    "symple_browser_diagnostics",
-    "symple_detach",
-    "symple_docs",
-    "symple_environment",
-    "symple_graph",
-    "symple_intel",
-    "symple_prepare",
-    "symple_project",
-    "symple_refactor",
-    "symple_resolve_service",
-    "symple_setup",
-    "symple_tools",
-)
+PACKAGE_DIRECTORIES = tuple(_ARCHIVE_CONF["package_directories"])
+ENTRY_DOCUMENTS = tuple(_ARCHIVE_CONF["entry_documents"])
+REQUIRED_FILES = tuple(_ARCHIVE_CONF["required_files"])
+ALLOWED_ROOT_FILES = set(_ARCHIVE_CONF["allowed_root_files"])
+PACKAGE_INSTRUCTIONS_HEADING = str(_ARCHIVE_CONF["package_instructions_heading"])
+MATE_TOOLS = tuple(_ARCHIVE_CONF["mate_tools"])
+_LOWER_HEX = frozenset("0123456789abcdef")
+
+
+def _is_commit_sha(value: str) -> bool:
+    return len(value) in (40, 64) and all(ch in _LOWER_HEX for ch in value)
+
+
+def _is_release_number(value: str) -> bool:
+    parts = value.split(".")
+    if len(parts) != 3:
+        return False
+    for part in parts:
+        if not part.isdigit():
+            return False
+        if len(part) > 1 and part.startswith("0"):
+            return False
+    return True
+
+
+def _is_iso_date(value: str) -> bool:
+    parts = value.split("-")
+    return len(parts) == 3 and len(parts[0]) == 4 and len(parts[1]) == 2 and len(parts[2]) == 2 and all(p.isdigit() for p in parts)
+
+
+def _strip_inline_code_spans(line: str) -> str:
+    out: list[str] = []
+    idx = 0
+    length = len(line)
+    while idx < length:
+        if line[idx] == "`":
+            end_ticks = idx
+            while end_ticks < length and line[end_ticks] == "`":
+                end_ticks += 1
+            ticks = line[idx:end_ticks]
+            close = line.find(ticks, end_ticks)
+            if close != -1:
+                idx = close + len(ticks)
+                continue
+        out.append(line[idx])
+        idx += 1
+    return "".join(out)
+
+
+def _extract_inline_code_spans(text: str) -> set[str]:
+    spans: set[str] = set()
+    for line in text.splitlines():
+        idx = 0
+        length = len(line)
+        while idx < length:
+            start = line.find("`", idx)
+            if start == -1:
+                break
+            close = line.find("`", start + 1)
+            if close == -1:
+                break
+            if close > start + 1:
+                spans.add(line[start + 1:close])
+            idx = close + 1
+    return spans
+
+
+def _strip_atx_heading_prefix(text: str) -> str:
+    cleaned: list[str] = []
+    for line in text.splitlines():
+        hashes = 0
+        while hashes < len(line) and hashes < 6 and line[hashes] == "#":
+            hashes += 1
+        if 1 <= hashes <= 6 and hashes < len(line) and line[hashes] == " ":
+            cleaned.append(line[hashes + 1:])
+        else:
+            cleaned.append(line)
+    return "\n".join(cleaned)
 
 
 @contextmanager
@@ -128,15 +175,43 @@ def as_list(value) -> list[str]:
     return [value] if isinstance(value, str) else list(value)
 
 
+def _fence_marker(line: str) -> tuple[str, str] | None:
+    stripped = line.lstrip(" ")
+    if len(line) - len(stripped) > 3:
+        return None
+    if stripped.startswith("```") or stripped.startswith("~~~"):
+        ch = stripped[0]
+        count = 0
+        while count < len(stripped) and stripped[count] == ch:
+            count += 1
+        return stripped[:count], stripped[count:]
+    return None
+
+
+def _read_link_destination(text: str, pos: int) -> tuple[str | None, int]:
+    length = len(text)
+    while pos < length and text[pos] in (" ", "\t"):
+        pos += 1
+    if pos >= length:
+        return None, pos
+    if text[pos] == "<":
+        close = text.find(">", pos + 1)
+        if close == -1:
+            return None, length
+        return text[pos + 1:close], close + 1
+    start = pos
+    while pos < length and not text[pos].isspace() and text[pos] != ")":
+        pos += 1
+    return (text[start:pos] if pos > start else None), pos
+
+
 def entry_document_links(markdown: str):
     """Relative file links from inline Markdown and reference definitions in the visitor guides."""
-    destination = r"(?:<([^>]+)>|([^\s)]+))"
-    link = re.compile(r"(?:\]\(\s*|^ {0,3}\[[^\]]+\]:\s*)" + destination)
     fence = ""
     for line in markdown.splitlines():
-        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-        if marker:
-            run, tail = marker.groups()
+        marker = _fence_marker(line)
+        if marker is not None:
+            run, tail = marker
             if not fence:
                 fence = run
             elif run.startswith(fence) and not tail.strip():
@@ -144,11 +219,27 @@ def entry_document_links(markdown: str):
             continue
         if fence or line.startswith(("    ", "\t")):
             continue
-        prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
-        for match in link.finditer(prose):
-            target = urlsplit(match.group(1) or match.group(2))
-            if target.path and not (target.scheme or target.netloc or target.path.startswith("/")):
-                yield unquote(target.path)
+        prose = _strip_inline_code_spans(line)
+        stripped = prose.lstrip(" ")
+        if len(prose) - len(stripped) <= 3 and stripped.startswith("["):
+            close_ref = stripped.find("]:")
+            if close_ref > 1:
+                dest, _ = _read_link_destination(stripped, close_ref + 2)
+                if dest:
+                    target = urlsplit(dest)
+                    if target.path and not (target.scheme or target.netloc or target.path.startswith("/")):
+                        yield unquote(target.path)
+                continue
+        pos = 0
+        while True:
+            idx = prose.find("](", pos)
+            if idx == -1:
+                break
+            dest, pos = _read_link_destination(prose, idx + 2)
+            if dest:
+                target = urlsplit(dest)
+                if target.path and not (target.scheme or target.netloc or target.path.startswith("/")):
+                    yield unquote(target.path)
 
 
 @operation("archive.verify")
@@ -333,16 +424,31 @@ def published_commit(version: str) -> str | None:
     return refs.get(ref + "^{}", refs.get(ref))
 
 
+def _first_changelog_release(changelog: str) -> str | None:
+    for line in changelog.splitlines():
+        if not line.startswith("## ["):
+            continue
+        close = line.find("]", 4)
+        if close == -1:
+            continue
+        candidate = line[4:close]
+        if not _is_release_number(candidate):
+            continue
+        rest = line[close + 1:]
+        if rest == "" or (rest.startswith(" - ") and _is_iso_date(rest[3:])):
+            return candidate
+    return None
+
+
 def release_target(changelog: str, revision: str, requested: str | None) -> str:
     """Choose the Composer identity for the archived commit."""
-    heading = re.search(rf"^## \[({RELEASE_NUMBER})\](?: - \d{{4}}-\d{{2}}-\d{{2}})?$", changelog, re.MULTILINE)
+    declared = _first_changelog_release(changelog)
     if requested is not None:
-        if requested != "dev-candidate" and not re.fullmatch(RELEASE_NUMBER, requested):
+        if requested != "dev-candidate" and not _is_release_number(requested):
             raise RuntimeError("--target-version must be a release number X.Y.Z or dev-candidate")
         return requested
-    if not heading:
+    if declared is None:
         return "dev-candidate"
-    declared = heading[1]
     released = published_commit(declared)
     return declared if released is None or released == revision else "dev-candidate"
 
@@ -401,7 +507,7 @@ def check_skills(application: Path, php: str, consumer_sources: dict[str, bytes]
         "mate-symple-build": {"mate-symple-verify"},
     }.items():
         guidance = (application / ".agents/skills" / installed / "SKILL.md").read_text()
-        references = set(re.findall(r"`([^`\n]+)`", guidance)) & skill_names
+        references = _extract_inline_code_spans(guidance) & skill_names
         if references != targets:
             raise RuntimeError(f"{installed} refers to {sorted(references)}; expected {sorted(targets)}")
 
@@ -963,7 +1069,8 @@ def check_mate_upgrade(candidate: dict, application: Path) -> None:
     for name, block in roots.items():
         if consumer_instruction_parts((application / name).read_text(), block) != owned[name]:
             raise RuntimeError(f"Mate upgrade changed project-owned content in {name}")
-    if not re.search(r"^@(?:\./)?AGENTS\.md$", (application / "CLAUDE.md").read_text(), re.MULTILINE):
+    claude_lines = (application / "CLAUDE.md").read_text().splitlines()
+    if not any(line in ("@AGENTS.md", "@./AGENTS.md") for line in claude_lines):
         raise RuntimeError("The upgraded Mate did not retain the CLAUDE.md import of the project's AGENTS.md")
     if any(path.read_bytes() != content for path, content in before.items()):
         raise RuntimeError("Mate upgrade changed the project's skill override or its installed copies")
@@ -973,7 +1080,7 @@ def check_mate_upgrade(candidate: dict, application: Path) -> None:
         raise RuntimeError("The upgraded Mate did not retain the active system-information override")
     source = (application / "vendor" / PACKAGE_NAME / "INSTRUCTIONS.md").read_text().strip()
     published = (application / "mate/AGENT_INSTRUCTIONS.md").read_text()
-    if re.sub(r"^#{1,6} ", "", source, flags=re.MULTILINE) not in re.sub(r"^#{1,6} ", "", published, flags=re.MULTILINE):
+    if _strip_atx_heading_prefix(source) not in _strip_atx_heading_prefix(published):
         raise RuntimeError("The upgraded Mate did not publish the installed symple guidance")
     print("Existing Mate: installing minspec/symple upgraded Mate while preserving project instructions and the skill override.")
 
@@ -999,7 +1106,7 @@ def main() -> None:
         parser.error("--providers requires --consumer")
     if arguments.target_version is not None and not (arguments.consumer or arguments.print_target):
         parser.error("--target-version requires --consumer or --print-target")
-    if arguments.revision is not None and not COMMIT_SHA_RE.fullmatch(arguments.revision):
+    if arguments.revision is not None and not _is_commit_sha(arguments.revision):
         parser.error("--revision requires a full 40- or 64-character Git commit SHA")
     revision = execute("git.resolve-revision", ["git", "rev-parse", "--verify", (arguments.revision or "HEAD") + "^{commit}"],
                        ROOT, capture=True).strip()

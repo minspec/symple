@@ -4,12 +4,32 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-import re
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tempfile
 import threading
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from conf_graph import load_config_graph  # noqa: E402
+
+_TIMEOUTS = load_config_graph().ref("conf.harness.runtime#timeouts")
+BROWSER_TIMEOUT = int(_TIMEOUTS["browser_seconds"])
+
+
+def _has_failed_request_count(diagnostic: str, expected_count: int) -> bool:
+    needle = f"{expected_count} failed requests."
+    start = 0
+    while True:
+        idx = diagnostic.find(needle, start)
+        if idx == -1:
+            return False
+        if idx == 0 or not (diagnostic[idx - 1].isalnum() or diagnostic[idx - 1] == "_"):
+            return True
+        start = idx + 1
 
 
 @contextmanager
@@ -96,7 +116,7 @@ def run_browser(app, url, path, cache, *, expected, docker, warm):
     if docker:
         command.append("--docker")
     result = subprocess.run([*command, "--output", path, url], cwd=app, env=env,
-                            capture_output=True, text=True, timeout=600)
+                            capture_output=True, text=True, timeout=BROWSER_TIMEOUT)
     if result.returncode != expected or result.stdout.strip() != path:
         raise RuntimeError(f"Headless launch for {url} expected exit {expected} and artifact {path}, "
                            f"got {result.returncode}, stdout {result.stdout!r}, stderr {result.stderr[-2000:]!r}")
@@ -137,7 +157,7 @@ def assert_capture(data, diagnostic, page, origin, foreign, token, marker, priva
     count = int(expected is not None)
     omitted = int(page == "over-limit")
     if (len(failures) != count or dropped != omitted
-            or not re.search(rf"\b{count + omitted} failed requests\.", diagnostic)):
+            or not _has_failed_request_count(diagnostic, count + omitted)):
         raise RuntimeError(f"Wrong number of failed requests for {page}: {failures}")
     if expected:
         row = failures[0]

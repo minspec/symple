@@ -4,12 +4,45 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_sha256_hex(value: str) -> bool:
+    return len(value) == 64 and all(ch in _HEX_CHARS for ch in value)
+
+
+def _dockerfile_from_stages(dockerfile: str) -> list[str]:
+    stages: list[str] = []
+    for raw in dockerfile.splitlines():
+        parts = raw.strip().split()
+        if len(parts) < 2 or parts[0].upper() != "FROM":
+            continue
+        idx = 1
+        while idx < len(parts) and parts[idx].startswith("--"):
+            idx += 1
+        if idx < len(parts):
+            stages.append(parts[idx])
+    return stages
+
+
+def _has_word(text: str, word: str) -> bool:
+    start = 0
+    while True:
+        idx = text.find(word, start)
+        if idx == -1:
+            return False
+        before_ok = idx == 0 or not (text[idx - 1].isalnum() or text[idx - 1] == "_")
+        end = idx + len(word)
+        after_ok = end == len(text) or not (text[end].isalnum() or text[end] == "_")
+        if before_ok and after_ok:
+            return True
+        start = idx + 1
 
 WRAPPER = Path(__file__).resolve().parents[2] / "bin" / "symple-mago"
 IMAGE = "local/symple-mago:trial"
@@ -202,12 +235,27 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertEqual(0, result.returncode, result.stderr)
         build = self.docker_call()
         self.assertEqual(["build", "--tag", image, "-"], build["args"])
-        self.assertRegex(build["stdin"], r"MAGO_RELEASE=ghcr.io/carthage-software/mago:1\.61\.0@sha256:[0-9a-f]{64}\n")
-        stages = re.findall(r"(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)", build["stdin"])
-        self.assertTrue(stages, "The CLI Dockerfile has no FROM instruction")
-        self.assertRegex(
-            stages[-1], r"^(?:docker\.io/)?(?:library/)?php:8\.6\.[0-9]+-cli(?:-[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$"
+        mago_arg = next(
+            (line.strip() for line in build["stdin"].splitlines() if "MAGO_RELEASE=" in line),
+            "",
         )
+        self.assertIn("MAGO_RELEASE=ghcr.io/carthage-software/mago:1.61.0@sha256:", mago_arg)
+        mago_digest = mago_arg.rsplit("@sha256:", 1)[1]
+        self.assertTrue(_is_sha256_hex(mago_digest), mago_arg)
+
+        stages = _dockerfile_from_stages(build["stdin"])
+        self.assertTrue(stages, "The CLI Dockerfile has no FROM instruction")
+        final_stage = stages[-1]
+        self.assertIn("@sha256:", final_stage)
+        stage_ref, stage_digest = final_stage.split("@sha256:", 1)
+        self.assertTrue(_is_sha256_hex(stage_digest), final_stage)
+        image_ref = stage_ref.removeprefix("docker.io/").removeprefix("library/")
+        self.assertTrue(image_ref.startswith("php:8.6."), final_stage)
+        tag = image_ref.removeprefix("php:8.6.")
+        patch_num, sep, suffix = tag.partition("-cli")
+        self.assertTrue(patch_num.isdigit() and sep == "-cli", final_stage)
+        if suffix:
+            self.assertTrue(suffix.startswith("-"), final_stage)
         result = self.invoke("version", cwd=self.directory)
         self.assertEqual(0, result.returncode, result.stderr)
         arguments = self.docker_call()["args"]
@@ -396,7 +444,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertEqual(0, result.returncode, result.stderr)
         help_text = result.stdout + result.stderr
         for command in ("check", "format", "lint", "analyze", "serena"):
-            self.assertRegex(help_text, rf"\b{command}\b")
+            self.assertTrue(_has_word(help_text, command), f"Missing command {command!r} in help text")
         self.assertFalse(self.log.exists())
 
     def test_native_editing_and_preview_modes_forward_directly_without_write_flag(self):
@@ -435,7 +483,8 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         state = [fields for fields in mounts if "type=volume" in fields and "target=/state" in fields]
         self.assertEqual(1, len(state), mounts)
         name = next(field.split("=", 1)[1] for field in state[0] if field.startswith("source="))
-        self.assertRegex(name, r"^symple-mago-serena-[0-9a-f]{64}$")
+        self.assertTrue(name.startswith("symple-mago-serena-"), name)
+        self.assertTrue(_is_sha256_hex(name.removeprefix("symple-mago-serena-")), name)
         return name
 
     @unittest.skipUnless(shutil.which("shasum"), "Requires the host shasum utility")

@@ -128,14 +128,30 @@ final class CommandGuideTest extends TestCase
 
         $guide = file_get_contents($this->source.'/docs/CONFIGURATION.md');
         self::assertIsString($guide);
-        self::assertSame(1, preg_match('/^## Manual development setup\n(.+?)(?=^## |\z)/ms', $guide, $section));
-        self::assertDoesNotMatchRegularExpression('/^\|/m', $section[1], 'Composer supplies every requested package.');
-        self::assertStringContainsString('`vendor/bin/symple setup --apply`', $section[1]);
+        $manualHeading = "## Manual development setup\n";
+        $start = strpos($guide, $manualHeading);
+        self::assertNotFalse($start);
+        $afterHeading = substr($guide, $start + strlen($manualHeading));
+        $nextHeading = strpos($afterHeading, "\n## ");
+        $manualSection = false === $nextHeading ? $afterHeading : substr($afterHeading, 0, $nextHeading);
+        foreach (explode("\n", $manualSection) as $line) {
+            self::assertFalse(str_starts_with($line, '|'), 'Composer supplies every requested package.');
+        }
+        self::assertStringContainsString('`vendor/bin/symple setup --apply`', $manualSection);
         self::assertStringNotContainsString($consumer, $guide);
 
-        preg_match_all('/^\| `--([a-z0-9-]+)` \|/m', $guide, $options);
+        $documentedOptions = [];
+        foreach (explode("\n", $guide) as $line) {
+            if (!str_starts_with($line, '| `--')) {
+                continue;
+            }
+            $endTick = strpos($line, '` |', 5);
+            if (false !== $endTick) {
+                $documentedOptions[] = substr($line, 5, $endTick - 5);
+            }
+        }
         $setup = (new Application())->find('setup')->getNativeDefinition();
-        self::assertEqualsCanonicalizing(array_keys($setup->getOptions()), $options[1], 'Only command-local options have documented setup defaults.');
+        self::assertEqualsCanonicalizing(array_keys($setup->getOptions()), $documentedOptions, 'Only command-local options have documented setup defaults.');
     }
 
     public function testInstallGuidesShowTheOptOutBeforeTheFirstInstallCommand(): void
