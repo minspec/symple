@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests;
 
-use Composer\Util\Filesystem;
 use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Adapter\Source\TwigFactSource;
 use Minspec\Symple\AstQuery;
@@ -12,26 +11,28 @@ use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
-use Minspec\Symple\Operations;
 use Minspec\Symple\SymfonyGraphBuilder;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
 
 final class TwigComponentTest extends TestCase
 {
+    private TempWorkspace $workspace;
     private PreparedWorkspaceFixture $fixture;
-    private Operations $operations;
+    private SurfaceDriver $driver;
 
     protected function setUp(): void
     {
-        $root = sys_get_temp_dir().'/symple-twig-components-'.bin2hex(random_bytes(8));
-        $this->fixture = (new PreparedWorkspaceFixture($root))->writeBaseSkeleton();
-        $this->operations = Operations::create();
+        $this->workspace = TempWorkspace::create('symple-twig-components');
+        $this->fixture = (new PreparedWorkspaceFixture($this->workspace->root))->writeBaseSkeleton();
+        $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->removeDirectoryPhp($this->fixture->root());
+        $this->workspace->cleanup();
     }
 
     public function testPreparedTwigComponentsConnectCustomerEditToModalAndBack(): void
@@ -69,8 +70,7 @@ TWIG,
         ]);
 
         self::assertSame([], $graph['incomplete_files']);
-        $project = ['project_root' => $this->fixture->root()];
-        $neighbors = $this->operations->run('graph', $project + [
+        $neighbors = $this->driver->run('graph', [
             'action' => 'neighbors', 'query' => 'route:customer_edit', 'direction' => 'out', 'depth' => 4,
         ]);
         self::assertTrue($neighbors['data']['graph_complete']);
@@ -85,12 +85,12 @@ TWIG,
         self::assertContains(['component:Modal', 'renders', 'template:components/Modal.html.twig'], $edges);
         self::assertContains(['component:Modal:Trigger', 'renders', 'template:components/Modal/Trigger.html.twig'], $edges);
 
-        $sim = $this->operations->run('intel', $project + ['action' => 'simulate', 'targets' => 'component:Modal']);
+        $sim = $this->driver->run('intel', ['action' => 'simulate', 'targets' => 'component:Modal']);
         self::assertSame('completed', $sim['status']);
         self::assertSame(['component:Modal'], $sim['data']['seed_nodes']);
         self::assertContains('route:customer_edit', $sim['data']['impacted_by_layer']['route']);
 
-        $broken = $this->operations->run('intel', $project + ['action' => 'anomalies', 'category' => 'broken_reference']);
+        $broken = $this->driver->run('intel', ['action' => 'anomalies', 'category' => 'broken_reference']);
         self::assertSame(['component:Button'], array_column($broken['data']['anomalies'], 'target'));
     }
 
@@ -120,7 +120,7 @@ TWIG,
 TWIG,
         ]);
 
-        $graph = (new SymfonyGraphBuilder())->build($this->fixture->root(), []);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, []);
         self::assertSame([], $graph['incomplete_files']);
         self::assertSame(['link', 'title'], $graph['nodes']['component:Dialog']['props']);
         self::assertSame(['link', 'title'], $graph['nodes']['template:components/Dialog.html.twig']['props']);
@@ -158,8 +158,7 @@ TWIG,
         $uses = array_filter($graph['edges'], static fn (array $e): bool => 'uses_component' === $e['kind']);
         self::assertSame([0, 1], array_column(array_column($uses, 'meta'), 'position'));
 
-        $result = $this->operations->run('intel', [
-            'project_root' => $this->fixture->root(),
+        $result = $this->driver->run('intel', [
             'action' => 'simulate',
             'query' => 'templates/components/DataTable.html.twig',
         ]);
@@ -179,7 +178,7 @@ TWIG,
 {% endblock %}
 TWIG,
         ]);
-        $graph = (new SymfonyGraphBuilder())->build($this->fixture->root(), []);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, []);
         self::assertSame([], $graph['incomplete_files']);
         self::assertSame(['page'], $graph['nodes']['template:blocks.html.twig']['blocks']);
         self::assertArrayHasKey('route:show', $graph['nodes']);
@@ -209,7 +208,7 @@ PHP,
             'templates/valid.html.twig' => '<twig:Widget />',
         ]);
 
-        $graph = (new SymfonyGraphBuilder())->build($this->fixture->root(), []);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, []);
         self::assertFalse($graph['graph_complete']);
         self::assertSame([
             'templates/broken.html.twig',
@@ -243,12 +242,12 @@ PHP,
 TWIG,
         ]);
 
-        $components = $ast->query($this->fixture->root(), 'twig', ['kind' => 'component', 'path' => $path]);
+        $components = $ast->query($this->workspace->root, 'twig', ['kind' => 'component', 'path' => $path]);
         self::assertTrue($components['complete']);
         self::assertSame(['DataTable', 'Item:Badge'], array_column($components['matches'], 'name'));
         self::assertSame(4, $components['matches'][0]['line']);
         self::assertSame(['cell_edit'], $components['matches'][0]['slots']);
-        $props = $ast->query($this->fixture->root(), 'twig', ['kind' => 'prop', 'path' => $path]);
+        $props = $ast->query($this->workspace->root, 'twig', ['kind' => 'prop', 'path' => $path]);
         self::assertTrue($props['complete']);
         self::assertSame([
             ['file' => $path, 'line' => 1, 'kind' => 'prop', 'name' => 'rows'],
@@ -266,9 +265,9 @@ TWIG,
         ]);
 
         $context = new WorkspaceContext(
-            root: $this->fixture->root(),
+            root: $this->workspace->root,
             stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->fixture->root()),
+            fileStore: new LocalFileSystemStore($this->workspace->root),
             budget: new Budget(maxSteps: 1000),
             buffers: [
                 'templates/new.html.twig' => '<twig:Modal {{ ...attrs }} />',
@@ -298,12 +297,12 @@ TWIG,
 {{ component(flag ? 'Card' : fallback) }}
 TWIG,
         ]);
-        $graph = (new SymfonyGraphBuilder())->build($this->fixture->root(), []);
-        $query = (new AstQuery())->query($this->fixture->root(), 'twig', ['kind' => 'component']);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, []);
+        $query = (new AstQuery())->query($this->workspace->root, 'twig', ['kind' => 'component']);
         $model = WorkspaceModel::compose(new WorkspaceContext(
-            root: $this->fixture->root(),
+            root: $this->workspace->root,
             stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->fixture->root()),
+            fileStore: new LocalFileSystemStore($this->workspace->root),
             budget: new Budget(maxSteps: 100),
         ), [new TwigFactSource()]);
 

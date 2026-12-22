@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests;
 
-use Composer\Util\Filesystem;
 use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Adapter\Observer\PlaneDriftObserver;
 use Minspec\Symple\Adapter\Source\CompiledContainerFactSource;
@@ -16,28 +15,28 @@ use Minspec\Symple\Contract\Completeness;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
-use Minspec\Symple\Mate\Capabilities;
-use Minspec\Symple\Operations;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Process\Process;
 
 final class IncompleteIntelligenceTest extends TestCase
 {
+    private TempWorkspace $workspace;
     private PreparedWorkspaceFixture $fixture;
-    private Operations $operations;
+    private SurfaceDriver $driver;
 
     protected function setUp(): void
     {
-        $root = sys_get_temp_dir().'/symple-intel-coverage-'.bin2hex(random_bytes(8));
-        $this->fixture = (new PreparedWorkspaceFixture($root))->writeBaseSkeleton();
-        $this->operations = Operations::create();
+        $this->workspace = TempWorkspace::create('symple-intel-coverage');
+        $this->fixture = (new PreparedWorkspaceFixture($this->workspace->root))->writeBaseSkeleton();
+        $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->removeDirectoryPhp($this->fixture->root());
+        $this->workspace->cleanup();
     }
 
     public function testImportedRoutesAreBlindSpotsWithoutHidingUnrelatedDrift(): void
@@ -64,9 +63,9 @@ YAML,
         ]);
 
         $context = new WorkspaceContext(
-            root: $this->fixture->root(),
+            root: $this->workspace->root,
             stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->fixture->root()),
+            fileStore: new LocalFileSystemStore($this->workspace->root),
             budget: new Budget(maxSteps: 100),
             buffers: ['config/routes.yaml' => "customers: { path: /customers }\nall: { resource: '@Other/routes.php' }\n"],
         );
@@ -99,9 +98,9 @@ YAML,
         $this->fixture->writeFiles(['config/routes.yml' => $routes])->publishPrepared(explicitGraphData: $compiled);
 
         $context = new WorkspaceContext(
-            root: $this->fixture->root(),
+            root: $this->workspace->root,
             stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->fixture->root()),
+            fileStore: new LocalFileSystemStore($this->workspace->root),
             budget: new Budget(maxSteps: 100),
         );
         $model = WorkspaceModel::compose($context, [new CompiledContainerFactSource(), new YamlConfigFactSource()]);
@@ -115,8 +114,7 @@ YAML,
 
     public function testOverlayAndDriftExposeImportedRouteUncertainty(): void
     {
-        $this->fixture->writeFiles([
-            'var/symple/browser-diagnostics.json' => '{"version":1,"responses":[],"requestFailures":[],"pageErrors":[]}',
+        $this->fixture->writeBrowserDiagnostics([])->writeFiles([
             'config/routes.yaml' => <<<'YAML'
 customers: { path: /customers }
 live_component: { resource: '@LiveComponentBundle/config/routes.php', prefix: /_components }
@@ -127,7 +125,7 @@ YAML,
         ]);
 
         foreach (['drift', 'overlay'] as $action) {
-            $data = $this->operations->run('intel', ['project_root' => $this->fixture->root(), 'action' => $action])['data'];
+            $data = $this->driver->run('intel', ['action' => $action])['data'];
             self::assertFalse($data['complete']);
             self::assertSame('partial', $data['completeness']);
             self::assertNotContains('route:ux_live_component', array_column($data['findings'], 'target'));
@@ -144,26 +142,21 @@ YAML,
             'README.md' => "# Customers\n\nSee `route:customer_edit`.\n",
         ])->publishPrepared(routes: ['customer_edit' => ['path' => '/customers/{id}/edit']]);
 
-        $capabilities = new Capabilities($this->operations, $this->fixture->root());
-        $mate = static fn (string $query = '', string $targets = ''): array => ResponseEncoder::decode(
-            $capabilities->intel(action: 'simulate', query: $query, targets: $targets),
-        )['untrusted_data']['data'];
-
         $route = 'route:customer_edit';
-        $resolved = $this->simulateCli([$route])['data'];
+        // Check positional argv parsing as well as the in-process adapters.
+        $process = new Process([PHP_BINARY, dirname(__DIR__).'/bin/symple', 'intel', 'simulate', $route, '--format=json'], $this->workspace->root);
+        self::assertSame(0, $process->run(), $process->getOutput().$process->getErrorOutput());
+        $resolved = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR)['data'];
         self::assertSame('completed', $resolved['status']);
         self::assertTrue($resolved['complete']);
         self::assertSame([$route], $resolved['seed_nodes']);
         self::assertSame('medium', $resolved['risk_level']);
         self::assertSame(['template:customer/list.html.twig'], $resolved['impacted_by_layer']['template']);
-        self::assertSame($resolved, $this->simulateCli(['--targets='.$route])['data']);
-        self::assertSame($resolved, $this->simulateCli(['route:missing', '--targets='.$route])['data']);
-        self::assertSame($resolved, $mate(query: $route));
-        self::assertSame($resolved, $mate(targets: $route));
-        self::assertSame($resolved, $mate(query: 'route:missing', targets: $route));
+        self::assertSame($resolved, $this->simulateWithParity(query: $route)['data']);
+        self::assertSame($resolved, $this->simulateWithParity(targets: $route)['data']);
+        self::assertSame($resolved, $this->simulateWithParity(query: 'route:missing', targets: $route)['data']);
 
-        $mixed = $this->simulateCli(['--targets='.$route.',component:Modal'], 2)['data'];
-        self::assertSame($mixed, $mate(targets: $route.',component:Modal'));
+        $mixed = $this->simulateWithParity(targets: $route.',component:Modal', exit: 2)['data'];
         self::assertSame('incomplete', $mixed['status']);
         self::assertFalse($mixed['complete']);
         self::assertSame(['component:Modal'], $mixed['unresolved_targets']);
@@ -175,7 +168,7 @@ YAML,
     public function testUnresolvedSimulationReportsUnknownRiskAcrossCliAndMate(): void
     {
         $this->fixture->publishPrepared();
-        $cli = $this->simulateCli(['component:Modal'], 2);
+        $cli = $this->simulateWithParity(query: 'component:Modal', exit: 2);
         self::assertSame('incomplete', $cli['status']);
         self::assertFalse($cli['data']['complete']);
         self::assertSame('unknown', $cli['data']['risk_level']);
@@ -183,11 +176,7 @@ YAML,
         self::assertSame([], $cli['data']['seed_nodes']);
         self::assertSame(0, $cli['data']['impacted_count']);
         self::assertStringContainsString('Risk is unknown', $cli['summary']);
-
-        $mate = new Capabilities($this->operations, $this->fixture->root());
-        $result = ResponseEncoder::decode($mate->intel(action: 'simulate', targets: 'component:Modal'))['untrusted_data'];
-        self::assertSame('incomplete', $result['status']);
-        self::assertSame($cli['data'], $result['data']);
+        self::assertSame($cli, $this->simulateWithParity(targets: 'component:Modal', exit: 2));
     }
 
     public function testPartialSimulationRetainsKnownImpactWithoutReportingLowRisk(): void
@@ -202,13 +191,13 @@ security:
         - { path: ^/admin, roles: ROLE_ADMIN }
 YAML,
         ])->publishPrepared(routes: ['admin_dashboard' => ['path' => '/admin', 'method' => 'POST']]);
-        $options = ['project_root' => $this->fixture->root(), 'action' => 'simulate'];
+        $options = ['action' => 'simulate'];
         $file = 'templates/orphan_banner.html.twig';
-        $resolved = $this->operations->run('intel', $options + ['targets' => $file]);
+        $resolved = $this->driver->run('intel', $options + ['targets' => $file]);
         self::assertTrue($resolved['data']['complete']);
         self::assertSame('low', $resolved['data']['risk_level']);
 
-        $mixed = $this->operations->run('intel', $options + ['targets' => [$file, 'component:Modal']]);
+        $mixed = $this->driver->run('intel', $options + ['targets' => [$file, 'component:Modal']]);
         self::assertSame('incomplete', $mixed['status']);
         self::assertFalse($mixed['data']['complete']);
         self::assertSame('unknown', $mixed['data']['risk_level']);
@@ -216,25 +205,24 @@ YAML,
         self::assertSame(['template:orphan_banner.html.twig'], $mixed['data']['seed_nodes']);
         self::assertSame($resolved['data']['impacted_by_layer'], $mixed['data']['impacted_by_layer']);
 
-        $protected = $this->operations->run('intel', $options + ['targets' => 'route:admin_dashboard,templates/missing.html.twig']);
+        $protected = $this->driver->run('intel', $options + ['targets' => 'route:admin_dashboard,templates/missing.html.twig']);
         self::assertSame('incomplete', $protected['status']);
         self::assertSame('critical', $protected['data']['risk_level']);
         self::assertNotEmpty($protected['data']['security_impact']);
         self::assertSame(['templates/missing.html.twig'], $protected['data']['unresolved_targets']);
     }
 
-    /**
-     * Exercise real positional arguments and option defaults through the CLI entry point.
-     *
-     * @param list<string> $args
-     *
-     * @return array<string, mixed>
-     */
-    private function simulateCli(array $args, int $exit = 0): array
+    /** @return array<string, mixed> */
+    private function simulateWithParity(string $query = '', ?string $targets = null, int $exit = 0): array
     {
-        $process = new Process([PHP_BINARY, dirname(__DIR__).'/bin/symple', 'intel', 'simulate', ...$args, '--format=json'], $this->fixture->root());
-        self::assertSame($exit, $process->run(), $process->getOutput().$process->getErrorOutput());
+        $input = ['action' => 'simulate', 'query' => $query];
 
-        return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+        return $this->driver->assertCliMateParity(
+            'intel',
+            null === $targets ? $input : $input + ['--targets' => $targets],
+            'intel',
+            null === $targets ? $input : $input + ['targets' => $targets],
+            expectedExitCode: $exit,
+        )['cli'];
     }
 }
