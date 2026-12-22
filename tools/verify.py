@@ -280,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cal.add_argument("--repo", type=Path, default=ROOT)
     p_cal.add_argument("--vendor", type=Path, default=None)
     p_cal.add_argument("--json-out", type=Path, default=None)
+    p_cal.add_argument("--compare-recovery", action="store_true")
+    sub.add_parser("antt", help="Calibrate the suites and check recovery traces and attribution with AnTT")
 
     args = parser.parse_args(argv)
     if args.command == "fast":
@@ -300,10 +302,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "bloat-check":
         extra = ["--json"] if args.json else []
         return subprocess.run([sys.executable, "dev/testkit/bloat.py", *extra], cwd=ROOT).returncode
+    if args.command == "antt":
+        from testkit.antt import run
+        return run()
     if args.command == "calibrate":
         cmd = [sys.executable, "dev/testkit/calibrate.py", "--repo", str(args.repo)]
         if args.vendor:
             cmd.extend(["--vendor", str(args.vendor)])
+        if args.compare_recovery:
+            cmd.append("--compare-recovery")
         if args.json_out:
             cmd.extend(["--json-out", str(args.json_out)])
         return subprocess.run(cmd, cwd=ROOT).returncode

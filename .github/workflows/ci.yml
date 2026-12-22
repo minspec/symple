@@ -178,15 +178,21 @@ jobs:
                   path: ${{ runner.temp }}/antt-bin
                   key: ${{ steps.binaries.outputs.cache-primary-key }}
 
-            - name: Check the AnTT specification
+            - name: Qualify test evidence with AnTT
               if: steps.proof.outputs.revision != ''
-              working-directory: dev/antt
               run: |
                   export PATH="$RUNNER_TEMP/antt-bin:$PATH"
-                  ANTT_CACHE_DIR=$(mktemp -d)
-                  export ANTT_CACHE_DIR
-                  antt report src
-                  antt-core --kernel both --show symple.Calibration.catch_sound "$ANTT_CACHE_DIR"
+                  antt check --no-cache dev/antt/src
+                  python3 tools/verify.py antt
+
+            - name: Retain observations and checker reports
+              if: always() && steps.proof.outputs.revision != '' && hashFiles('out/antt/**/calibration.json') != ''
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: antt-evidence
+                  path: out/antt/
+                  if-no-files-found: error
+                  retention-days: 14
 
             - name: Verify lowest supported Composer dependencies
               if: steps.classify.outputs.classification == 'full'

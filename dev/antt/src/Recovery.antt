@@ -71,6 +71,14 @@ pub preflight : (b s d : Entry) (p : PathId) (ps : Paths)
       (saw rollback_failed off on on none (add p ps) (disk new_a b s d journal) stop)
 preflight b s d p ps = refl
 
+-- Connect the preflight to conflict discovery, before inspecting either
+-- the destination or the second write.
+pub external_source : (b d : Entry)
+  → Id Observation (expect b external d)
+      (saw rollback_failed off on on none (add source (flag d destination (flag b second none)))
+        (disk new_a b external d journal) stop)
+external_source b d = refl
+
 -- Even a perfect final-byte comparison cannot detect this two-write fault.
 data Trace : Type 0 where
   done : Trace
