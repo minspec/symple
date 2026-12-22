@@ -14,8 +14,6 @@ import sys
 import urllib.error
 import urllib.request
 
-# Three roots: the repository (minspec/symple, mounted at /workspace in Docker), this
-# development directory (image recipes and local state) and the consumer application installed from the package.
 ROOT = Path(__file__).resolve().parents[1]
 DEV = Path(__file__).resolve().parent
 if str(DEV) not in sys.path:
@@ -112,8 +110,7 @@ def native_command(argv: list[str]) -> list[str]:
     return argv
 
 
-def execute(argv: list[str], env: dict[str, str], native: bool, *, cwd: Path = APP,
-            running: bool = True):
+def execute(argv: list[str], env: dict[str, str], native: bool, *, cwd: Path = APP, running: bool = True):
     if native:
         return run(native_command(argv), cwd=cwd, env=env)
     relative = cwd.relative_to(ROOT)
@@ -131,8 +128,7 @@ def ensure_secret() -> None:
             output.write("APP_SECRET=" + secrets.token_hex(32) + "\n")
 
 
-def prepare(env: dict[str, str], native: bool, *, assets: bool = True) -> None:
-    del assets  # Retained for CLI compatibility; the standalone consumer has no frontend asset build.
+def prepare(env: dict[str, str], native: bool) -> None:
     if not native:
         prepare_image(env)
     ensure_secret()
@@ -148,7 +144,6 @@ def readiness(env: dict[str, str]) -> None:
     health_path = str(_NETWORK["health_path"])
     health_body = str(_NETWORK["health_body"]).encode()
     url = f"http://{host}:" + env["SYMPLE_HTTP_PORT"] + health_path
-    # A public proxy must not decide whether a loopback application is ready.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(url, timeout=int(_TIMEOUTS["readiness_seconds"])) as response:
         if response.status != 200 or response.read(256) != health_body:
@@ -156,13 +151,34 @@ def readiness(env: dict[str, str]) -> None:
     print(json.dumps({"status": "ready", "application": str(APP), "url": url.removesuffix(health_path)}))
 
 
+def sync_composer_cache(direction: str, cache_dir: Path, env: dict[str, str]) -> None:
+    """Copy Composer cache between a host directory and the compose cache volume."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    if direction == "seed":
+        if not any(cache_dir.iterdir()):
+            return
+        prepare_image(env)
+        compose([
+            "run", "--rm", "--no-deps",
+            "--volume", f"{cache_dir.resolve()}:/host-composer-cache:ro",
+            "php", "sh", "-ec",
+            "mkdir -p /home/dev/.cache/composer && cp -a --no-preserve=ownership /host-composer-cache/. /home/dev/.cache/composer/",
+        ], env)
+    else:
+        compose([
+            "run", "--rm", "--no-deps",
+            "--volume", f"{cache_dir.resolve()}:/host-composer-cache",
+            "php", "sh", "-ec",
+            "if [ -d /home/dev/.cache/composer ]; then cp -a --no-preserve=ownership /home/dev/.cache/composer/. /host-composer-cache/; fi",
+        ], env)
+
+
 def main(arguments=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="Use host PHP and Composer")
     commands = parser.add_subparsers(dest="command", required=True)
-    setup = commands.add_parser("prepare", help="Install locked dependencies and initialize the consuming application")
-    setup.add_argument("--no-assets", action="store_true", help="Accepted for compatibility; no frontend assets are required")
     for name, help_text in [
+        ("prepare", "Install locked dependencies and initialize the consuming application"),
         ("up", "Prepare and serve through the pinned FrankenPHP image"),
         ("serve", "Serve with native PHP in the foreground"),
         ("status", "Inspect running application readiness without starting it"),
@@ -170,13 +186,19 @@ def main(arguments=None) -> int:
         ("down", "Stop this worktree's Docker stack; retain dependency caches"),
     ]:
         commands.add_parser(name, help=help_text)
+    for name, help_text in [
+        ("seed-cache", "Copy host Composer cache into the Docker compose cache volume"),
+        ("export-cache", "Copy the Docker compose Composer cache volume back to a host directory"),
+    ]:
+        sub = commands.add_parser(name, help=help_text)
+        sub.add_argument("cache_dir", type=Path)
     execute_parser = commands.add_parser("exec", help="Run a command in the consuming application")
     execute_parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args(arguments)
     env = environment(args.native)
 
     if args.command == "prepare":
-        prepare(env, args.native, assets=not args.no_assets)
+        prepare(env, args.native)
     elif args.command == "up":
         if args.native:
             raise ValueError("Use --native prepare followed by --native serve; native serving runs in the foreground")
@@ -199,6 +221,8 @@ def main(arguments=None) -> int:
             raise ValueError("Stop the foreground native server with Ctrl-C")
         require_docker()
         compose(["down"], env)
+    elif args.command in {"seed-cache", "export-cache"}:
+        sync_composer_cache("seed" if args.command == "seed-cache" else "export", args.cache_dir, env)
     elif args.command in {"exec", "check"}:
         if not args.native:
             check_running_image(env)

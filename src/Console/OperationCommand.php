@@ -85,7 +85,7 @@ final class OperationCommand extends Command
                 ->addOption('after', null, InputOption::VALUE_REQUIRED, 'Anchor heading/slug after which insert-section inserts (empty appends)', '')
                 ->addOption('body', null, InputOption::VALUE_REQUIRED, 'Markdown section body for replace-section or insert-section', '')
                 ->addOption('level', null, InputOption::VALUE_REQUIRED, 'Heading level (1–6) for insert-section', '')
-                ->addOption('include-subsections', null, InputOption::VALUE_NONE, 'Include child subsections when reading or replacing a section')
+                ->addOption('include-subsections', null, InputOption::VALUE_NEGATABLE, 'Include child subsections when reading or replacing a section')
                 ->addOption('broken-only', null, InputOption::VALUE_NONE, 'Return only broken internal links and anchors for links action')
                 ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 30);
         }
@@ -145,11 +145,12 @@ final class OperationCommand extends Command
             $arguments['include_docs'] = !$input->getOption('no-docs');
         }
         if ($this->getDefinition()->hasOption('include-subsections')) {
-            $actionArg = $this->getDefinition()->hasArgument('action') ? strtolower((string) $input->getArgument('action')) : '';
-            if ('section' === $actionArg || 'read-section' === $actionArg) {
-                $arguments['include_subsections'] = true;
+            $opt = $input->getOption('include-subsections');
+            if (is_bool($opt)) {
+                $arguments['include_subsections'] = $opt;
             } else {
-                $arguments['include_subsections'] = (bool) $input->getOption('include-subsections');
+                $actionArg = $this->getDefinition()->hasArgument('action') ? strtolower((string) $input->getArgument('action')) : '';
+                $arguments['include_subsections'] = ('section' === $actionArg || 'read-section' === $actionArg);
             }
         }
         if ($this->getDefinition()->hasOption('edge')) {

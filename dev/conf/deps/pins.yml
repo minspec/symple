@@ -16,7 +16,7 @@ provider_images:
     tag: symple-mago-cli:1.61.0-php8.6.1
   serena:
     variable: serena_image
-    tag: symple-mago-serena:1.61.0-46f5dca-15
+    tag: symple-mago-serena:1.61.0-46f5dca-16
 
 docker_images:
   composer:
@@ -102,17 +102,8 @@ npm_exact_pins:
     section: dependencies
     package: playwright-core
     version: "1.66.1"
-  - file: dev/package.json
-    section: devDependencies
-    package: "@playwright/test"
-    version: "1.66.1"
 
 tool_versions:
-  uv:
-    version: "0.14.0"
-    workflow_files:
-      - .github/workflows/mago-providers.yml
-      - .github/workflows/serena-arm64.yml
   symfony_lsp:
     version: "0.24.2"
     dockerfile: resources/mago/serena/Dockerfile
@@ -133,21 +124,12 @@ github_actions:
   actions/cache:
     version: v6.1.0
     sha: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-  actions/setup-node:
-    version: v7.2.0
-    sha: 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-  actions/upload-artifact:
-    version: v7.0.2
-    sha: cf430e030ddbb5b0abf93d22962f4752f3646cd9
   actions/upload-pages-artifact:
     version: v5.0.1
     sha: 184611a949513b20f61dfa428290541c8711cfdf
   actions/deploy-pages:
     version: v5.0.1
     sha: 368f82528645a54fb793d4d04e342629a3f51346
-  astral-sh/setup-uv:
-    version: v10.4.2
-    sha: 36300bab3f61b84e19f32b6bd26b7897f3c7e951
   docker/setup-buildx-action:
     version: v4.4.1
     sha: f87e5991a6d7451dcb8d9637bfbc97413f497069

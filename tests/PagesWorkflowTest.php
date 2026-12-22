@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests;
 
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
@@ -25,7 +26,7 @@ final class PagesWorkflowTest extends TestCase
             $commit = str_repeat('a', $length);
             foreach (['identical', 'behind'] as $compareStatus) {
                 foreach ([['', ''], ['1.2.3', $commit]] as [$version, $expected]) {
-                    $process = $this->runStep('resolve', $commit, $version, $expected, compareStatus: $compareStatus);
+                    $process = $this->runStep('build', $commit, $version, $expected, compareStatus: $compareStatus);
                     self::assertSame(0, $process->getExitCode(), $process->getOutput().$process->getErrorOutput());
                     self::assertStringContainsString("version=1.2.3\n", $process->getOutput());
                     self::assertStringContainsString("commit=$commit\n", $process->getOutput());
@@ -39,71 +40,71 @@ final class PagesWorkflowTest extends TestCase
     {
         $commit = str_repeat('a', 40);
         foreach (['', 'main', '1.2.3-rc1'] as $version) {
-            self::assertFalse($this->runStep('resolve', $commit, latest: $version)->isSuccessful());
+            self::assertFalse($this->runStep('build', $commit, latest: $version)->isSuccessful());
         }
-        self::assertFalse($this->runStep('resolve', 'bad-commit')->isSuccessful());
-        self::assertFalse($this->runStep('resolve', str_repeat('a', 41))->isSuccessful());
+        self::assertFalse($this->runStep('build', 'bad-commit')->isSuccessful());
+        self::assertFalse($this->runStep('build', str_repeat('a', 41))->isSuccessful());
     }
 
     public function testStaleReleaseOrRetagStopsBothSelectionAndDeployment(): void
     {
         $commit = str_repeat('a', 40);
-        foreach (['resolve', 'deploy'] as $job) {
+        foreach (['build', 'deploy'] as $job) {
             self::assertFalse($this->runStep($job, $commit, '1.2.2', $commit)->isSuccessful());
             self::assertFalse($this->runStep($job, $commit, '1.2.3', str_repeat('b', 40))->isSuccessful());
         }
     }
 
-    public function testOffMainReleaseCommitIsRefusedInResolveAndDeploy(): void
+    public function testOffMainReleaseCommitIsRefusedInBuildAndDeploy(): void
     {
         $commit = str_repeat('a', 40);
         foreach (['ahead', 'diverged', '', 'unknown'] as $compareStatus) {
-            foreach (['resolve', 'deploy'] as $job) {
+            foreach (['build', 'deploy'] as $job) {
                 $process = $this->runStep($job, $commit, '1.2.3', $commit, compareStatus: $compareStatus);
                 self::assertFalse($process->isSuccessful(), "Expected $job to reject compare status '$compareStatus'.");
             }
             // Manual dispatch (empty caller inputs) must also reject off-main tags.
-            $manual = $this->runStep('resolve', $commit, '', '', compareStatus: $compareStatus);
-            self::assertFalse($manual->isSuccessful(), "Expected manual resolve to reject compare status '$compareStatus'.");
+            $manual = $this->runStep('build', $commit, '', '', compareStatus: $compareStatus);
+            self::assertFalse($manual->isSuccessful(), "Expected manual build to reject compare status '$compareStatus'.");
         }
     }
 
     public function testBuildChecksOutProtectedMainAndRefusesForceMovedOrUnauthorizedTags(): void
     {
         $build = Yaml::parseFile(__DIR__.'/../.github/workflows/pages.yml')['jobs']['build'];
-        $checkout = $build['steps'][0];
+        $steps = array_column($build['steps'], null, 'id');
+        $checkout = $steps['checkout'];
         self::assertSame('main', $checkout['with']['ref'] ?? null);
         self::assertSame(0, $checkout['with']['fetch-depth'] ?? null);
         self::assertTrue($checkout['with']['fetch-tags'] ?? false);
 
-        $verifyStep = array_column($build['steps'], null, 'id')['verify'];
+        $verifyStep = $steps['verify'];
 
         foreach (['sha1', 'sha256'] as $objectFormat) {
-            $repo = sys_get_temp_dir().'/symple-pages-test-'.bin2hex(random_bytes(6));
-            mkdir($repo.'/scripts', 0777, true);
+            $workspace = TempWorkspace::create('symple-pages-test');
+            $repo = $workspace->root;
             try {
-                copy(__DIR__.'/../scripts/release-plan.sh', $repo.'/scripts/release-plan.sh');
-                chmod($repo.'/scripts/release-plan.sh', 0755);
+                $workspace->write('scripts/release-plan.sh', (string) file_get_contents(__DIR__.'/../scripts/release-plan.sh'), 0755);
 
                 $this->git($repo, ['init', '-b', 'main', '--object-format='.$objectFormat]);
                 $this->git($repo, ['config', 'user.name', 'Test Maintainer']);
                 $this->git($repo, ['config', 'user.email', 'maintainer@example.invalid']);
 
-                file_put_contents($repo.'/CHANGELOG.md', "# Changelog\n\n## [1.2.3] - 2026-12-15\n\n- Release note.\n");
+                $workspace->write('CHANGELOG.md', "# Changelog\n\n## [1.2.3] - 2026-12-15\n\n- Release note.\n");
                 $this->git($repo, ['add', 'scripts/release-plan.sh', 'CHANGELOG.md']);
                 $this->git($repo, ['commit', '-m', 'chore(release): prepare 1.2.3']);
                 $releaseCommit = $this->git($repo, ['rev-parse', 'HEAD']);
                 $this->git($repo, ['tag', '-a', '1.2.3', $releaseCommit, '-m', '1.2.3']);
 
                 // Advance main with a subsequent non-release commit.
-                file_put_contents($repo.'/README.md', "# Updated\n");
+                $workspace->write('README.md', "# Updated\n");
                 $this->git($repo, ['add', 'README.md']);
                 $this->git($repo, ['commit', '-m', 'docs: advance main']);
                 $mainHead = $this->git($repo, ['rev-parse', 'HEAD']);
 
                 // Create an unreviewed side-branch commit NOT on protected main.
                 $this->git($repo, ['checkout', '-b', 'unreviewed', $releaseCommit]);
-                file_put_contents($repo.'/README.md', "# Attacker payload\n");
+                $workspace->write('README.md', "# Attacker payload\n");
                 $this->git($repo, ['add', 'README.md']);
                 $this->git($repo, ['commit', '-m', 'attacker commit']);
                 $attackerCommit = $this->git($repo, ['rev-parse', 'HEAD']);
@@ -134,7 +135,7 @@ final class PagesWorkflowTest extends TestCase
                 self::assertSame(0, $valid->getExitCode(), $valid->getOutput().$valid->getErrorOutput());
                 self::assertSame($releaseCommit, $this->git($repo, ['rev-parse', 'HEAD']));
             } finally {
-                $this->removeTree($repo);
+                $workspace->cleanup();
             }
         }
     }
@@ -148,7 +149,7 @@ final class PagesWorkflowTest extends TestCase
         string $compareStatus = 'behind',
     ): Process {
         $steps = Yaml::parseFile(__DIR__.'/../.github/workflows/pages.yml')['jobs'][$job]['steps'];
-        $step = array_column($steps, null, 'id')[$job === 'resolve' ? 'target' : 'verify'];
+        $step = array_column($steps, null, 'id')[$job === 'build' ? 'target' : 'verify'];
         // Exercise the actual workflow shell with the scalar results of gh api --jq.
         $fixture = <<<'BASH'
             gh() {
@@ -194,24 +195,5 @@ final class PagesWorkflowTest extends TestCase
         $process->mustRun();
 
         return trim($process->getOutput());
-    }
-
-    private function removeTree(string $dir): void
-    {
-        if (!is_dir($dir)) {
-            return;
-        }
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST,
-        );
-        foreach ($iterator as $item) {
-            if ($item->isDir() && !$item->isLink()) {
-                rmdir($item->getPathname());
-            } else {
-                unlink($item->getPathname());
-            }
-        }
-        rmdir($dir);
     }
 }

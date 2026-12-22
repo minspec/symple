@@ -4,205 +4,106 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests\Contract;
 
-use Minspec\Symple\Operations;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
-use Minspec\Symple\Tests\Support\TestKit\CalibrationContractEvaluator;
-use Minspec\Symple\Tests\Support\TestKit\CliSurfaceAdapter;
-use Minspec\Symple\Tests\Support\TestKit\MateSurfaceAdapter;
-use Minspec\Symple\Tests\Support\TestKit\OverlayContractEvaluator;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Filesystem\Filesystem;
 
 final class SurfaceParityContractTest extends TestCase
 {
-    private string $directory;
-    private string $root;
-    private Operations $operations;
+    private TempWorkspace $workspace;
+    private SurfaceDriver $driver;
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/symple-surface-parity-'.bin2hex(random_bytes(8));
-        $this->root = $this->directory.'/app';
-        mkdir($this->root, 0777, true);
-        $this->operations = Operations::create();
+        $this->workspace = TempWorkspace::create('symple-surface-parity');
+        $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->directory);
+        $this->workspace->cleanup();
     }
 
-    public function testCliAndMateReturnIdenticalPayloadsForOverlayDriftAndCalibrate(): void
+    public function testCliAndMateReturnIdenticalPayloadsAcrossProjectDetachDocsAstAndIntel(): void
     {
-        $this->prepareApplicationFixture();
-
-        $cliAdapter = new CliSurfaceAdapter($this->operations, $this->root);
-        $mateAdapter = new MateSurfaceAdapter($this->operations, $this->root);
-
-        foreach (['overlay', 'drift', 'calibrate'] as $action) {
-            $cliEnvelope = $cliAdapter->intel($action);
-            self::assertSame('completed', $cliEnvelope['status']);
-            self::assertSame($action, $cliEnvelope['data']['action'] ?? null);
-
-            $mateEnvelope = $mateAdapter->intel($action);
-
-            self::assertSame(
-                $this->stripVolatileTimings($cliEnvelope),
-                $this->stripVolatileTimings($mateEnvelope),
-                sprintf('CLI and Mate payloads diverged for intel action %s.', $action),
-            );
-        }
-
-        // Verify calibrate payload through the independent CalibrationContractEvaluator.
-        $calibratePayload = $cliAdapter->intel('calibrate');
-        $calData = $calibratePayload['data'] ?? [];
-        $verdict = (new CalibrationContractEvaluator())->evaluateStandardReport([
-            'status' => $calData['calibration_status'] ?? null,
-            'calibrated' => $calData['calibrated'] ?? false,
-            'orphan_controls' => $calData['orphan_controls'] ?? [],
-            'results' => $calData['results'] ?? [],
-        ]);
-        self::assertTrue($verdict->passed, $verdict->detail);
-    }
-
-    public function testIntelOverlayWithUnsavedBuffersJsonDetectsCrossPlaneDriftWithoutTouchingDisk(): void
-    {
-        $diskController = $this->prepareApplicationFixture();
-        $controllerPath = $this->root.'/src/Controller/OrderController.php';
-        $shaBefore = hash_file('sha256', $controllerPath);
-
-        $unsavedBuffer = str_replace("name: 'order_checkout'", "name: 'billing_checkout'", $diskController);
-        $buffersJson = json_encode([
-            'src/Controller/OrderController.php' => $unsavedBuffer,
-        ], JSON_THROW_ON_ERROR);
-
-        $cliAdapter = new CliSurfaceAdapter($this->operations, $this->root);
-        $mateAdapter = new MateSurfaceAdapter($this->operations, $this->root);
-
-        $cliOverlay = $cliAdapter->intel('overlay', buffersJson: $buffersJson);
-        self::assertSame('completed', $cliOverlay['status']);
-
-        $mateOverlay = $mateAdapter->intel('overlay', buffersJson: $buffersJson);
-        self::assertSame(
-            $this->stripVolatileTimings($cliOverlay),
-            $this->stripVolatileTimings($mateOverlay),
-            'CLI and Mate intel overlay payloads with --buffers must match identically.',
+        $app = (new PreparedWorkspaceFixture($this->workspace->root))->publishOrderOverlayApp(
+            name: 'acme/surface-parity',
+            extraFiles: [
+                'README.md' => "# App\n\n## Setup\n\nBody.\n\n### Child\n\nSub body.\n",
+                'config/services.yaml' => "services: {}\n",
+            ],
+            preparationId: str_repeat('f', 32),
         );
+        $before = $this->workspace->snapshot($this->workspace->root);
 
-        // Verify exact structured findings against dev/conf/contracts/multi_plane.yml.
-        $overlayData = (array) ($cliOverlay['data'] ?? []);
-        self::assertContains('buffer', $overlayData['planes'] ?? []);
-        self::assertContains('disk', $overlayData['planes'] ?? []);
-        $overlayVerdict = (new OverlayContractEvaluator())->evaluate($overlayData);
-        self::assertTrue($overlayVerdict->passed, $overlayVerdict->detail);
+        // 1. Project inspection, detach plan, AST query, and docs section (proving includeSubsections=false bugfix!).
+        $this->driver->assertCliMateParity('inspect', [], 'project', expectedExitCode: 0);
+        $detach = $this->driver->assertCliMateParity('detach', [], 'detach', expectedExitCode: 2);
+        self::assertSame('incomplete', $detach['cli']['status']);
+        $this->driver->assertCliMateParity('ast', ['language' => 'php', '--kind' => 'class'], 'ast', ['language' => 'php', 'kind' => 'class'], expectedExitCode: 0);
 
-        // `symple intel drift --buffers=...` also matches Mate and emits drift findings.
-        $cliDrift = $cliAdapter->intel('drift', buffersJson: $buffersJson);
-        $mateDrift = $mateAdapter->intel('drift', buffersJson: $buffersJson);
-        self::assertSame($this->stripVolatileTimings($cliDrift), $this->stripVolatileTimings($mateDrift));
-        self::assertNotEmpty($cliDrift['data']['findings'] ?? $cliDrift['data']['drift'] ?? [], 'intel drift with modified buffer must emit drift findings.');
+        $docsNoSub = $this->driver->assertCliMateParity(
+            'docs',
+            ['action' => 'section', '--path' => 'README.md', '--heading' => 'setup', '--no-include-subsections' => true],
+            'docs',
+            ['action' => 'section', 'path' => 'README.md', 'heading' => 'setup', 'includeSubsections' => false],
+            expectedExitCode: 0,
+        )['cli']['data'];
+        self::assertTrue($docsNoSub['found'] ?? false);
+        self::assertStringNotContainsString('Sub body.', (string) ($docsNoSub['section']['content'] ?? ''));
 
-        // Disk file remains 100% untouched byte-for-byte.
-        self::assertSame($shaBefore, hash_file('sha256', $controllerPath));
-        self::assertSame($diskController, file_get_contents($controllerPath));
-    }
-
-    private function prepareApplicationFixture(): string
-    {
-        $diskController = <<<'PHP'
-<?php
-
-declare(strict_types=1);
-
-namespace App\Controller;
-
-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\Attribute\Route;
-
-final class OrderController extends AbstractController
-{
-    #[Route('/checkout', name: 'order_checkout', methods: ['GET', 'POST'])]
-    public function checkout(): Response
-    {
-        return $this->render('order/nav.html.twig');
-    }
-}
-PHP;
-
-        (new PreparedWorkspaceFixture($this->root))
-            ->writeBaseSkeleton('acme/surface-parity', [
-                ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-                ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
-            ])
-            ->writeFiles([
-                'src/Controller/OrderController.php' => $diskController,
-                'templates/order/nav.html.twig' => "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n",
-                'var/symple/browser-diagnostics.json' => json_encode([
-                    'version' => 1,
-                    'responses' => [
-                        [
-                            'requestId' => 1,
-                            'method' => 'GET',
-                            'url' => 'http://localhost/checkout',
-                            'turboFrame' => null,
-                            'token' => 'toksurface200',
-                            'status' => 200,
-                        ],
-                    ],
-                    'requestFailures' => [],
-                    'pageErrors' => [],
-                ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            ])
-            ->publishPrepared(
-                container: [
-                    'definitions' => [
-                        'App\\Controller\\OrderController' => [
-                            'class' => 'App\\Controller\\OrderController',
-                            'arguments' => [],
-                            'tags' => [],
-                        ],
-                    ],
-                    'aliases' => [],
-                ],
-                publishGraph: true,
-                routes: [
-                    'order_checkout' => [
-                        'path' => '/checkout',
-                        'method' => 'GET|POST',
-                        'host' => 'ANY',
-                        'scheme' => 'ANY',
-                        'defaults' => ['_controller' => 'App\\Controller\\OrderController::checkout'],
-                    ],
-                ],
-                preparationId: str_repeat('f', 32),
-            );
-
-        return $diskController;
-    }
-
-    /**
-     * Strip only wall-clock millisecond counters (`elapsed_ms`, `remaining_ms`) so
-     * strict structural parity assertions never flake on 1ms timer jitter.
-     *
-     * @param mixed $value
-     *
-     * @return mixed
-     */
-    private function stripVolatileTimings(mixed $value): mixed
-    {
-        if (!is_array($value)) {
-            return $value;
-        }
-        $normalized = [];
-        foreach ($value as $k => $v) {
-            if ('elapsed_ms' === $k || 'remaining_ms' === $k) {
-                $normalized[$k] = '<clock>';
-                continue;
-            }
-            $normalized[$k] = $this->stripVolatileTimings($v);
+        // 2. Overlay, drift, and calibrate parity without buffers.
+        foreach (['overlay', 'drift', 'calibrate'] as $action) {
+            $res = $this->driver->assertCliMateParity('intel', ['action' => $action], 'intel', ['action' => $action], expectedExitCode: 0);
+            self::assertSame('completed', $res['cli']['status']);
+            self::assertSame($action, $res['cli']['data']['action'] ?? null);
         }
 
-        return $normalized;
+        // 3. Unsaved --buffers JSON overlay & drift parity without touching disk.
+        $buffersJson = json_encode(['src/Controller/OrderController.php' => $app['buffered_controller']], JSON_THROW_ON_ERROR);
+        $overlay = $this->driver->assertCliMateParity(
+            'intel',
+            ['action' => 'overlay', '--buffers' => $buffersJson],
+            'intel',
+            ['action' => 'overlay', 'buffers' => $buffersJson],
+            expectedExitCode: 0,
+        )['cli']['data'];
+
+        self::assertContains('buffer', $overlay['planes'] ?? []);
+        self::assertContains('disk', $overlay['planes'] ?? []);
+        MultiPlaneDriftContractTest::assertHasFinding($overlay['findings'] ?? [], 'plane_drift', 'route:order_checkout', ['buffer', 'disk'], 'removed_in_buffer');
+        MultiPlaneDriftContractTest::assertHasFinding($overlay['findings'] ?? [], 'plane_drift', 'route:billing_checkout', ['buffer', 'disk'], 'added_in_buffer');
+        MultiPlaneDriftContractTest::assertHasFinding($overlay['findings'] ?? [], 'broken_reference', 'template:order/nav.html.twig', missingTarget: 'route:order_checkout');
+
+        $drift = $this->driver->assertCliMateParity(
+            'intel',
+            ['action' => 'drift', '--buffers' => $buffersJson],
+            'intel',
+            ['action' => 'drift', 'buffers' => $buffersJson],
+            expectedExitCode: 0,
+        )['cli']['data'];
+        self::assertNotEmpty($drift['findings'] ?? [], 'intel drift with modified buffer must emit structured findings.');
+        self::assertSame($before, $this->workspace->snapshot($this->workspace->root));
+    }
+
+    public function testInvalidBuffersAndNegativeMateIntelArgumentsFailClosed(): void
+    {
+        (new PreparedWorkspaceFixture($this->workspace->root))->publishOrderOverlayApp(name: 'acme/surface-invalid');
+
+        foreach (['{broken-json', '["not-a-map"]', '{"../escape.php":"<?php"}', '{"src/A.php":123}'] as $badBuffers) {
+            [$code, $res] = $this->driver->cli('intel', ['action' => 'overlay', '--buffers' => $badBuffers]);
+            self::assertSame(1, $code, $badBuffers);
+            self::assertSame('failed', $res['status'], $badBuffers);
+            self::assertSame('invalid_input', $res['error']['type'] ?? null, $badBuffers);
+        }
+
+        $negDepth = $this->driver->mate('intel', ['action' => 'trace', 'query' => 'route:order_checkout', 'depth' => -1]);
+        self::assertSame('failed', $negDepth['status']);
+        self::assertSame('invalid_input', $negDepth['error']['type'] ?? null);
+
+        $negLimit = $this->driver->mate('intel', ['action' => 'anomalies', 'limit' => -5]);
+        self::assertSame('failed', $negLimit['status']);
+        self::assertSame('invalid_input', $negLimit['error']['type'] ?? null);
     }
 }

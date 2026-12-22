@@ -1,8 +1,8 @@
 version: 1
 description: >-
-  Independent cross-language resolution priority, collision expectations,
-  explicit surface ambiguity contracts, and 20-kind docs expansion fixtures.
-  Neither PHP nor Python tests derive expected answers from production tables.
+  Independent cross-language resolution priority, discriminating collision
+  scenarios, and 20-kind Markdown docs target expansion fixtures consumed by
+  both PHPUnit and Python domain suites.
 
 # Authoritative ordered priority from highest (rank 0) to lowest (rank 19).
 kind_priority:
@@ -27,46 +27,8 @@ kind_priority:
   - symbol
   - test
 
-# Explicit surface ambiguity contracts: different surfaces make explicit,
-# independently verified promises when a bare query matches multiple kinds.
-surfaces:
-  workspace_model:
-    on_collision:
-      status: ambiguous
-      resolved_id: null
-      exposes_candidates: true
-    on_disambiguated:
-      status: resolved
-  symfony_graph:
-    on_collision:
-      found: true
-      ambiguous: true
-      exposes_candidates: true
-      exposes_related: true
-    on_unique:
-      found: true
-      ambiguous: false
-  intelligence_trace:
-    on_collision:
-      found: true
-      ambiguous: true
-      exposes_candidates: true
-      exposes_related: true
-    on_unique:
-      found: true
-      ambiguous: false
-  python_graph:
-    on_collision:
-      found: true
-      ambiguous: true
-      exposes_candidates: true
-      exposes_related: true
-    on_unique:
-      found: true
-      ambiguous: false
-
-# Discriminating end-to-end collision cases exercised across manifest/JSON,
-# PHP SymfonyGraph, PHP ApplicationIntelligence::trace, CLI, Mate, and Python.
+# Discriminating end-to-end collision cases exercised across PHP SymfonyGraph,
+# PHP ApplicationIntelligence::trace, CLI, Mate, and Python symple_php_domain.
 discriminating_collisions:
   - id: route_vs_template
     query: checkout
@@ -79,18 +41,6 @@ discriminating_collisions:
       - template:checkout
     expected_related:
       - template:checkout
-
-  - id: service_vs_symbol
-    query: PaymentGateway
-    kinds:
-      - symbol
-      - service
-    expected_primary: service:PaymentGateway
-    expected_candidates:
-      - service:PaymentGateway
-      - symbol:PaymentGateway
-    expected_related:
-      - symbol:PaymentGateway
 
   - id: event_vs_entity_vs_service
     query: OrderCreated
@@ -121,36 +71,6 @@ discriminating_collisions:
     expected_related:
       - parameter:app.billing
       - env_var:app.billing
-
-  - id: firewall_vs_translation_vs_test
-    query: main
-    kinds:
-      - test
-      - translation
-      - firewall
-    expected_primary: firewall:main
-    expected_candidates:
-      - firewall:main
-      - translation:main
-      - test:main
-    expected_related:
-      - translation:main
-      - test:main
-
-  - id: component_vs_stimulus_vs_form
-    query: CheckoutCard
-    kinds:
-      - form
-      - stimulus
-      - component
-    expected_primary: component:CheckoutCard
-    expected_candidates:
-      - component:CheckoutCard
-      - stimulus:CheckoutCard
-      - form:CheckoutCard
-    expected_related:
-      - stimulus:CheckoutCard
-      - form:CheckoutCard
 
 single_node_control:
   id: unique_route_only

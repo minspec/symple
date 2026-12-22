@@ -1,7 +1,0 @@
-{
-  "name": "symple-consumer-checks",
-  "private": true,
-  "devDependencies": {
-    "@playwright/test": "1.66.1"
-  }
-}

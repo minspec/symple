@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit PyPI packages pinned in a uv.lock file against the OSV vulnerability database."""
+"""Audit registry packages and direct archives in uv.lock against OSV PyPI advisories."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def parse_pypi_packages(lock_path: Path) -> list[tuple[str, str]]:
         if not isinstance(source, dict):
             continue
         registry = str(source.get("registry", ""))
-        if not is_pypi_registry(registry):
+        if not is_pypi_registry(registry) and not source.get("url"):
             continue
         name = str(entry["name"])
         version = str(entry["version"])
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
 
     packages = parse_pypi_packages(args.lockfile)
     if not packages:
-        print(f"No PyPI packages found in {args.lockfile}", file=sys.stderr)
+        print(f"No PyPI packages or direct archives found in {args.lockfile}", file=sys.stderr)
         return 2
 
     try:
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {name}=={version}: {', '.join(ids)}", file=sys.stderr)
         return 1
 
-    print(f"uv.lock audit passed: {len(packages)} PyPI packages checked, 0 known advisories.")
+    print(f"uv.lock audit passed: {len(packages)} packages checked against PyPI advisories, 0 known advisories.")
     return 0
 
 

@@ -139,16 +139,16 @@ final class Capabilities
     }
 
     /**
-     * @param string $action             Docs action: list, outline, section, search, links, references, replace-section, or insert-section.
-     * @param string $path               Project-relative Markdown path (e.g. README.md or docs/CONFIGURATION.md).
-     * @param string $query              Search query, semantic target, or heading/slug.
-     * @param string $heading            Heading title or slug for section, replace-section, or insert-section.
-     * @param string $after              Anchor heading/slug after which insert-section inserts.
-     * @param string $body               Markdown body content for replace-section or insert-section.
-     * @param int    $level              Heading level (1-6; 0 inherits anchor level or defaults to 2) for insert-section.
-     * @param bool   $includeSubsections Include child subsections for section or replace-section.
-     * @param bool   $brokenOnly         Return only broken internal links/anchors for links action.
-     * @param int    $limit              Maximum matches returned (1-200).
+     * @param string    $action             Docs action: list, outline, section, search, links, references, replace-section, or insert-section.
+     * @param string    $path               Project-relative Markdown path (e.g. README.md or docs/CONFIGURATION.md).
+     * @param string    $query              Search query, semantic target, or heading/slug.
+     * @param string    $heading            Heading title or slug for section, replace-section, or insert-section.
+     * @param string    $after              Anchor heading/slug after which insert-section inserts.
+     * @param string    $body               Markdown body content for replace-section or insert-section.
+     * @param int       $level              Heading level (1-6; 0 inherits anchor level or defaults to 2) for insert-section.
+     * @param bool|null $includeSubsections Include child subsections for section or replace-section (null defaults to true for section, false for replace-section).
+     * @param bool      $brokenOnly         Return only broken internal links/anchors for links action.
+     * @param int       $limit              Maximum matches returned (1-200).
      */
     #[MateTool('symple_docs', description: 'Navigate, search, verify links/anchors, find semantic references, and edit project Markdown documentation by heading AST without regex.')]
     public function docs(
@@ -159,13 +159,11 @@ final class Capabilities
         string $after = '',
         string $body = '',
         int $level = 0,
-        bool $includeSubsections = false,
+        ?bool $includeSubsections = null,
         bool $brokenOnly = false,
         int $limit = 30,
     ): string {
-        $effectiveInclude = in_array(strtolower(trim($action)), ['section', 'read-section'], true)
-            ? true
-            : $includeSubsections;
+        $effectiveInclude = $includeSubsections ?? in_array(strtolower(trim($action)), ['section', 'read-section'], true);
 
         return ResponseEncoder::encodeUntrusted($this->operations->run('docs', [
             'project_root' => $this->projectRoot,

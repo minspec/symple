@@ -24,7 +24,8 @@ final class ApplicationFiles
         $profiler = $symfony['project_config'].'/'.$config->profilerStem;
         $installedPath = $this->path($root, $vendor.'/composer/installed.json');
         $installed = is_file($installedPath) ? $this->json($installedPath) : [];
-        $packages = new InstalledPackages($installed['packages'] ?? $installed, function () use ($root): array {
+        $installedPackages = is_array($installed['packages'] ?? null) ? $installed['packages'] : [];
+        $packages = new InstalledPackages($installedPackages, function () use ($root): array {
             $lock = $this->path($root, 'composer.lock');
 
             return is_file($lock) ? $this->json($lock) : [];

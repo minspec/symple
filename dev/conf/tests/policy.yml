@@ -1,0 +1,57 @@
+version: 1
+description: >-
+  Automated ongoing test and CI bloat budgets, zero-regex AST guards, and
+  hexagonal boundary rules enforced by `python3 tools/verify.py bloat-check`.
+
+# Zero-regex AST policy across BOTH test/tool infrastructure AND semantic production engines.
+zero_regex_python_roots:
+  - tests
+  - dev
+  - tools
+
+zero_regex_php_roots:
+  - tests
+  - tools
+  - src/Adapter
+  - src/Engine
+  - src/SymfonyGraph.php
+  - src/SymfonyGraphBuilder.php
+  - src/ApplicationIntelligence.php
+  - src/CrossLayerRefactor.php
+  - src/DocsIndex.php
+  - src/AstQuery.php
+
+# Independent test-kit support files that must never import production analyzers/resolvers.
+independent_php_support:
+  - tests/Support/ConfigGraph.php
+  - tests/Support/TempWorkspace.php
+  - tests/Support/FakeSources.php
+
+forbidden_php_support_imports:
+  - Minspec\Symple\SymfonyGraph
+  - Minspec\Symple\ApplicationIntelligence
+  - Minspec\Symple\ServiceResolver
+  - Minspec\Symple\CrossLayerRefactor
+
+# Ongoing bloat budgets (fail visibly when future PRs reintroduce god-files,
+# combinatorial explosions, redundant runner boots, or duplicate fixtures).
+budgets:
+  max_php_test_file_lines: 700
+  max_py_test_file_lines: 900
+  max_static_asserts_per_test_method: 60
+  max_workflows: 8
+  max_ci_runner_slots_per_workflow:
+    .github/workflows/ci.yml: 3
+    .github/workflows/audit.yml: 1
+    .github/workflows/codeql.yml: 1
+    .github/workflows/pages.yml: 2
+  max_setup_php_slots_per_workflow:
+    .github/workflows/ci.yml: 2
+    .github/workflows/audit.yml: 1
+  forbid_manual_manifest_json_outside:
+    - tests/Support/PreparedWorkspaceFixture.php
+    - tests/PreparationSnapshotTest.php
+    - dev/tests/test_serena_provider.py
+    - dev/harness/
+  forbid_unneeded_dev_dependencies:
+    - symfony/filesystem

@@ -4,10 +4,10 @@ on:
     pull_request:
         paths: &image_paths
             - dev/images/**
-            - dev/*.py
-            - dev/tests/test_*.py
+            - dev/run.py
             - dev/compose.yaml
             - dev/Caddyfile
+            - dev/conf/harness/runtime.yml
             - dev/app/composer.json
             - dev/app/composer.lock
             - composer.lock
@@ -34,7 +34,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - name: Enable containerd image store for BuildKit cache export
+            - name: Enable containerd image store for BuildKit cache
               uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
               with:
                   daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -58,31 +58,17 @@ jobs:
               run: |
                   set -euo pipefail
                   cache_dir=/tmp/buildx-cache-dev-php
-                  next_dir=/tmp/buildx-cache-dev-php-new
                   cache_from=()
-                  if [ -f "$cache_dir/index.json" ]; then
-                      cache_from=(--cache-from "type=local,src=$cache_dir")
-                  fi
+                  [ -f "$cache_dir/index.json" ] && cache_from=(--cache-from "type=local,src=$cache_dir")
                   if [ "${CACHE_HIT:-}" = "true" ]; then
-                      docker buildx build \
-                          --load \
-                          --tag symple-ci-prewarm:dev-php \
-                          "${cache_from[@]}" \
-                          --build-arg "SYMPLE_UID=$(id -u)" \
-                          --build-arg "SYMPLE_GID=$(id -g)" \
-                          dev/images/php
+                      docker buildx build --load --tag symple-ci-prewarm:dev-php "${cache_from[@]}" \
+                          --build-arg "SYMPLE_UID=$(id -u)" --build-arg "SYMPLE_GID=$(id -g)" dev/images/php
                       docker rmi symple-ci-prewarm:dev-php >/dev/null
                   else
-                      rm -rf "$next_dir"
-                      docker buildx build \
-                          --output=type=cacheonly \
-                          "${cache_from[@]}" \
-                          --cache-to "type=local,dest=$next_dir,mode=max" \
-                          --build-arg "SYMPLE_UID=$(id -u)" \
-                          --build-arg "SYMPLE_GID=$(id -g)" \
-                          dev/images/php
-                      rm -rf "$cache_dir"
-                      mv "$next_dir" "$cache_dir"
+                      rm -rf "${cache_dir}-new"
+                      docker buildx build --output=type=cacheonly "${cache_from[@]}" --cache-to "type=local,dest=${cache_dir}-new,mode=max" \
+                          --build-arg "SYMPLE_UID=$(id -u)" --build-arg "SYMPLE_GID=$(id -g)" dev/images/php
+                      rm -rf "$cache_dir" && mv "${cache_dir}-new" "$cache_dir"
                   fi
 
             - name: Cache Composer downloads
@@ -94,58 +80,16 @@ jobs:
                   restore-keys: |
                       composer-dev-app-${{ runner.os }}-
 
-            - name: Seed container Composer cache from host cache
+            - name: Build, seed cache, serve, and verify consumer
               run: |
-                  mkdir -p "$HOME/.cache/composer"
-                  python3 - <<'PY'
-                  import importlib.util
-                  import os
-                  from pathlib import Path
-
-                  host_cache = Path(os.environ["HOME"]) / ".cache/composer"
-                  if any(host_cache.iterdir()):
-                      spec = importlib.util.spec_from_file_location("dev_run", Path("dev/run.py"))
-                      dev_run = importlib.util.module_from_spec(spec)
-                      spec.loader.exec_module(dev_run)
-                      env = dev_run.environment(False)
-                      dev_run.prepare_image(env)
-                      dev_run.compose([
-                          "run", "--rm", "--no-deps",
-                          "--volume", f"{host_cache}:/host-composer-cache:ro",
-                          "php", "sh", "-ec",
-                          "mkdir -p /home/dev/.cache/composer && cp -a --no-preserve=ownership /host-composer-cache/. /home/dev/.cache/composer/",
-                      ], env)
-                  PY
-
-            - name: Build and serve the consumer
-              run: python3 dev/run.py up
+                  python3 dev/run.py seed-cache "$HOME/.cache/composer"
+                  python3 dev/run.py up
+                  python3 dev/run.py status
+                  python3 dev/run.py check
 
             - name: Export container Composer cache to host cache
               if: steps.composer-cache.outputs.cache-hit != 'true'
-              run: |
-                  mkdir -p "$HOME/.cache/composer"
-                  python3 - <<'PY'
-                  import importlib.util
-                  import os
-                  from pathlib import Path
-
-                  host_cache = Path(os.environ["HOME"]) / ".cache/composer"
-                  spec = importlib.util.spec_from_file_location("dev_run", Path("dev/run.py"))
-                  dev_run = importlib.util.module_from_spec(spec)
-                  spec.loader.exec_module(dev_run)
-                  env = dev_run.environment(False)
-                  dev_run.compose([
-                      "run", "--rm", "--no-deps",
-                      "--volume", f"{host_cache}:/host-composer-cache",
-                      "php", "sh", "-ec",
-                      "if [ -d /home/dev/.cache/composer ]; then cp -a --no-preserve=ownership /home/dev/.cache/composer/. /host-composer-cache/; fi",
-                  ], env)
-                  PY
-
-            - name: Check Symfony, Twig and Mate
-              run: |
-                  python3 dev/run.py status
-                  python3 dev/run.py check
+              run: python3 dev/run.py export-cache "$HOME/.cache/composer"
 
             - name: Stop the consumer
               if: always()

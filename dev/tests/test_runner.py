@@ -117,7 +117,7 @@ class DevelopmentRunnerTest(unittest.TestCase):
     def test_native_prepare_never_uses_docker_and_preserves_local_ownership(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(runner, "APP", Path(temporary)), \
                 patch.object(runner, "prepare_image") as image, patch.object(runner, "execute") as execute:
-            runner.prepare(runner.environment(True), True, assets=False)
+            runner.prepare(runner.environment(True), True)
             image.assert_not_called()
             self.assertTrue((Path(temporary) / ".env.local").is_file())
             self.assertTrue(all(call.args[2] is True for call in execute.call_args_list))

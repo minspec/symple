@@ -6,18 +6,11 @@ on:
             - resources/mago/**
             - bin/symple-mago
             - src/Preparation/**
-            - src/Contract/**
-            - src/Engine/**
-            - src/Adapter/**
             - src/SymfonyPreparation.php
             - src/SymfonyGraph.php
             - src/SymfonyGraphBuilder.php
             - src/ServiceResolver.php
             - src/ApplicationIntelligence.php
-            - src/CrossLayerRefactor.php
-            - src/DocsIndex.php
-            - src/AstQuery.php
-            - src/BrowserDiagnostics.php
             - src/EnvironmentSetup.php
             - src/EnvironmentStatus.php
             - src/SetupOwnership.php
@@ -25,25 +18,13 @@ on:
             - src/ApplicationFiles.php
             - src/Composer/**
             - dev/check-mago.py
-            - dev/conf/index.yml
-            - dev/conf/ci/lanes.yml
+            - dev/harness/**
             - dev/conf/deps/pins.yml
-            - dev/conf/packaging/archive.yml
             - dev/conf/harness/runtime.yml
-            - dev/conf/contracts/**
-            - dev/conf_graph.py
-            - dev/testkit/**
-            - dev/environment_acceptance.py
-            - dev/tests/test_check_mago.py
-            - dev/tests/test_deps_pins.py
-            - dev/tests/test_mago.py
-            - dev/tests/test_php_domain.py
-            - dev/tests/test_ports_and_contracts.py
-            - dev/tests/test_serena_provider.py
-            - dev/tests/test_verify.py
+            - dev/app/**
             - tools/check-package.py
             - tools/sync-deps.py
-            - dev/app/**
+            - tools/verify.py
             - composer.json
             - composer.lock
             - .github/workflows/mago-providers.yml
@@ -61,9 +42,9 @@ concurrency:
 
 jobs:
     providers:
-        name: CLI and language server
+        name: CLI and language server (amd64)
         runs-on: ubuntu-24.04
-        timeout-minutes: 60
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -84,23 +65,8 @@ jobs:
                   restore-keys: |
                       composer-providers-${{ runner.os }}-
                       composer-lifecycle-${{ runner.os }}-
-                      composer-dev-app-${{ runner.os }}-
 
-            - name: Point Composer to the cached download directory
-              run: |
-                  mkdir -p "$HOME/.cache/composer"
-                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-              with:
-                  node-version: 26
-
-            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-              with:
-                  version: '0.14.0'
-                  enable-cache: false
-
-            - name: Enable containerd image store for BuildKit cache export
+            - name: Enable containerd image store for BuildKit cache
               uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
               with:
                   daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -126,52 +92,28 @@ jobs:
               run: |
                   set -euo pipefail
                   cli_cache=/tmp/buildx-cache-mago-cli
-                  cli_next=/tmp/buildx-cache-mago-cli-new
                   serena_cache=/tmp/buildx-cache-mago
-                  serena_next=/tmp/buildx-cache-mago-new
                   cli_from=()
-                  if [ -f "$cli_cache/index.json" ]; then
-                      cli_from=(--cache-from "type=local,src=$cli_cache")
-                  fi
+                  [ -f "$cli_cache/index.json" ] && cli_from=(--cache-from "type=local,src=$cli_cache")
                   serena_from=()
-                  if [ -f "$serena_cache/index.json" ]; then
-                      serena_from=(--cache-from "type=local,src=$serena_cache")
-                  fi
-
+                  [ -f "$serena_cache/index.json" ] && serena_from=(--cache-from "type=local,src=$serena_cache")
                   if [ "${CACHE_HIT:-}" = "true" ]; then
-                      # Exact cache hit: materialize layers into containerd without re-exporting cache blobs,
-                      # then remove the temporary tags so first-use checks still exercise provider tagging.
-                      docker buildx build \
-                          --load \
-                          --tag symple-ci-prewarm:cli \
-                          "${cli_from[@]}" \
-                          - < resources/mago/Dockerfile
+                      docker buildx build --load --tag symple-ci-prewarm:cli "${cli_from[@]}" - < resources/mago/Dockerfile
                       docker rmi symple-ci-prewarm:cli >/dev/null
-                      sh resources/mago/serena/build.sh \
-                          --load \
-                          --tag symple-ci-prewarm:serena \
-                          "${serena_from[@]}"
+                      sh resources/mago/serena/build.sh --load --tag symple-ci-prewarm:serena "${serena_from[@]}"
                       docker rmi symple-ci-prewarm:serena >/dev/null
                   else
-                      rm -rf "$cli_next" "$serena_next"
-                      docker buildx build \
-                          --output=type=cacheonly \
-                          "${cli_from[@]}" \
-                          --cache-to "type=local,dest=$cli_next,mode=max" \
-                          - < resources/mago/Dockerfile
-                      rm -rf "$cli_cache"
-                      mv "$cli_next" "$cli_cache"
-
-                      sh resources/mago/serena/build.sh \
-                          --output=type=cacheonly \
-                          "${serena_from[@]}" \
-                          --cache-to "type=local,dest=$serena_next,mode=max"
-                      rm -rf "$serena_cache"
-                      mv "$serena_next" "$serena_cache"
+                      rm -rf "${cli_cache}-new" "${serena_cache}-new"
+                      docker buildx build --output=type=cacheonly "${cli_from[@]}" --cache-to "type=local,dest=${cli_cache}-new,mode=max" - < resources/mago/Dockerfile
+                      rm -rf "$cli_cache" && mv "${cli_cache}-new" "$cli_cache"
+                      sh resources/mago/serena/build.sh --output=type=cacheonly "${serena_from[@]}" --cache-to "type=local,dest=${serena_cache}-new,mode=max"
+                      rm -rf "$serena_cache" && mv "${serena_cache}-new" "$serena_cache"
                   fi
 
-            - name: Run both providers on first use
+            - name: Run both providers on first use and verify installed consumer
               run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
                   for provider in cli serena; do
                       tag=$(bin/symple-mago image "$provider")
                       if docker image inspect "$tag" >/dev/null 2>&1; then
@@ -180,6 +122,79 @@ jobs:
                       fi
                       bin/symple-mago version "$provider"
                   done
+                  python3 tools/verify.py providers
 
-            - name: Check installed archive through setup, Symfony semantics and source repair
-              run: python3 tools/check-package.py --consumer --providers
+    arm64:
+        name: Serena provider (Linux arm64)
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Check whether arm64 provider build recipes changed
+              id: classify
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  python3 tools/ci-changes.py \
+                      --event "$EVENT_NAME" \
+                      --base "$BASE_SHA" \
+                      --head "$HEAD_SHA" \
+                      --github-output "$GITHUB_OUTPUT"
+
+            - name: Enable containerd image store for BuildKit cache
+              if: github.event_name != 'pull_request' || steps.classify.outputs.arm64_recipe == 'true'
+              uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+              with:
+                  daemon-config: '{"features":{"containerd-snapshotter":true}}'
+
+            - if: github.event_name != 'pull_request' || steps.classify.outputs.arm64_recipe == 'true'
+              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  driver: docker
+
+            - name: Cache BuildKit layers for Serena arm64 provider
+              if: github.event_name != 'pull_request' || steps.classify.outputs.arm64_recipe == 'true'
+              id: buildx-cache
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      /tmp/buildx-cache-serena-arm64
+                      /tmp/buildx-cache-serena-cli-arm64
+                  key: buildx-serena-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('resources/mago/**', 'src/Preparation/**') }}
+                  restore-keys: |
+                      buildx-serena-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Build native arm64 providers and run standalone MCP check
+              if: github.event_name != 'pull_request' || steps.classify.outputs.arm64_recipe == 'true'
+              env:
+                  CACHE_HIT: ${{ steps.buildx-cache.outputs.cache-hit }}
+              run: |
+                  set -euo pipefail
+                  cli_cache=/tmp/buildx-cache-serena-cli-arm64
+                  serena_cache=/tmp/buildx-cache-serena-arm64
+                  cli_from=()
+                  [ -f "$cli_cache/index.json" ] && cli_from=(--cache-from "type=local,src=$cli_cache")
+                  serena_from=()
+                  [ -f "$serena_cache/index.json" ] && serena_from=(--cache-from "type=local,src=$serena_cache")
+                  if [ "${CACHE_HIT:-}" = "true" ]; then
+                      docker buildx build --load --tag symple-ci-prewarm:cli "${cli_from[@]}" - < resources/mago/Dockerfile
+                      docker rmi symple-ci-prewarm:cli >/dev/null
+                      sh resources/mago/serena/build.sh --load --tag symple-ci-prewarm:serena "${serena_from[@]}"
+                      docker rmi symple-ci-prewarm:serena >/dev/null
+                  else
+                      rm -rf "${cli_cache}-new" "${serena_cache}-new"
+                      docker buildx build --output=type=cacheonly "${cli_from[@]}" --cache-to "type=local,dest=${cli_cache}-new,mode=max" - < resources/mago/Dockerfile
+                      rm -rf "$cli_cache" && mv "${cli_cache}-new" "$cli_cache"
+                      sh resources/mago/serena/build.sh --output=type=cacheonly "${serena_from[@]}" --cache-to "type=local,dest=${serena_cache}-new,mode=max"
+                      rm -rf "$serena_cache" && mv "${serena_cache}-new" "$serena_cache"
+                  fi
+                  bin/symple-mago pull
+                  image=$(bin/symple-mago image serena)
+                  test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+                  python3 dev/check-mago.py

@@ -203,7 +203,7 @@ final class ApplicationIntelligence
             $metaPath = $root.'/'.$vendor.'/composer/installed.json';
             if (is_file($metaPath) && !is_link($metaPath) && is_readable($metaPath)) {
                 $raw = json_decode((string) file_get_contents($metaPath), true, 128, JSON_THROW_ON_ERROR);
-                $packages = is_array($raw['packages'] ?? null) ? $raw['packages'] : (is_array($raw) ? $raw : []);
+                $packages = is_array($raw['packages'] ?? null) ? $raw['packages'] : [];
                 foreach ($packages as $pkg) {
                     if (is_array($pkg) && is_string($pkg['name'] ?? null)) {
                         $installed[$pkg['name']] = ltrim((string) ($pkg['version'] ?? ''), 'v');
@@ -1616,8 +1616,8 @@ final class ApplicationIntelligence
     }
 
     /**
-     * Pure trace resolution boundary returning `[?primaryId, relatedIds]` ordered
-     * identically to SymfonyGraph::KIND_PRIORITY.
+     * Pure trace resolution boundary delegating to SymfonyGraph::resolveCandidates()
+     * so PHP graph and trace share one single source of truth.
      *
      * @param array<string, array<string, mixed>> $nodes
      *
@@ -1625,42 +1625,7 @@ final class ApplicationIntelligence
      */
     public function resolveTraceCandidates(array $nodes, string $query): array
     {
-        $trimmed = trim($query);
-        if (isset($nodes[$trimmed])) {
-            return [$trimmed, []];
-        }
-        $norm = ltrim($trimmed, '\\');
-        if (isset($nodes[$norm])) {
-            return [$norm, []];
-        }
-        $lower = strtolower($norm);
-        foreach (array_keys($nodes) as $id) {
-            if (strtolower($id) === $lower) {
-                return [$id, []];
-            }
-        }
-
-        $candidates = [];
-        foreach ($nodes as $id => $node) {
-            $name = ltrim((string) ($node['name'] ?? ''), '\\');
-            $class = is_string($node['class'] ?? null) ? ltrim($node['class'], '\\') : null;
-            if (strtolower($name) === $lower || (null !== $class && strtolower($class) === $lower)) {
-                $candidates[] = $id;
-            }
-        }
-        if ([] === $candidates) {
-            return [null, []];
-        }
-        usort($candidates, static function (string $a, string $b) use ($nodes): int {
-            $pa = SymfonyGraph::KIND_PRIORITY[(string) ($nodes[$a]['kind'] ?? '')] ?? 99;
-            $pb = SymfonyGraph::KIND_PRIORITY[(string) ($nodes[$b]['kind'] ?? '')] ?? 99;
-
-            return [$pa, $a] <=> [$pb, $b];
-        });
-
-        $primary = array_shift($candidates);
-
-        return [$primary, $candidates];
+        return (new SymfonyGraph($this->inspector, $this->docsIndex))->resolveCandidates($nodes, $query);
     }
 
     /** @param array<string, array<string, mixed>> $nodes */
