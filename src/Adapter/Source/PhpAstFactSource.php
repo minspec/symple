@@ -86,12 +86,6 @@ final class PhpAstFactSource implements FactSource
     ];
 
     /** @internal */
-    public const ROUTE_ATTRIBUTES = [
-        'Symfony\\Component\\Routing\\Attribute\\Route' => true,
-        'Symfony\\Component\\Routing\\Annotation\\Route' => true,
-    ];
-
-    /** @internal */
     public const IS_GRANTED_ATTRIBUTES = [
         'Symfony\\Component\\Security\\Http\\Attribute\\IsGranted' => true,
     ];
@@ -805,7 +799,7 @@ final class PhpAstFactSource implements FactSource
             {
                 foreach ($group->attrs as $attr) {
                     $fqcn = ltrim($attr->name->toString(), '\\');
-                    if (!isset(PhpAstFactSource::ROUTE_ATTRIBUTES[$fqcn])) {
+                    if (\Symfony\Component\Routing\Attribute\Route::class !== $fqcn) {
                         continue;
                     }
                     $path = null;

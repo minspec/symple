@@ -14,16 +14,20 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 DEV_DIR = Path(__file__).resolve().parents[1]
-if str(DEV_DIR) not in sys.path:
-    sys.path.insert(0, str(DEV_DIR))
+PROVIDER = DEV_DIR.parent / "resources/mago/serena"
+HELPER = PROVIDER / "start.py"
+for extra in (DEV_DIR, PROVIDER / "domain/src", PROVIDER / "backend/src"):
+    if str(extra) not in sys.path:
+        sys.path.insert(0, str(extra))
 
 from conf_graph import load_config_graph  # noqa: E402
-
-HELPER = Path(__file__).resolve().parents[2] / "resources/mago/serena/start.py"
+from symple_php_domain import freshness  # noqa: E402
+from symple_php_domain.container import resolve_service_binding  # noqa: E402
+from symple_php_domain.graph import graph_summary  # noqa: E402
 
 
 def load_helper():
@@ -45,10 +49,8 @@ class SerenaProviderStateTest(unittest.TestCase):
         self.helper = load_helper()
         self.php = shutil.which("php")
         self.assertIsNotNone(self.php, "The provider checks require a PHP runtime")
-        self.provider_php_default = self.helper.PHP_BINARY
-        php_runtime = patch.object(self.helper, "PHP_BINARY", self.php)
-        php_runtime.start()
-        self.addCleanup(php_runtime.stop)
+        self.backend = types.SimpleNamespace(verify_registered_backend=Mock())
+        self.addCleanup(freshness.reset_project_code_authorization)
         previous_mask = os.umask(0o077)
         os.umask(previous_mask)
         self.addCleanup(os.umask, previous_mask)
@@ -74,7 +76,7 @@ $magoConfig = $argv[7];
 $paths = \Minspec\Symple\Preparation\PreparationSnapshot::pathsFor($stateDir);
 if ($argv[2] === 'files') {
     echo json_encode([
-        'files' => \Minspec\Symple\SymfonyPreparation::configurationFiles($argv[4], $stateDir),
+        'files' => \Minspec\Symple\Preparation\PreparationSnapshot::configurationFiles($argv[4], $stateDir),
         'active' => \Minspec\Symple\Preparation\PreparationSnapshot::activeConfig($stateDir),
     ], JSON_THROW_ON_ERROR);
     exit(0);
@@ -89,8 +91,9 @@ $manifest = [
     'schema' => 1, 'state' => 'ready', 'enabled' => true, 'preparation_id' => $argv[5],
     'prepared_at' => '2026-01-01T00:00:00+00:00', 'environment' => 'dev', 'debug' => true,
     'vendor_directory' => $argv[4], 'php_version' => PHP_VERSION,
-    'dependencies' => \Minspec\Symple\SymfonyPreparation::REQUIREMENTS,
+    'dependencies' => \Minspec\Symple\Preparation\PreparationSnapshot::REQUIREMENTS,
     'reference_sha256' => hash_file('sha256', $argv[3].'/'.$paths['reference']),
+    'graph_sha256' => hash_file('sha256', $argv[3].'/'.$paths['graph']),
     'inputs_sha256' => $snapshot['sha256'], 'input_files' => $snapshot['files'],
 ];
 echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
@@ -109,8 +112,6 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         return json.loads(content)
 
     def prepared(self, vendor="vendor", state_dir=".symple", mago_config="mago.toml"):
-        self.php = shutil.which("php")
-        self.assertIsNotNone(self.php, "Provider verification requires a PHP runtime")
         composer_doc = {
             "name": "fixture/consumer",
             "config": {"vendor-dir": vendor},
@@ -146,21 +147,40 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             path.write_text(content)
         directory = self.project / state_dir / "mago"
         (directory / "config.toml").write_text(configuration["active"])
-        (directory / "container-reference.dev.json").write_text('{"services":[]}\n')
+        (directory / "container-reference.dev.json").write_text(json.dumps({
+            "schema_version": "2", "environment": "dev", "scope": "compiled_container_autowiring",
+            "definitions": {"app.clock": {"class": "App\\SystemClock", "arguments": []}},
+            "aliases": {"app.time": "app.clock"}, "source_sha256": "c" * 64,
+        }))
+        (directory / "symfony-graph.dev.json").write_text(json.dumps({
+            "schema_version": "1", "environment": "dev", "graph_complete": True, "nodes": {},
+            "edges": [], "incomplete_files": [], "dynamic_edges": [], "sources": {"container": True},
+        }))
         self.publish_manifest(vendor, state_dir=state_dir, mago_config=mago_config)
         self.assertTrue(json.loads(self.producer("status", vendor, state_dir=state_dir, mago_config=mago_config))["fresh"])
         self.assertFalse((self.project / "autoload-canary").exists())
-        self.addCleanup(self.helper.freshness.reset_project_code_authorization)
         return directory
 
-    def verify(self):
-        with patch.object(self.helper, "PHP_BINARY", shutil.which("php")):
-            return self.helper.preparation_generation(self.project, trust_project_code=True)
+    def verify(self, *, trust_project_code=True):
+        return freshness.preparation_generation(
+            self.project, trust_project_code=trust_project_code,
+            php_binary=self.php, verifier=PROVIDER / "verify-preparation.php",
+        )
 
     def assert_sha256_hex(self, value):
         self.assertIsInstance(value, str)
         self.assertEqual(64, len(value), f"Expected 64-char SHA-256 hex string, got {value!r}")
         self.assertTrue(all(ch in "0123456789abcdef" for ch in value), f"Non-hex character in {value!r}")
+
+    def test_graph_and_wiring_queries_use_verified_custom_state(self):
+        self.prepared(state_dir=".analysis")
+        options = dict(trust_project_code=True, php_binary=self.php, verifier=PROVIDER / "verify-preparation.php")
+        generation = self.verify()
+        self.assertEqual(generation, graph_summary(self.project, **options)["preparation_generation"])
+        report = resolve_service_binding(self.project, "app.time", **options)
+        self.assertEqual(generation, report.preparation_generation)
+        self.assertEqual("App\\SystemClock", report.resolved_class)
+        self.assertFalse((self.project / "autoload-canary").exists())
 
     def test_untrusted_worker_and_autoload_canary_do_not_execute(self):
         self.assertIsNotNone(shutil.which("php"), "The execution canary requires a PHP runtime")
@@ -176,7 +196,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             "echo json_encode(['enabled' => false]);\n")
         refused = None
         try:
-            self.helper.preparation_generation(self.project)
+            self.verify(trust_project_code=False)
         except RuntimeError as error:
             refused = str(error)
         executed = [name for name in ("autoload-canary", "worker-canary") if (self.project / name).exists()]
@@ -197,7 +217,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         refused = None
         generation = None
         try:
-            generation = self.helper.preparation_generation(self.project, trust_project_code=True)
+            generation = self.verify()
         except RuntimeError as error:
             refused = str(error)
         self.assertIsNotNone(refused, "FABRICATED_PREPARATION_ACCEPTED_WITHOUT_ARTIFACTS: " + str(generation))
@@ -223,17 +243,17 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             self.assertFalse((self.project / name).exists(), name)
 
     def test_project_code_authorization_requires_explicit_trust(self):
-        self.helper.freshness.reset_project_code_authorization()
-        self.assertFalse(self.helper.freshness.is_project_code_authorized())
+        freshness.reset_project_code_authorization()
+        self.assertFalse(freshness.is_project_code_authorized())
         for value in (False, None, "true", 1):
             with self.subTest(value=value):
                 with self.assertRaises(RuntimeError) as ctx:
-                    self.helper.freshness.authorize_project_code(trust_project_code=value)
+                    freshness.authorize_project_code(trust_project_code=value)
                 self.assertIn("--trust-project-code", str(ctx.exception))
-        self.assertFalse(self.helper.freshness.is_project_code_authorized())
-        self.helper.freshness.authorize_project_code(trust_project_code=True)
-        self.assertTrue(self.helper.freshness.is_project_code_authorized())
-        self.helper.freshness.reset_project_code_authorization()
+        self.assertFalse(freshness.is_project_code_authorized())
+        freshness.authorize_project_code(trust_project_code=True)
+        self.assertTrue(freshness.is_project_code_authorized())
+        freshness.reset_project_code_authorization()
 
     def test_direct_startup_without_trust_or_with_removed_write_flag_does_not_create_state_or_start_serena(self):
         home = self.state / "serena"
@@ -244,13 +264,12 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             with self.subTest(arguments=arguments):
                 with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
                      patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", *arguments]), \
-                     patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, \
-                     patch.dict(sys.modules, {"serena.cli": cli}), redirect_stderr(io.StringIO()) as stderr:
+                     patch.dict(sys.modules, {"serena.cli": cli, "symple_serena_backend.backend": self.backend}), redirect_stderr(io.StringIO()) as stderr:
                     with self.assertRaises(SystemExit) as stopped:
                         self.helper.main()
                 self.assertEqual(2, stopped.exception.code)
                 self.assertTrue(stderr.getvalue().strip())
-                verify_backend.assert_not_called()
+                self.backend.verify_registered_backend.assert_not_called()
                 self.assertEqual([], started)
                 self.assertEqual([], list(self.state.iterdir()))
 
@@ -274,7 +293,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         with self.assertRaises(RuntimeError):
             self.verify()
         (directory / "config.toml").unlink()
-        for name in ("preparation.json", "container-reference.dev.json"):
+        for name in ("preparation.json", "container-reference.dev.json", "symfony-graph.dev.json"):
             with self.subTest(artifact=name):
                 (directory / name).write_text("{}")
                 with self.assertRaises(RuntimeError):
@@ -283,11 +302,11 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
 
     def test_only_the_fixed_provider_verifier_supplies_the_generation(self):
         self.prepared()
-        self.assertEqual("/usr/local/bin/php", self.provider_php_default)
+        self.assertEqual("/usr/local/bin/php", freshness.PHP_BINARY)
         verifier = HELPER.with_name("verify-preparation.php").resolve()
-        self.assertEqual(verifier, self.helper.PREPARATION_VERIFIER)
+        self.assertEqual(Path("/opt/provider/resources/mago/serena/verify-preparation.php"), freshness.PREPARATION_VERIFIER)
         real_run = subprocess.run
-        with patch.object(self.helper.freshness.subprocess, "run", wraps=real_run) as run:
+        with patch.object(freshness.subprocess, "run", wraps=real_run) as run:
             generation = self.verify()
         self.assert_sha256_hex(generation)
         self.assertEqual(1, run.call_count)
@@ -297,7 +316,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
 
     def test_provider_response_requires_bounded_verified_generation(self):
         generation = "1a" * 32
-        with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response({
+        with patch.object(freshness.subprocess, "run", return_value=self.response({
             "enabled": True, "fresh": True, "generation": generation,
         })):
             self.assertEqual(generation, self.verify())
@@ -310,21 +329,21 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             {"enabled": True, "fresh": True, "preparationId": "a" * 32},
         ]:
             with self.subTest(document=document):
-                with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response(document)):
+                with patch.object(freshness.subprocess, "run", return_value=self.response(document)):
                     with self.assertRaises(RuntimeError):
                         self.verify()
         for stdout in ("{broken", " " * 4097):
-            with patch.object(self.helper.freshness.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
+            with patch.object(freshness.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
                 with self.assertRaises(RuntimeError):
                     self.verify()
 
     def test_failed_or_unavailable_provider_verifier_never_returns_a_generation(self):
         for failure in (OSError("missing PHP"), subprocess.TimeoutExpired(["php"], 60)):
             with self.subTest(failure=type(failure).__name__):
-                with patch.object(self.helper.freshness.subprocess, "run", side_effect=failure):
+                with patch.object(freshness.subprocess, "run", side_effect=failure):
                     with self.assertRaises(RuntimeError):
                         self.verify()
-        with patch.object(self.helper.freshness.subprocess, "run", return_value=self.response({
+        with patch.object(freshness.subprocess, "run", return_value=self.response({
             "enabled": True, "fresh": True, "generation": "a" * 64,
         }, status=3)):
             with self.assertRaises(RuntimeError) as ctx:
@@ -338,7 +357,8 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.assertEqual(first, self.verify())
         manifest = json.loads((directory / "preparation.json").read_text())
         original_id = manifest["preparation_id"]
-        (directory / "container-reference.dev.json").write_text('{"services":[{"id":"updated"}]}\n')
+        reference = directory / "container-reference.dev.json"
+        reference.write_text(reference.read_text() + "\n")
         with self.assertRaises(RuntimeError):
             self.verify()
         self.publish_manifest(preparation_id=original_id)
@@ -366,7 +386,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
     def test_required_preparation_artifacts_cannot_be_missing_or_modified(self):
         directory = self.prepared()
         generation = self.verify()
-        for name in ("config.toml", "worker.php", "preparation.json", "container-reference.dev.json"):
+        for name in ("config.toml", "worker.php", "preparation.json", "container-reference.dev.json", "symfony-graph.dev.json"):
             path = directory / name
             original = path.read_bytes()
             with self.subTest(artifact=name, mutation="missing"):
@@ -526,6 +546,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             ("vendor_directory", "different"), ("environment", "prod"),
             ("preparation_id", ""), ("preparation_id", "a" * 31), ("preparation_id", "g" * 32),
             ("reference_sha256", "0" * 64), ("reference_sha256", None),
+            ("graph_sha256", "0" * 64), ("graph_sha256", None),
             ("inputs_sha256", "0" * 64), ("inputs_sha256", None),
         ]
         for name, value in mutations:
@@ -535,6 +556,11 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
                 path.write_text(json.dumps(manifest))
                 with self.assertRaises(RuntimeError):
                     self.verify()
+        missing_hash = json.loads(original)
+        del missing_hash["graph_sha256"]
+        path.write_text(json.dumps(missing_hash))
+        with self.assertRaises(RuntimeError):
+            self.verify()
         path.write_text(original)
         self.assert_sha256_hex(self.verify())
 
@@ -552,6 +578,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         for relative, maximum in (
             (".symple/mago/preparation.json", 1024 * 1024),
             (".symple/mago/container-reference.dev.json", 64 * 1024 * 1024),
+            (".symple/mago/symfony-graph.dev.json", 64 * 1024 * 1024),
             ("src/Consumer.php", 16 * 1024 * 1024),
         ):
             with self.subTest(oversized=relative):
@@ -566,7 +593,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
 
     def test_preparation_artifact_symlinks_are_rejected(self):
         directory = self.prepared()
-        for name in ("config.toml", "worker.php", "preparation.json", "container-reference.dev.json"):
+        for name in ("config.toml", "worker.php", "preparation.json", "container-reference.dev.json", "symfony-graph.dev.json"):
             with self.subTest(artifact=name):
                 path = directory / name
                 original = path.read_bytes()
@@ -627,7 +654,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         restarts = 0
         queries = []
         generations = iter(["a" * 64, "a" * 64, "a" * 64, "a" * 64, "b" * 64, "b" * 64])
-        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        guard = freshness.PreparationGuard(lambda: next(generations))
 
         def restart():
             nonlocal restarts
@@ -651,14 +678,14 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         def fail_stale():
             raise RuntimeError("stale")
 
-        guard = self.helper.freshness.PreparationGuard(fail_stale)
+        guard = freshness.PreparationGuard(fail_stale)
         with self.assertRaises(RuntimeError) as stale_ctx:
             guard.run_guarded(lambda: None, lambda: queries.append("run"))
         self.assertIn("stale", str(stale_ctx.exception))
         self.assertEqual([], queries)
 
         generations = iter(["a" * 64, "b" * 64])
-        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        guard = freshness.PreparationGuard(lambda: next(generations))
         with self.assertRaises(ValueError) as outside_ctx:
             guard.run_guarded(
                 lambda: (_ for _ in ()).throw(AssertionError("should not restart on invalid path")),
@@ -669,7 +696,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.assertEqual([], queries)
 
         generations = iter(["a" * 64, "b" * 64])
-        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        guard = freshness.PreparationGuard(lambda: next(generations))
         with self.assertRaises(RuntimeError) as changed_ctx:
             guard.run_guarded(lambda: None, lambda: queries.append("run"))
         self.assertIn("changed", str(changed_ctx.exception))
@@ -680,7 +707,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         restarts = 0
         prepared = "b" * 64
         generations = iter([None, None, None, None, prepared, prepared, None, None, None, None])
-        guard = self.helper.freshness.PreparationGuard(lambda: next(generations))
+        guard = freshness.PreparationGuard(lambda: next(generations))
 
         def restart():
             nonlocal restarts
@@ -695,7 +722,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         for generation in (None, "a" * 64):
             with self.subTest(generation=generation):
                 restarts = 0
-                guard = self.helper.freshness.PreparationGuard(lambda: generation)
+                guard = freshness.PreparationGuard(lambda: generation)
 
                 def restart(*, fail=False):
                     nonlocal restarts
@@ -726,9 +753,6 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         restarts = 0
         queries = []
 
-        def verify_selected():
-            return self.helper.preparation_generation(self.project, trust_project_code=True)
-
         def restart():
             nonlocal restarts
             guard.invalidate()
@@ -739,7 +763,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             source.write_text(original_source + "// changed during query\n")
             return {"source": {"symbol": "App\\Consumer", "member": "__construct"}, "references": []}
 
-        guard = self.helper.freshness.PreparationGuard(verify_selected)
+        guard = freshness.PreparationGuard(self.verify)
         source.write_text(original_source + "// changed before query\n")
         with self.assertRaises(RuntimeError):
             guard.run_guarded(restart, changing_query)
@@ -760,11 +784,11 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
                  patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
-                 patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, redirect_stderr(io.StringIO()):
+                 patch.dict(sys.modules, {"symple_serena_backend.backend": self.backend}), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as stopped:
                     self.helper.main()
                 self.assertEqual(2, stopped.exception.code)
-                verify_backend.assert_not_called()
+                self.backend.verify_registered_backend.assert_not_called()
         self.assertEqual("keep-existing-session\n", configuration.read_text())
 
     def test_startup_fails_closed_when_registered_backend_verification_fails(self):
@@ -772,10 +796,10 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         cli = types.ModuleType("serena.cli")
         started = []
         cli.top_level = lambda **kwargs: started.append(kwargs)
+        self.backend.verify_registered_backend.side_effect = RuntimeError("missing backend")
         with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
              patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
-             patch.object(self.helper.symple_serena_backend, "verify_registered_backend", side_effect=RuntimeError("missing backend")), \
-             patch.dict(sys.modules, {"serena.cli": cli}):
+             patch.dict(sys.modules, {"serena.cli": cli, "symple_serena_backend.backend": self.backend}):
             with self.assertRaises(RuntimeError) as backend_ctx:
                 self.helper.main()
             self.assertIn("missing backend", str(backend_ctx.exception))
@@ -792,16 +816,15 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         home = self.state / "serena"
         with patch.object(self.helper, "STATE", self.state), patch.object(self.helper, "PROJECT", self.project), \
              patch.dict(os.environ, {"SERENA_HOME": str(home)}), patch.object(sys, "argv", ["start.py", "--trust-project-code"]), \
-             patch.object(self.helper.symple_serena_backend, "verify_registered_backend") as verify_backend, \
-             patch.dict(sys.modules, {"serena.cli": cli}):
+             patch.dict(sys.modules, {"serena.cli": cli, "symple_serena_backend.backend": self.backend}):
             previous_mask = os.umask(0o077)
             try:
                 self.helper.main()
             finally:
                 os.umask(previous_mask)
-        verify_backend.assert_called_once_with()
-        self.assertTrue(self.helper.freshness.is_project_code_authorized())
-        self.helper.freshness.reset_project_code_authorization()
+        self.backend.verify_registered_backend.assert_called_once_with()
+        self.assertTrue(freshness.is_project_code_authorized())
+        freshness.reset_project_code_authorization()
         config = json.loads((self.state / "project/project.yml").read_text())
         self.assertFalse(config["read_only"])
         self.assertEqual("symple-mago", config["language_backend"])

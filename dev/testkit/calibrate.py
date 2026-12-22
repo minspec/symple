@@ -32,8 +32,6 @@ class Mutant:
     target: str
     replacement: str
     description: str
-    alt_target: str | None = None
-    alt_replacement: str | None = None
 
 
 MUTANTS: tuple[Mutant, ...] = (
@@ -69,11 +67,9 @@ MUTANTS: tuple[Mutant, ...] = (
         kind="fault",
         suite="php",
         file="src/Mate/Capabilities.php",
-        target="$effectiveInclude = $includeSubsections ?? in_array(strtolower(trim($action)), ['section', 'read-section'], true);",
-        replacement="$effectiveInclude = in_array(strtolower(trim($action)), ['section', 'read-section'], true) ? true : (bool) $includeSubsections;",
-        description="Force includeSubsections=true for Mate docs section/read-section (bug fixed during rationalization).",
-        alt_target="bool $includeSubsections = false,",
-        alt_replacement="bool $includeSubsections = false, /* baseline already broken */",
+        target="'include_subsections' => $includeSubsections,",
+        replacement="'include_subsections' => 'section' === $action ? true : $includeSubsections,",
+        description="Ignore explicit includeSubsections=false for Mate docs section.",
     ),
     Mutant(
         id="M05_worker_safety_array_dim_mutation",
@@ -83,8 +79,6 @@ MUTANTS: tuple[Mutant, ...] = (
         target="while ($target instanceof ArrayDimFetch) {\n                    $target = $target->var;\n                }",
         replacement="// mutated: skip ArrayDimFetch unwrap",
         description="Miss $this->items[$k] = ... array-dim mutations in WorkerSafety (bug fixed during rationalization).",
-        alt_target="if ($target instanceof PropertyFetch && $target->var instanceof Variable && 'this' === $target->var->name && $target->name instanceof Identifier) {",
-        alt_replacement="if (false && $target instanceof PropertyFetch && $target->var instanceof Variable && 'this' === $target->var->name && $target->name instanceof Identifier) {",
     ),
     Mutant(
         id="M06_docs_duplicate_heading_slug",
@@ -145,8 +139,8 @@ MUTANTS: tuple[Mutant, ...] = (
         kind="fault",
         suite="python",
         file="tools/ci-changes.py",
-        target='    if not raw_paths:\n        return full_decision(',
-        replacement='    if not raw_paths:\n        return {"verify": True, "lint": True, "test": True, "harness": False, "archive_consumer": False, "providers": False, "arm64_recipe": False, "classification": "repo-docs-only", "reason": "mutated", "providers_reason": "mutated"} # ',
+        target="    if not raw_paths:",
+        replacement="    if False:",
         description="Make empty changed-path list fail open to repo-docs-only in tools/ci-changes.py.",
     ),
     Mutant(
@@ -186,39 +180,6 @@ MUTANTS: tuple[Mutant, ...] = (
         description="Behavior-preserving comment in tools/ci-changes.py must NOT break any test.",
     ),
 )
-
-
-def _apply_mutant(workspace: Path, mutant: Mutant) -> tuple[bool, str]:
-    path = workspace / mutant.file
-    if not path.is_file():
-        return False, "missing_file"
-    content = path.read_text(encoding="utf-8")
-    if mutant.target in content:
-        if mutant.id == "M12_ci_changes_fail_open":
-            # Replace the entire `if not raw_paths:` block cleanly via AST/line indentation.
-            lines = content.splitlines(keepends=True)
-            out: list[str] = []
-            idx = 0
-            replaced = False
-            while idx < len(lines):
-                if not replaced and lines[idx].strip() == "if not raw_paths:":
-                    out.append(lines[idx])
-                    out.append('        return {"verify": True, "lint": True, "test": True, "harness": False, "archive_consumer": False, "providers": False, "arm64_recipe": False, "classification": "repo-docs-only", "reason": "mutated", "providers_reason": "mutated"}\n')
-                    idx += 1
-                    while idx < len(lines) and (lines[idx].startswith("        ") or lines[idx].strip() == ""):
-                        idx += 1
-                    replaced = True
-                    continue
-                out.append(lines[idx])
-                idx += 1
-            path.write_text("".join(out), encoding="utf-8")
-            return replaced, "primary"
-        path.write_text(content.replace(mutant.target, mutant.replacement, 1), encoding="utf-8")
-        return True, "primary"
-    if mutant.alt_target and mutant.alt_replacement and mutant.alt_target in content:
-        path.write_text(content.replace(mutant.alt_target, mutant.alt_replacement, 1), encoding="utf-8")
-        return True, "baseline_equivalent"
-    return False, "target_not_found"
 
 
 def _run_suite(workspace: Path, suite: str) -> tuple[int, float, str]:
@@ -279,24 +240,14 @@ def run_calibration(source_repo: Path = ROOT, vendor_source: Path | None = None)
 
         for mutant in MUTANTS:
             target_file = work / mutant.file
-            original = target_file.read_text(encoding="utf-8") if target_file.is_file() else None
-            applied, mode = _apply_mutant(work, mutant)
-            if not applied:
-                results.append({
-                    "id": mutant.id,
-                    "kind": mutant.kind,
-                    "suite": mutant.suite,
-                    "mode": mode,
-                    "verdict": "not_applicable",
-                    "duration_s": 0.0,
-                    "description": mutant.description,
-                })
-                continue
+            original = target_file.read_text(encoding="utf-8")
+            if mutant.target not in original:
+                raise RuntimeError(f"{mutant.id} target missing in {mutant.file}")
+            target_file.write_text(original.replace(mutant.target, mutant.replacement, 1), encoding="utf-8")
             try:
                 rc, dur, tail = _run_suite(work, mutant.suite)
             finally:
-                if original is not None:
-                    target_file.write_text(original, encoding="utf-8")
+                target_file.write_text(original, encoding="utf-8")
             if mutant.kind == "fault":
                 verdict = "caught_fault" if rc != 0 else "escaped_fault"
             else:
@@ -305,7 +256,6 @@ def run_calibration(source_repo: Path = ROOT, vendor_source: Path | None = None)
                 "id": mutant.id,
                 "kind": mutant.kind,
                 "suite": mutant.suite,
-                "mode": mode,
                 "verdict": verdict,
                 "exit_code": rc,
                 "duration_s": dur,
@@ -348,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
 
     s = report["summary"]
     for row in report["results"]:
-        print(f"{row['id']:38s} {row['kind']:16s} {row['verdict']:15s} {row['duration_s']:5.2f}s  ({row['mode']})")
+        print(f"{row['id']:38s} {row['kind']:16s} {row['verdict']:15s} {row['duration_s']:5.2f}s")
     print(f"\nCalibration summary: {s['caught_faults']}/{s['total_faults']} faults caught, {s['escaped_faults']} escaped, {s['false_positives']} false positives.")
     return 0 if s["passed"] else 1
 

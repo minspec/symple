@@ -194,6 +194,29 @@ final class EnvironmentSetupTest extends TestCase
         self::assertTrue($this->driver->cli('environment')[1]['data']['capabilities']['serena']['configured']);
     }
 
+    public function testIncompleteReceiptsCannotAuthorizeSetupOrDetach(): void
+    {
+        $this->driver->cli('setup', ['--apply' => true, '--client' => 'claude']);
+        $path = '.symple/setup-ownership.json';
+        $receipt = json_decode((string) file_get_contents($this->workspace->path($path)), true, flags: JSON_THROW_ON_ERROR);
+        foreach (['detached', 'meta', 'binding', 'server'] as $missing) {
+            $invalid = $receipt;
+            if ('binding' === $missing) {
+                unset($invalid['meta']['.mcp.json']);
+            } elseif ('server' === $missing) {
+                unset($invalid['meta']['.mcp.json']['server_name']);
+            } else {
+                unset($invalid[$missing]);
+            }
+            $this->workspace->writeJson($path, $invalid);
+            $before = $this->workspace->snapshot();
+            foreach (['setup', 'detach'] as $operation) {
+                self::assertSame(1, $this->driver->cli($operation, ['--apply' => true])[0], $missing);
+                self::assertSame($before, $this->workspace->snapshot());
+            }
+        }
+    }
+
     public function testConflictsEditedIntegrationsInvalidInputsAndSymlinkEscapesFailWithoutPartialWrites(): void
     {
         // 1. Conflicting Claude server & inline/dotted Codex definitions are preserved.

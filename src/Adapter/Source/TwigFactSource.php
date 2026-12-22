@@ -15,7 +15,6 @@ use Minspec\Symple\Contract\NodeId;
 use Minspec\Symple\Contract\Observation;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
-use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
 use Twig\Node\EmbedNode;
 use Twig\Node\Expression\ConstantExpression;
@@ -59,18 +58,6 @@ final class TwigFactSource implements FactSource
 
         if ([] === $diskFiles && [] === $bufferFiles) {
             return new Observation($this->name(), Plane::Disk, Completeness::Complete, hash('sha256', 'empty-twig'));
-        }
-
-        if (!class_exists(TwigEnvironment::class)) {
-            return new Observation(
-                source: $this->name(),
-                plane: Plane::Disk,
-                completeness: Completeness::Unavailable,
-                freshnessToken: 'missing-twig',
-                blindSpots: [
-                    new BlindSpot($this->name(), Plane::Disk, 'missing_parser', 'twig/twig is not installed; Twig templates could not be parsed.'),
-                ],
-            );
         }
 
         $twig = new TemplateParser();

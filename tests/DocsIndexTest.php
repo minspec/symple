@@ -94,7 +94,9 @@ MD,
         self::assertStringContainsString('symple prepare', $setupOwn['section']['content']);
         self::assertStringNotContainsString('Nested Note', $setupOwn['section']['content']);
 
-        // Mate symple_docs honors BOTH default (includeSubsections=null -> true) and explicit false!
+        $alias = $this->driver->run('docs', ['action' => 'read-section', 'path' => 'README.md', 'heading' => 'setup']);
+        self::assertSame('invalid_input', $alias['error']['type']);
+
         $mateFull = $this->driver->mate('docs', ['action' => 'section', 'path' => 'README.md', 'heading' => 'setup']);
         self::assertStringContainsString('Nested Note', $mateFull['data']['section']['content']);
         $mateOwn = $this->driver->mate('docs', ['action' => 'section', 'path' => 'README.md', 'heading' => 'setup', 'includeSubsections' => false]);

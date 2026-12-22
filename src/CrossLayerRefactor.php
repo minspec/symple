@@ -6,6 +6,7 @@ namespace Minspec\Symple;
 
 use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Adapter\Source\PhpAstFactSource;
+use Minspec\Symple\Adapter\Twig\TemplateParser;
 use Minspec\Symple\Contract\EditIntent;
 use Minspec\Symple\Contract\FileMove;
 use Minspec\Symple\Contract\FileWrite;
@@ -36,15 +37,8 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
-use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
-use Twig\Loader\ArrayLoader;
-use Twig\Node\Node as TwigNode;
 use Twig\Source as TwigSource;
-use Twig\Token;
-use Twig\TokenParser\AbstractTokenParser;
-use Twig\TwigFilter;
-use Twig\TwigFunction;
 
 /**
  * Zero-regex, AST-verified transactional cross-layer refactoring engine.
@@ -65,12 +59,6 @@ final class CrossLayerRefactor
     public const VALID_ACTIONS = ['rename-route', 'rename-template', 'rename-parameter'];
     private const MAX_FILE_BYTES = 2 * 1024 * 1024;
     private const MAX_FILES = 5000;
-
-    /** @internal */
-    public const ROUTE_ATTRIBUTES = [
-        'Symfony\\Component\\Routing\\Attribute\\Route' => true,
-        'Symfony\\Component\\Routing\\Annotation\\Route' => true,
-    ];
 
     /** @internal */
     public const TEMPLATE_ATTRIBUTES = [
@@ -524,16 +512,9 @@ final class CrossLayerRefactor
         if (!$readiness['enabled'] || !$readiness['fresh']) {
             return [];
         }
-        $graphPath = $root.'/'.$graphRel;
-        if (!is_file($graphPath) || is_link($graphPath)) {
-            return [];
-        }
         try {
-            $graph = json_decode((string) file_get_contents($graphPath), true, 128, JSON_THROW_ON_ERROR);
+            $graph = PreparationSnapshot::decodeGraph($this->snapshot->readFile($root, $graphRel, PreparationSnapshot::MAX_OUTPUT_BYTES));
         } catch (\Throwable) {
-            return [];
-        }
-        if (!is_array($graph['dynamic_edges'] ?? null)) {
             return [];
         }
 
@@ -1004,7 +985,7 @@ final class CrossLayerRefactor
                 {
                     foreach ($group->attrs as $attr) {
                         $fqcn = ltrim($attr->name->toString(), '\\');
-                        if (!isset(CrossLayerRefactor::ROUTE_ATTRIBUTES[$fqcn])) {
+                        if (\Symfony\Component\Routing\Attribute\Route::class !== $fqcn) {
                             continue;
                         }
                         $arg = $this->namedArg($attr->args, 'name');
@@ -1114,7 +1095,7 @@ final class CrossLayerRefactor
         if ('rename-parameter' === $action) {
             return;
         }
-        $twig = $this->createTwigEnvironment();
+        $twig = new TemplateParser();
         $files = $this->collectFiles($root, ['templates'], '.twig');
 
         foreach ($files as $rel => $abs) {
@@ -2292,8 +2273,7 @@ final class CrossLayerRefactor
                 $parser = (new ParserFactory())->createForNewestSupportedVersion();
                 $parser->parse($content);
             } elseif ('twig' === $layer) {
-                $twig = $this->createTwigEnvironment();
-                $twig->parse($twig->tokenize(new TwigSource($content, $rel, $rel)));
+                (new TemplateParser())->parse(new TwigSource($content, $rel, $rel));
             } elseif ('yaml' === $layer) {
                 Yaml::parse($content);
             }
@@ -2302,71 +2282,6 @@ final class CrossLayerRefactor
         } catch (\Throwable $e) {
             return $e->getMessage();
         }
-    }
-
-    private function createTwigEnvironment(): TwigEnvironment
-    {
-        $twig = new TwigEnvironment(new ArrayLoader([]), ['autoescape' => false]);
-        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
-        $twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
-
-        $makeBlockTag = static fn (string $tag): AbstractTokenParser => new class($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-                $body = $this->parser->subparse(fn (Token $t): bool => $t->test('end'.$this->tag), true);
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return $body;
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
-
-        $makeInlineTag = static fn (string $tag): AbstractTokenParser => new class($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return new TwigNode();
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
-
-        foreach (['trans', 'stopwatch', 'component'] as $blockTag) {
-            $twig->addTokenParser($makeBlockTag($blockTag));
-        }
-        foreach (['form_theme', 'trans_default_domain', 'props'] as $inlineTag) {
-            $twig->addTokenParser($makeInlineTag($inlineTag));
-        }
-
-        return $twig;
     }
 
     /**

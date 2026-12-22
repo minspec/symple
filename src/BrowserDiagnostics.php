@@ -176,10 +176,7 @@ final class BrowserDiagnostics
             $layout = $snapshot->layout($root);
             $paths = PreparationSnapshot::pathsFor($layout['state_dir']);
             $raw = $snapshot->readFile($root, $paths['graph'], PreparationSnapshot::MAX_OUTPUT_BYTES);
-            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
-            if (!is_array($data) || !is_array($data['nodes'] ?? null) || !is_array($data['edges'] ?? null)) {
-                return [];
-            }
+            $data = PreparationSnapshot::decodeGraph($raw);
             $handlers = [];
             foreach ($data['edges'] as $edge) {
                 if (is_array($edge) && 'handled_by' === ($edge['kind'] ?? null)

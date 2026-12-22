@@ -44,8 +44,8 @@ final class EvolutionLedger
         $previous = [] !== $existing ? end($existing) : null;
 
         /** @var array<string, array<string, mixed>> $nodes */
-        $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
-        $edges = is_array($graph['edges'] ?? null) ? $graph['edges'] : [];
+        $nodes = $graph['nodes'];
+        $edges = $graph['edges'];
         $countsByKind = [];
         foreach ($nodes as $node) {
             if (!is_array($node)) {
@@ -114,12 +114,12 @@ final class EvolutionLedger
             'recorded_at' => gmdate('c'),
             'preparation_id' => $preparationId,
             'graph_sha256' => $graphSha256,
-            'graph_complete' => true === ($graph['graph_complete'] ?? true),
+            'graph_complete' => $graph['graph_complete'],
             'total_nodes' => count($nodes),
             'total_edges' => count($edges),
             'counts_by_kind' => [] === $countsByKind ? new \stdClass() : $countsByKind,
-            'incomplete_files_count' => is_array($graph['incomplete_files'] ?? null) ? count($graph['incomplete_files']) : 0,
-            'dynamic_edges_count' => is_array($graph['dynamic_edges'] ?? null) ? count($graph['dynamic_edges']) : 0,
+            'incomplete_files_count' => count($graph['incomplete_files']),
+            'dynamic_edges_count' => count($graph['dynamic_edges']),
             'anomaly_counts' => $anomalyCounts,
             'anomaly_keys' => $anomalyKeys,
             'ecosystem_packages' => [] === $ecoPackages ? new \stdClass() : $ecoPackages,
@@ -236,7 +236,7 @@ final class EvolutionLedger
         foreach ($lines as $line) {
             try {
                 $decoded = json_decode($line, true, 64, JSON_THROW_ON_ERROR);
-                if (is_array($decoded)) {
+                if (is_array($decoded) && 1 === ($decoded['schema_version'] ?? null)) {
                     $out[] = $decoded;
                 }
             } catch (\Throwable) {

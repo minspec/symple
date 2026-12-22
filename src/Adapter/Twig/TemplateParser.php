@@ -13,6 +13,7 @@ use Twig\Node\ModuleNode;
 use Twig\Node\Node;
 use Twig\Node\Nodes;
 use Twig\Source;
+use Twig\TokenStream;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 use Twig\TwigTest;
@@ -27,18 +28,21 @@ final class TemplateParser
         $this->twig = new Environment(new ArrayLoader([]), ['autoescape' => false]);
         $this->twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
         $this->twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
-        if (method_exists($this->twig, 'registerUndefinedTestCallback')) {
-            $this->twig->registerUndefinedTestCallback(static fn (string $name): TwigTest => new TwigTest($name, static fn (): bool => false));
-        }
+        $this->twig->registerUndefinedTestCallback(static fn (string $name): TwigTest => new TwigTest($name, static fn (): bool => false));
 
         foreach (['trans', 'stopwatch', 'form_theme', 'trans_default_domain', 'props', 'component', ComponentMarkup::SLOT] as $tag) {
             $this->twig->addTokenParser(new SymfonyTagParser($tag));
         }
     }
 
+    public function tokenize(Source $source): TokenStream
+    {
+        return $this->twig->tokenize($source);
+    }
+
     public function parse(Source $source): ModuleNode
     {
-        $stream = $this->twig->tokenize($source);
+        $stream = $this->tokenize($source);
         if (!str_contains($source->getCode(), '<twig:') && !str_contains($source->getCode(), '</twig:')) {
             return $this->twig->parse($stream);
         }
@@ -65,13 +69,8 @@ final class TemplateParser
                 ? ['literals' => [$val], 'dynamic' => false]
                 : ['literals' => [], 'dynamic' => false];
         }
-        $branches = [];
         if ($expr instanceof ConditionalTernary) {
-            foreach (['left', 'right', 'expr2', 'expr3'] as $branch) {
-                if ($expr->hasNode($branch)) {
-                    $branches[] = $expr->getNode($branch);
-                }
-            }
+            $branches = [$expr->getNode('left'), $expr->getNode('right')];
         } elseif ($expr instanceof ArrayExpression) {
             $branches = array_column($expr->getKeyValuePairs(), 'value');
         } else {

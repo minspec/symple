@@ -57,6 +57,12 @@ final class OperationsTest extends TestCase
         $result = $this->operations->run('inspect', ['project_root' => $this->directory.'/app']);
         self::assertTrue($result['data']['installed_metadata_available']);
         self::assertSame('v1.68.0', $result['data']['packages']['symfony/maker-bundle']['installed_version']);
+
+        file_put_contents($this->directory.'/app/vendor/composer/installed.json', json_encode([
+            ['name' => 'symfony/maker-bundle', 'version' => 'v1.68.0'],
+        ], JSON_THROW_ON_ERROR));
+        $result = $this->operations->run('inspect', ['project_root' => $this->directory.'/app']);
+        self::assertSame('invalid_input', $result['error']['type']);
     }
 
     public function testInvalidRootAndMalformedProjectAreStructuredCliErrors(): void

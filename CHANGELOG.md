@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Use `docs section` and `ast yaml`. The `read-section` action and the `yml` and
+  `config` language names are gone. YAML queries still read `.yml` files.
+- Route analysis and renames recognize `Symfony\Component\Routing\Attribute\Route`
+  only. Refactoring uses the same Twig parser as graph and AST analysis.
+- Preparation requires a hashed graph with completeness metadata. For a trusted
+  application, rerun `vendor/bin/symple prepare --trust-project-code` to rebuild
+  older preparations. Evolution history skips unversioned snapshots.
+- Setup and detach reject incomplete ownership records. Finish pending refactor
+  recovery before upgrading. Journals without an explicit state, original file
+  modes or post-write hashes block new commits and cannot authorize a restore.
+- Removed the Mate 0.14 upgrade scenario, obsolete verification commands, PHP
+  forwarding methods and Serena package-level re-exports. Use Composer 2
+  installed metadata and import provider APIs from their defining modules.
+
 ### Fixed
 
 - Prepared graphs now trace Symfony UX component tags to their callers and conventional

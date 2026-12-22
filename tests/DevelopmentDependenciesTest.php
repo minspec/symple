@@ -203,10 +203,10 @@ final class DevelopmentDependenciesTest extends TestCase
      */
     private function evaluate(array $installed, array $lock = [], ?array $rootComposer = null): array
     {
-        $rows = DevelopmentDependencies::evaluate([
-            'config' => new Config(),
-            'installedPackages' => new InstalledPackages($installed, static fn (): array => $lock, $rootComposer),
-        ]);
+        $rows = DevelopmentDependencies::evaluate(
+            new Config(),
+            new InstalledPackages($installed, static fn (): array => $lock, $rootComposer),
+        );
 
         return array_column($rows, null, 'package');
     }

@@ -19,14 +19,12 @@ for extra in (DEV_DIR, DOMAIN_SRC):
 
 from conf_graph import load_config_graph  # noqa: E402
 
-import symple_php_domain.diagnostics as diagnostics_mod
 import symple_php_domain.graph as graph_mod
 import symple_php_domain.intelligence as intel_mod
-import symple_php_domain.models as models_mod
 from symple_php_domain.diagnostics import compose_file_diagnostics
 from symple_php_domain.docs import doc_references_for_targets
 from symple_php_domain.graph import VALID_KINDS, resolve_graph_candidates, resolve_graph_node
-from symple_php_domain.models import Diagnostic, IncompleteAnalysisError, Position, Range
+from symple_php_domain.models import Diagnostic, DiagnosticsObservation, IncompleteAnalysisError, Position, Range
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider
 
 PHP_BINARY = shutil.which("php") or "php"
@@ -40,12 +38,6 @@ def _run_php_json(code: str, *args: str) -> dict:
     if proc.returncode != 0:
         raise AssertionError(f"PHP helper failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
     return json.loads(proc.stdout)
-
-
-def _get_diagnostics_observation_cls():
-    cls = getattr(diagnostics_mod, "DiagnosticsObservation", None) or getattr(models_mod, "DiagnosticsObservation", None)
-    assert cls is not None
-    return cls
 
 
 class PortsAndContractsTest(unittest.TestCase):
@@ -96,7 +88,7 @@ $appRoot = $argv[2];
 $contract = ConfigGraph::load($argv[1])->data('conf.contracts.resolution');
 $fixture = new PreparedWorkspaceFixture($appRoot);
 $fixture->writeBaseSkeleton('acme/py-php-parity', composerOverrides: ['autoload' => []])
-    ->publishPrepared(publishGraph: false, preparationId: str_repeat('a', 32));
+    ->publishPrepared(preparationId: str_repeat('a', 32));
 $paths = PreparationSnapshot::pathsFor();
 $referenceSha = hash_file('sha256', $appRoot . '/' . $paths['reference']);
 $inputsSnapshot = (new PreparationSnapshot())->snapshot($appRoot, 'vendor');
@@ -132,12 +124,12 @@ echo json_encode(['valid_kinds' => SymfonyGraph::VALID_KINDS, 'kind_priority' =>
         py_root = self.root / "py_app"
         graph_file = py_root / ".symple/mago/symfony-graph.dev.json"
         graph_file.parent.mkdir(parents=True)
-        gen = "d" * 64
+        self.enterContext(patch.object(graph_mod, "preparation_generation", return_value="d" * 64))
 
         for case in cases:
             nodes = {f"{k}:{case['query']}": {"id": f"{k}:{case['query']}", "kind": k, "name": case["query"]} for k in case["kinds"]}
             graph_file.write_text(json.dumps({"schema_version": "1", "environment": "dev", "nodes": nodes, "edges": [], "graph_complete": True, "incomplete_files": [], "dynamic_edges": [], "sources": {"container": True}}), encoding="utf-8")
-            py_res = resolve_graph_node(py_root, case["query"], include_docs=False, generation_override=gen)
+            py_res = resolve_graph_node(py_root, case["query"], include_docs=False, trust_project_code=True)
             php_case = php_data["cases"][case["id"]]
             expected_candidates = list(case["expected_candidates"])
             expected_related = expected_candidates[1:]
@@ -154,7 +146,7 @@ echo json_encode(['valid_kinds' => SymfonyGraph::VALID_KINDS, 'kind_priority' =>
                     self.assertEqual(expected_related, obs["related"])
 
         graph_file.write_text(json.dumps({"schema_version": "1", "environment": "dev", "nodes": {control["expected_id"]: {"id": control["expected_id"], "kind": control["kind"], "name": control["query"]}}, "edges": [], "graph_complete": True, "incomplete_files": [], "dynamic_edges": [], "sources": {"container": True}}), encoding="utf-8")
-        py_single = resolve_graph_node(py_root, control["query"], include_docs=False, generation_override=gen)
+        py_single = resolve_graph_node(py_root, control["query"], include_docs=False, trust_project_code=True)
         self.assertIs(False, php_data["single_graph_ambiguous"])
         self.assertIs(False, php_data["single_trace_ambiguous"])
         self.assertIs(False, py_single.get("ambiguous"))
@@ -185,7 +177,6 @@ echo json_encode(['valid_kinds' => SymfonyGraph::VALID_KINDS, 'kind_priority' =>
         self.assertEqual(php_docs["combined"], doc_references_for_targets(docs_app, targets, limit=200))
 
     def test_diagnostics_epistemic_honesty_with_observation_and_publication_versions(self):
-        DiagnosticsObservation = _get_diagnostics_observation_cls()
         (self.root / "composer.json").write_text("{}\n", encoding="utf-8")
         (self.root / "src").mkdir(parents=True, exist_ok=True)
         (self.root / "src/Sample.php").write_text("<?php\ndeclare(strict_types=1);\nfunction ok(): int { return 1; }\n", encoding="utf-8")
@@ -203,6 +194,7 @@ echo json_encode(['valid_kinds' => SymfonyGraph::VALID_KINDS, 'kind_priority' =>
             ("published_version_none", lambda _: DiagnosticsObservation(diagnostics=(), completeness="complete", document_version=3, published_version=None)),
             ("completeness_unknown", lambda _: DiagnosticsObservation(diagnostics=(), completeness="unknown", document_version=3, published_version=3)),
             ("supplier_returns_none", lambda _: None),
+            ("unversioned_list", lambda _: []),
             ("stale_publication_version", lambda _: DiagnosticsObservation(diagnostics=(), completeness="complete", document_version=4, published_version=3)),
         ):
             with self.subTest(case=label):

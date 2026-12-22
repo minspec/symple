@@ -15,10 +15,10 @@ dependencies = [
 ]
 
 [project.entry-points."serena.language_backend_registration"]
-symple-mago = "symple_serena_backend:register"
+symple-mago = "symple_serena_backend.backend:register"
 
 [project.entry-points."solidlsp.language_server_registration"]
-symple-php = "symple_serena_backend:register_language_server"
+symple-php = "symple_serena_backend.composite_ls:register_language_server"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/symple_serena_backend"]

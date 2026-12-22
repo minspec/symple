@@ -320,7 +320,7 @@ async def check_installed(launcher: Path, root: Path) -> None:
     try:
         # 1. Unprepared native identity + facade surface + zero-regex REPL check.
         native_cfg = subprocess.check_output(
-            [php, "-r", r"require 'vendor/autoload.php'; echo \Minspec\Symple\SymfonyPreparation::configurationFiles()['.symple/mago/config.toml'];"],
+            [php, "-r", r"require 'vendor/autoload.php'; echo \Minspec\Symple\Preparation\PreparationSnapshot::configurationFiles()['.symple/mago/config.toml'];"],
             cwd=root, timeout=30,
         )
         (root / ".symple/mago/config.toml").write_bytes(native_cfg)

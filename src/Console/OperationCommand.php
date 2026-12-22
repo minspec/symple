@@ -134,7 +134,7 @@ final class OperationCommand extends Command
             'project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply',
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
             'compose-service', 'application-root', 'direction', 'depth', 'path', 'heading', 'after', 'body',
-            'level', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
+            'level', 'include-subsections', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
             'key-path', 'value', 'targets', 'buffers', 'severity', 'category', 'check', 'acknowledge-dynamic',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
@@ -143,15 +143,6 @@ final class OperationCommand extends Command
         }
         if ($this->getDefinition()->hasOption('no-docs')) {
             $arguments['include_docs'] = !$input->getOption('no-docs');
-        }
-        if ($this->getDefinition()->hasOption('include-subsections')) {
-            $opt = $input->getOption('include-subsections');
-            if (is_bool($opt)) {
-                $arguments['include_subsections'] = $opt;
-            } else {
-                $actionArg = $this->getDefinition()->hasArgument('action') ? strtolower((string) $input->getArgument('action')) : '';
-                $arguments['include_subsections'] = ('section' === $actionArg || 'read-section' === $actionArg);
-            }
         }
         if ($this->getDefinition()->hasOption('edge')) {
             $arguments['edge_kinds'] = $input->getOption('edge');

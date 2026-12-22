@@ -41,6 +41,36 @@ final class PreparationSnapshotTest extends TestCase
         }
     }
 
+    public function testReadyPreparationRequiresTheGraphAndItsMatchingHash(): void
+    {
+        $root = $this->workspace->root;
+        $fixture = new PreparedWorkspaceFixture($root);
+        $fixture->writeBaseSkeleton()->publishPrepared();
+        $snapshot = new PreparationSnapshot();
+        $paths = PreparationSnapshot::pathsFor();
+        $manifest = json_decode((string) file_get_contents($this->workspace->path($paths['manifest'])), true, flags: JSON_THROW_ON_ERROR);
+        $generation = $snapshot->readiness($root)['generation'];
+        self::assertIsString($generation);
+
+        unset($manifest['graph_sha256']);
+        $this->workspace->writeJson($paths['manifest'], $manifest);
+        self::assertSame('stale', $snapshot->readiness($root)['state']);
+        $this->assertVerifierStale();
+
+        $fixture->refreshManifest();
+        $this->workspace->write($paths['graph'], "{}\n");
+        self::assertSame('stale', $snapshot->readiness($root)['state']);
+        $this->assertVerifierStale();
+
+        $fixture->publishPrepared(routes: ['checkout' => ['path' => '/checkout']]);
+        $updated = $snapshot->readiness($root);
+        self::assertTrue($updated['fresh']);
+        self::assertNotSame($generation, $updated['generation']);
+        unlink($this->workspace->path($paths['graph']));
+        self::assertFalse($snapshot->readiness($root)['fresh']);
+        $this->assertVerifierStale();
+    }
+
     public function testFreshnessTracksAssetsTranslationsAndEnvKeysWhileExcludingSecretsAndValues(): void
     {
         $controllerJs = "import { Controller } from '@hotwired/stimulus';\nexport default class extends Controller {}\n";

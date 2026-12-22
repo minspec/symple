@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 
 from .models import (
     Diagnostic,
@@ -35,7 +35,7 @@ def compose_file_diagnostics(
     workspace_root: Path,
     relative_path: str,
     *,
-    mago_supplier: Callable[[str], Sequence[Diagnostic] | DiagnosticsObservation | None] | None = None,
+    mago_supplier: Callable[[str], DiagnosticsObservation | None] | None = None,
     symfony_provider: SymfonyDiagnosticsProvider | None = None,
     trust_project_code: Any = False,
     source_only: bool = False,
@@ -67,7 +67,7 @@ def compose_file_diagnostics(
             )
         else:
             raw_mago = mago_supplier(normalized)
-            if raw_mago is None:
+            if not isinstance(raw_mago, DiagnosticsObservation):
                 providers.append(
                     ProviderStatus(
                         provider="mago",
@@ -77,7 +77,7 @@ def compose_file_diagnostics(
                         reason="Mago diagnostics supplier returned no publication for the current document.",
                     )
                 )
-            elif isinstance(raw_mago, DiagnosticsObservation):
+            else:
                 combined.extend(raw_mago.diagnostics)
                 version_missing = (
                     raw_mago.document_version is not None and raw_mago.published_version is None
@@ -132,10 +132,6 @@ def compose_file_diagnostics(
                     )
                 else:
                     providers.append(ProviderStatus(provider="mago", state="ready", complete=True, mode="lsp"))
-            else:
-                mago_findings = tuple(raw_mago)
-                combined.extend(mago_findings)
-                providers.append(ProviderStatus(provider="mago", state="ready", complete=True, mode="lsp"))
     else:
         providers.append(
             ProviderStatus(

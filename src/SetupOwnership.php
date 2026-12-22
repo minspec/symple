@@ -20,7 +20,7 @@ final class SetupOwnership
     }
 
     /**
-     * @param array<string, array{kind: string, format?: string, server_name?: string}> $managed
+     * @param array<string, array{kind: string, server_name?: string}> $managed
      */
     public function record(string $root, Config $config, array $proposals, array $servers, array $managed): array
     {
@@ -34,10 +34,10 @@ final class SetupOwnership
             $info = $managed[$path];
             $content = $file['content'];
             if ('mcp_json' === $info['kind']) {
-                $serverName = $info['server_name'] ?? $config->serverName;
+                $serverName = $info['server_name'];
                 $content = ApplicationFiles::encode($servers[$serverName]);
             } elseif ('mcp_toml' === $info['kind']) {
-                $serverName = $info['server_name'] ?? $config->serverName;
+                $serverName = $info['server_name'];
                 $content = $this->tomlTable($content, $serverName);
                 if (null === $content) {
                     throw new \RuntimeException('Cannot identify the proposed TOML server table for '.$serverName.'.');
@@ -120,13 +120,12 @@ final class SetupOwnership
             $digest = hash('sha256', $content);
             $recorded = $owned[$path] ?? null;
             $next = $content;
-            $kind = $info['kind'] ?? '';
-            $serverName = $info['server_name'] ?? $config->serverName;
+            $kind = $info['kind'];
 
             if ('mcp_json' === $kind) {
-                $next = $this->detachJson($content, $recorded, $path, $serverName, $review);
+                $next = $this->detachJson($content, $recorded, $path, $info['server_name'], $review);
             } elseif ('mcp_toml' === $kind) {
-                $next = $this->detachToml($content, $recorded, $path, $serverName, $review);
+                $next = $this->detachToml($content, $recorded, $path, $info['server_name'], $review);
             } elseif ('mago' === $kind && str_contains($content, $prepPaths['directory'])) {
                 if ($digest === $recorded && str_contains($content, $inherit."\n")) {
                     $next = str_replace($inherit."\n", '', $content);
@@ -304,16 +303,27 @@ final class SetupOwnership
             return [[], [], []];
         }
         $data = $this->files->json($path);
-        if (2 !== ($data['schema'] ?? null) || !is_array($data['integrations'] ?? null) || !is_array($data['detached'] ?? [])) {
+        if (2 !== ($data['schema'] ?? null)
+            || !is_array($data['integrations'] ?? null)
+            || !is_array($data['detached'] ?? null)
+            || !is_array($data['meta'] ?? null)
+            || array_intersect_key($data['integrations'], $data['detached'])) {
             throw new \InvalidArgumentException('Unrecognized setup ownership record: '.$config->receiptPath());
         }
-        foreach (array_merge($data['integrations'], $data['detached'] ?? []) as $name => $digest) {
-            if (!is_string($name) || !is_string($digest) || !preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+        foreach ($data['integrations'] + $data['detached'] as $name => $digest) {
+            if (!isset($data['meta'][$name]) || !is_string($digest) || 64 !== strlen($digest) || 64 !== strspn($digest, '0123456789abcdef')) {
                 throw new \InvalidArgumentException('Invalid integration in '.$config->receiptPath());
             }
         }
+        foreach ($data['meta'] as $name => $info) {
+            $kind = $info['kind'] ?? null;
+            if (!is_string($name) || !in_array($kind, ['mago', 'mago_config', 'worker', 'browser', 'guide', 'mcp_json', 'mcp_toml'], true)
+                || (in_array($kind, ['mcp_json', 'mcp_toml'], true) && (!is_string($info['server_name'] ?? null) || '' === $info['server_name']))) {
+                throw new \InvalidArgumentException('Invalid integration metadata in '.$config->receiptPath());
+            }
+        }
 
-        return [$data['integrations'], $data['detached'] ?? [], is_array($data['meta'] ?? null) ? $data['meta'] : []];
+        return [$data['integrations'], $data['detached'], $data['meta']];
     }
 
     private function detachJson(string $content, ?string $recorded, string $path, string $serverName, array &$review): string

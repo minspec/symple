@@ -15,7 +15,6 @@ DOMAIN_SRC = Path(__file__).resolve().parents[2] / "resources/mago/serena/domain
 if str(DOMAIN_SRC) not in sys.path:
     sys.path.insert(0, str(DOMAIN_SRC))
 
-import symple_php_domain
 from symple_php_domain.config_ast import config_outline, query_yaml_ast
 from symple_php_domain.container import allow_regex_search, resolve_service_binding
 from symple_php_domain.diagnostics import (
@@ -48,7 +47,7 @@ from symple_php_domain.intelligence import (
     intel_trace,
     refactor_cross_layer,
 )
-from symple_php_domain.models import Diagnostic, IncompleteAnalysisError, Position, Range
+from symple_php_domain.models import OPERATION_CONTRACTS, Diagnostic, DiagnosticsObservation, IncompleteAnalysisError, Position, Range
 from symple_php_domain.positions import codepoint_to_utf16, convert_range_utf16_to_codepoint, utf16_to_codepoint
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider, is_symfony_workspace
 
@@ -103,7 +102,7 @@ class PhpDomainTest(unittest.TestCase):
     def test_domain_imports_without_serena_or_solidlsp(self):
         for forbidden in ("serena", "solidlsp"):
             self.assertNotIn(forbidden, sys.modules)
-        self.assertTrue(symple_php_domain.OPERATION_CONTRACTS)
+        self.assertTrue(OPERATION_CONTRACTS)
 
     def test_utf16_position_conversion_handles_non_bmp_characters_and_rejects_split_surrogates(self):
         text = "<?php\n$url = '🚀' . $this->generateUrl('app_missing_route');\n"
@@ -137,7 +136,7 @@ class PhpDomainTest(unittest.TestCase):
         report = compose_file_diagnostics(
             self.root,
             "src/Broken.php",
-            mago_supplier=lambda _: [mago_diag],
+            mago_supplier=lambda _: DiagnosticsObservation(diagnostics=(mago_diag,)),
             symfony_provider=SymfonyDiagnosticsProvider(binary="/nonexistent/symfony-lsp"),
             trust_project_code=True,
             require_complete=True,
@@ -186,7 +185,7 @@ class PhpDomainTest(unittest.TestCase):
             report = compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
-                mago_supplier=lambda _: [mago_diag],
+                mago_supplier=lambda _: DiagnosticsObservation(diagnostics=(mago_diag,)),
                 symfony_provider=provider,
                 trust_project_code=True,
                 require_complete=True,
@@ -281,7 +280,7 @@ class PhpDomainTest(unittest.TestCase):
             compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
-                mago_supplier=lambda _: [],
+                mago_supplier=lambda _: DiagnosticsObservation(),
                 symfony_provider=provider,
                 trust_project_code=True,
                 require_complete=True,
@@ -289,7 +288,7 @@ class PhpDomainTest(unittest.TestCase):
         report = compose_file_diagnostics(
             self.root,
             "src/Controller/ProbeController.php",
-            mago_supplier=lambda _: [],
+            mago_supplier=lambda _: DiagnosticsObservation(),
             symfony_provider=provider,
             trust_project_code=True,
             require_complete=False,
@@ -320,7 +319,7 @@ class PhpDomainTest(unittest.TestCase):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
-                    mago_supplier=lambda _: [],
+                    mago_supplier=lambda _: DiagnosticsObservation(),
                     symfony_provider=provider,
                     trust_project_code=True,
                     require_complete=True,
@@ -328,7 +327,7 @@ class PhpDomainTest(unittest.TestCase):
             partial = compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
-                mago_supplier=lambda _: [],
+                mago_supplier=lambda _: DiagnosticsObservation(),
                 symfony_provider=provider,
                 trust_project_code=True,
                 require_complete=False,
@@ -344,7 +343,7 @@ class PhpDomainTest(unittest.TestCase):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
-                    mago_supplier=lambda _: [],
+                    mago_supplier=lambda _: DiagnosticsObservation(),
                     symfony_provider=provider,
                     trust_project_code=True,
                     source_only=True,
@@ -353,7 +352,7 @@ class PhpDomainTest(unittest.TestCase):
             labeled = compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
-                mago_supplier=lambda _: [],
+                mago_supplier=lambda _: DiagnosticsObservation(),
                 symfony_provider=provider,
                 trust_project_code=True,
                 source_only=True,
@@ -378,7 +377,7 @@ class PhpDomainTest(unittest.TestCase):
                 compose_file_diagnostics(
                     self.root,
                     "src/Controller/ProbeController.php",
-                    mago_supplier=lambda _: [],
+                    mago_supplier=lambda _: DiagnosticsObservation(),
                     symfony_provider=provider,
                     trust_project_code=True,
                     require_complete=True,
@@ -392,7 +391,7 @@ class PhpDomainTest(unittest.TestCase):
             compose_file_diagnostics(
                 self.root,
                 "src/Controller/ProbeController.php",
-                mago_supplier=lambda _: [],
+                mago_supplier=lambda _: DiagnosticsObservation(),
                 symfony_provider=provider,
                 trust_project_code=False,
                 require_complete=True,
@@ -547,7 +546,8 @@ class PhpDomainTest(unittest.TestCase):
         self.assertIn("kernel.event_listener", report.tags)
 
         # Alias cycle terminates cleanly without recursion error.
-        cycle = resolve_service_binding(self.root, "App\\CycleA", generation_override=gen)
+        with patch("symple_php_domain.container.preparation_generation", return_value=gen):
+            cycle = resolve_service_binding(self.root, "App\\CycleA", trust_project_code=True)
         self.assertTrue(cycle.found)
         self.assertIsNone(cycle.service_id)
         self.assertEqual(("App\\CycleA", "App\\CycleB"), cycle.alias_chain)
@@ -561,6 +561,38 @@ class PhpDomainTest(unittest.TestCase):
         with patch("symple_php_domain.container.preparation_generation", side_effect=["a" * 64, "b" * 64]):
             with self.assertRaisesMessage(IncompleteAnalysisError, "changed"):
                 resolve_service_binding(self.root, "App\\Contract", trust_project_code=True)
+
+    def test_container_and_graph_queries_require_project_trust_before_verifying(self):
+        with patch("symple_php_domain.freshness.subprocess.run") as run:
+            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
+                resolve_service_binding(self.root, "App\\Gateway")
+            with self.assertRaisesRegex(RuntimeError, "--trust-project-code"):
+                graph_summary(self.root)
+        run.assert_not_called()
+
+    def test_graph_requires_current_metadata_and_consistent_completeness(self):
+        path = self.root / ".symple/mago/symfony-graph.dev.json"
+        path.parent.mkdir(parents=True)
+        graph = {
+            "schema_version": "1", "environment": "dev", "nodes": [], "edges": [],
+            "graph_complete": True, "incomplete_files": [], "dynamic_edges": [], "sources": {"container": True},
+        }
+        self.enterContext(patch("symple_php_domain.graph.preparation_generation", return_value="a" * 64))
+        path.write_text(json.dumps(graph))
+        self.assertEqual(0, graph_summary(self.root, trust_project_code=True)["total_nodes"])
+
+        for key in graph:
+            with self.subTest(missing=key), self.assertRaisesMessage(IncompleteAnalysisError, "unsupported schema"):
+                path.write_text(json.dumps({field: value for field, value in graph.items() if field != key}))
+                graph_summary(self.root, trust_project_code=True)
+        for override in (
+            {"environment": "prod"}, {"schema_version": 1}, {"nodes": [{}]}, {"edges": {}},
+            {"sources": {}}, {"dynamic_edges": None}, {"incomplete_files": [{}]},
+            {"graph_complete": False}, {"graph_complete": 1},
+        ):
+            with self.subTest(invalid=override), self.assertRaisesMessage(IncompleteAnalysisError, "unsupported schema"):
+                path.write_text(json.dumps(graph | override))
+                graph_summary(self.root, trust_project_code=True)
 
     def test_symfony_graph_queries_nodes_neighbors_impact_and_fails_closed(self):
         self.make_symfony_workspace()
@@ -596,8 +628,9 @@ class PhpDomainTest(unittest.TestCase):
         }), encoding="utf-8")
 
         gen = "d" * 64
-        with patch("symple_php_domain.graph.preparation_generation", side_effect=[gen, gen]):
-            summary = graph_summary(self.root, trust_project_code=True)
+        verify = self.enterContext(patch("symple_php_domain.graph.preparation_generation", return_value=gen))
+        summary = graph_summary(self.root, trust_project_code=True)
+        self.assertEqual(2, verify.call_count)
         self.assertEqual(9, summary["total_nodes"])
         self.assertEqual(7, summary["total_edges"])
         self.assertFalse(summary["graph_complete"])
@@ -606,22 +639,22 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual(gen, summary["preparation_generation"])
 
         # Search by kind without scanning files (including attribute nodes).
-        templates = search_graph_nodes(self.root, kind="template", generation_override=gen)
+        templates = search_graph_nodes(self.root, kind="template", trust_project_code=True)
         self.assertEqual(["template:base.html.twig", "template:home.html.twig"], [n["id"] for n in templates["nodes"]])
-        attrs = search_graph_nodes(self.root, kind="attribute", generation_override=gen)
+        attrs = search_graph_nodes(self.root, kind="attribute", trust_project_code=True)
         self.assertEqual(["attribute:Symfony\\Component\\Routing\\Attribute\\Route"], [n["id"] for n in attrs["nodes"]])
         self.assertFalse(attrs["graph_complete"])
         self.assertEqual(1, attrs["incomplete_files_count"])
         self.assertEqual(1, attrs["dynamic_edges_count"])
 
         # Resolve node by ID and bare name.
-        node_rep = resolve_graph_node(self.root, "app_home", generation_override=gen)
+        node_rep = resolve_graph_node(self.root, "app_home", trust_project_code=True)
         self.assertTrue(node_rep["found"])
         self.assertEqual("route:app_home", node_rep["node"]["id"])
         self.assertEqual("handled_by", node_rep["outgoing"][0]["kind"])
 
         # Multi-hop forward neighbors: route -> controller -> (attribute, home.html.twig -> base.html.twig).
-        fwd = traverse_graph(self.root, "route:app_home", direction="out", depth=3, generation_override=gen)
+        fwd = traverse_graph(self.root, "route:app_home", direction="out", depth=3, trust_project_code=True)
         fwd_ids = {n["id"] for n in fwd["nodes"]}
         self.assertEqual(
             {
@@ -637,7 +670,7 @@ class PhpDomainTest(unittest.TestCase):
         self.assertEqual("renders", fwd["dynamic_edges"][0]["kind"])
 
         # Incoming blast-radius impact: symbol:App\LocalGateway -> service:LocalGateway -> service:Contract -> service:Consumer.
-        imp = traverse_graph(self.root, "symbol:App\\LocalGateway", action="impact", depth=3, generation_override=gen)
+        imp = traverse_graph(self.root, "symbol:App\\LocalGateway", action="impact", depth=3, trust_project_code=True)
         imp_ids = {n["id"] for n in imp["nodes"]}
         self.assertEqual(
             {"symbol:App\\LocalGateway", "service:App\\LocalGateway", "service:App\\Contract", "service:App\\Consumer"},
@@ -654,18 +687,18 @@ class PhpDomainTest(unittest.TestCase):
 
         # Input validation (including negative depth, invalid limits, and truncation).
         with self.assertRaises(ValueError):
-            search_graph_nodes(self.root, kind="bogus", generation_override=gen)
+            search_graph_nodes(self.root, kind="bogus", trust_project_code=True)
         with self.assertRaises(ValueError):
-            traverse_graph(self.root, "route:app_home", depth=99, generation_override=gen)
+            traverse_graph(self.root, "route:app_home", depth=99, trust_project_code=True)
         with self.assertRaises(ValueError):
-            traverse_graph(self.root, "route:app_home", depth=-1, generation_override=gen)
+            traverse_graph(self.root, "route:app_home", depth=-1, trust_project_code=True)
         with self.assertRaises(ValueError):
-            traverse_graph(self.root, "route:app_home", depth=0, generation_override=gen)
+            traverse_graph(self.root, "route:app_home", depth=0, trust_project_code=True)
         with self.assertRaises(ValueError):
-            traverse_graph(self.root, "route:app_home", limit=0, generation_override=gen)
+            traverse_graph(self.root, "route:app_home", limit=0, trust_project_code=True)
         with self.assertRaises(ValueError):
-            traverse_graph(self.root, "route:app_home", limit=-1, generation_override=gen)
-        truncated = traverse_graph(self.root, "route:app_home", direction="out", depth=3, limit=2, generation_override=gen)
+            traverse_graph(self.root, "route:app_home", limit=-1, trust_project_code=True)
+        truncated = traverse_graph(self.root, "route:app_home", direction="out", depth=3, limit=2, trust_project_code=True)
         self.assertTrue(truncated["truncated"])
         self.assertEqual(2, len(truncated["nodes"]))
 
@@ -675,7 +708,7 @@ class PhpDomainTest(unittest.TestCase):
             "# Routes\n\n## Home Entry\n\nRoute `route:app_home` renders `template:home.html.twig`.\n",
             encoding="utf-8",
         )
-        base_impact = traverse_graph(self.root, "template:base.html.twig", action="impact", depth=3, generation_override=gen)
+        base_impact = traverse_graph(self.root, "template:base.html.twig", action="impact", depth=3, trust_project_code=True)
         self.assertEqual("docs/ROUTES.md", base_impact["doc_references"][0]["file"])
         self.assertEqual("home-entry", base_impact["doc_references"][0]["slug"])
 

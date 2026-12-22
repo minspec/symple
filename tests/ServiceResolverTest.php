@@ -92,7 +92,6 @@ final class ServiceResolverTest extends TestCase
                 'aliases' => ['App\\TaglessContract' => 'App\\TaglessService'],
                 'source_sha256' => str_repeat('a', 64),
             ],
-            publishGraph: false,
             preparationId: str_repeat('c', 32),
         );
         $v2 = $this->driver->run('resolve-service', ['query' => 'App\\TaglessContract']);
@@ -138,7 +137,6 @@ final class ServiceResolverTest extends TestCase
                 'aliases' => ['App\\Contract' => 'App\\LocalGateway', 'App\\LegacyContract' => 'App\\Contract'],
                 'source_sha256' => str_repeat('a', 64),
             ],
-            publishGraph: false,
             preparationId: str_repeat('b', 32),
             preparedAt: '2026-01-01T00:00:00+00:00',
         );

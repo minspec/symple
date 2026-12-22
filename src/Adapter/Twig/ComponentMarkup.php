@@ -89,7 +89,7 @@ final class ComponentMarkup
     /** Twig emits the contents of verbatim regions as a single text token. */
     private function isVerbatim(string $code, Token $token): bool
     {
-        $offset = method_exists($token, 'getOffset') ? $token->getOffset() : null;
+        $offset = $token->getOffset();
         if (!$offset) {
             return false;
         }

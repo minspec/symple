@@ -39,7 +39,6 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
-use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
 use Twig\Node\EmbedNode;
 use Twig\Node\Expression\ConstantExpression;
@@ -109,12 +108,6 @@ final class SymfonyGraphBuilder
         'Symfony\\Component\\Messenger\\MessageBusInterface' => true,
         'Symfony\\Component\\Messenger\\MessageBus' => true,
         'Symfony\\Component\\Messenger\\RoutableMessageBus' => true,
-    ];
-
-    /** @internal */
-    public const ROUTE_ATTRIBUTES = [
-        'Symfony\\Component\\Routing\\Attribute\\Route' => true,
-        'Symfony\\Component\\Routing\\Annotation\\Route' => true,
     ];
 
     /** @internal */
@@ -451,39 +444,32 @@ final class SymfonyGraphBuilder
         }
 
         // 5. Pure PHP AST extraction (two-pass: NameResolver then stack-based typed visitor).
-        $phpAstCaptured = false;
-        if (class_exists(ParserFactory::class)) {
-            $phpAstCaptured = true;
-            $this->extractPhpAst(
-                $canonicalRoot,
-                $nodes,
-                $addNode,
-                $addEdge,
-                $addIncomplete,
-                $addDynamic,
-                $knownRoutes,
-                $knownControllers,
-                $knownEvents,
-                $knownMessages,
-                $interfaceToConcreteClass,
-                $definitions,
-                $aliases,
-            );
-        }
+        $this->extractPhpAst(
+            $canonicalRoot,
+            $nodes,
+            $addNode,
+            $addEdge,
+            $addIncomplete,
+            $addDynamic,
+            $knownRoutes,
+            $knownControllers,
+            $knownEvents,
+            $knownMessages,
+            $interfaceToConcreteClass,
+            $definitions,
+            $aliases,
+        );
 
         // 6. Pure Twig AST extraction (respecting debug:twig loader_paths + Symfony tags).
-        $twigAstCaptured = false;
         $twigRoots = $this->twigLoaderRoots($canonicalRoot, $twigDebug);
-        if (class_exists(TwigEnvironment::class) && [] !== $twigRoots) {
-            $twigAstCaptured = true;
+        if ([] !== $twigRoots) {
             $this->extractTwigAst($canonicalRoot, $twigRoots, $addNode, $addEdge, $addIncomplete, $addDynamic);
             $this->linkComponentTemplates($nodes, $edges, $addNode, $addEdge);
         }
 
         // 7. Parsed YAML config nodes, parameters, security firewalls, workflows, and provenance (skips config/secrets/).
-        $yamlCaptured = false;
-        if (class_exists(Yaml::class) && is_dir($canonicalRoot.'/config')) {
-            $yamlCaptured = true;
+        $yamlCaptured = is_dir($canonicalRoot.'/config');
+        if ($yamlCaptured) {
             $this->extractYamlConfig($canonicalRoot, $nodes, $addNode, $addEdge, $addIncomplete);
         }
 
@@ -491,9 +477,8 @@ final class SymfonyGraphBuilder
         $this->annotateEnvVarDeclarations($canonicalRoot, $nodes, $addNode);
 
         // 9. Translation catalog YAML definitions (`translations/*.yaml`, `*.yml`).
-        $translationsCaptured = false;
-        if (class_exists(Yaml::class) && is_dir($canonicalRoot.'/translations')) {
-            $translationsCaptured = true;
+        $translationsCaptured = is_dir($canonicalRoot.'/translations');
+        if ($translationsCaptured) {
             $this->extractTranslations($canonicalRoot, $addNode, $addIncomplete);
         }
 
@@ -501,9 +486,8 @@ final class SymfonyGraphBuilder
         $stimulusCaptured = $this->extractStimulusControllers($canonicalRoot, $addNode);
 
         // 11. PHPUnit test coverage topology (`tests/**/*.php` via nikic/php-parser).
-        $testsCaptured = false;
-        if (class_exists(ParserFactory::class) && is_dir($canonicalRoot.'/tests')) {
-            $testsCaptured = true;
+        $testsCaptured = is_dir($canonicalRoot.'/tests');
+        if ($testsCaptured) {
             $this->extractTestTopology($canonicalRoot, $nodes, $addNode, $addEdge, $addIncomplete);
         }
 
@@ -530,8 +514,8 @@ final class SymfonyGraphBuilder
                 'router' => $routerCaptured,
                 'event_dispatcher' => $eventsCaptured,
                 'messenger' => $messengerCaptured,
-                'php_ast' => $phpAstCaptured,
-                'twig_ast' => $twigAstCaptured,
+                'php_ast' => true,
+                'twig_ast' => [] !== $twigRoots,
                 'yaml_config' => $yamlCaptured,
                 'translations' => $translationsCaptured,
                 'stimulus' => $stimulusCaptured,
@@ -1276,7 +1260,7 @@ final class SymfonyGraphBuilder
                             ]);
 
                             $args = $attr->args;
-                            if (isset(SymfonyGraphBuilder::ROUTE_ATTRIBUTES[$attrName])) {
+                            if (\Symfony\Component\Routing\Attribute\Route::class === $attrName) {
                                 $routeName = $this->literalArg($args, -1, 'name');
                                 if (null !== $routeName && '' !== $routeName) {
                                     if ($isInvokable) {
@@ -1464,7 +1448,7 @@ final class SymfonyGraphBuilder
                             ]);
 
                             $args = $attr->args;
-                            if (isset(SymfonyGraphBuilder::ROUTE_ATTRIBUTES[$attrName])) {
+                            if (\Symfony\Component\Routing\Attribute\Route::class === $attrName) {
                                 $routeName = $this->literalArg($args, -1, 'name');
                                 if (null !== $routeName && '' !== $routeName) {
                                     $fullRoute = $routePrefix.$routeName;

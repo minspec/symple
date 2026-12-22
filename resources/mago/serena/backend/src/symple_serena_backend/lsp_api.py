@@ -8,7 +8,7 @@ from serena.repl.api.lsp_api import LspApi
 from serena.repl.facade import facade_method
 from serena.tools.symbol_tools import RestartLanguageServerTool
 
-from .freshness import PreparationGuard, is_project_code_authorized, preparation_generation
+from symple_php_domain.freshness import PreparationGuard, is_project_code_authorized, preparation_generation
 
 if TYPE_CHECKING:
     from serena.agent import SerenaAgent

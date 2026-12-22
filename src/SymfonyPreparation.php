@@ -14,23 +14,11 @@ use Symfony\Component\Process\Process;
  */
 final class SymfonyPreparation
 {
-    public const REQUIREMENTS = PreparationSnapshot::REQUIREMENTS;
-
     private readonly PreparationSnapshot $snapshot;
 
     public function __construct(private readonly ProjectInspector $inspector = new ProjectInspector())
     {
         $this->snapshot = new PreparationSnapshot();
-    }
-
-    public static function configurationFiles(string $vendorDirectory = 'vendor', string $stateDir = Config::DEFAULT_STATE_DIR): array
-    {
-        return PreparationSnapshot::configurationFiles($vendorDirectory, $stateDir);
-    }
-
-    public static function generatedConfiguration(string $content, string $stateDir = Config::DEFAULT_STATE_DIR): bool
-    {
-        return in_array($content, [PreparationSnapshot::NATIVE_CONFIG, PreparationSnapshot::activeConfig($stateDir)], true);
     }
 
     public function status(string $directory): array
@@ -80,12 +68,12 @@ final class SymfonyPreparation
         $attempt = null;
         $changes = [];
         try {
-            $vendor = $this->vendorDirectory($root);
+            $vendor = $this->snapshot->vendorDirectory($root);
             $this->snapshot->dependencies($root, $vendor);
             $this->snapshot->checkWorker($root, $vendor, $stateDir);
             $config = $this->snapshot->readFile($root, $paths['config'], 65536);
             $result['enabled'] = $activeConfig === $config;
-            if (!self::generatedConfiguration($config, $stateDir)) {
+            if (!$result['enabled'] && PreparationSnapshot::NATIVE_CONFIG !== $config) {
                 throw new \RuntimeException('The owned Mago configuration has custom changes. Reconcile it with setup; preparation preserves it.');
             }
             $this->snapshot->readFile($root, 'bin/console', 1024 * 1024);
@@ -178,7 +166,7 @@ final class SymfonyPreparation
                 'debug' => true,
                 'vendor_directory' => $vendor,
                 'php_version' => PHP_VERSION,
-                'dependencies' => self::REQUIREMENTS,
+                'dependencies' => PreparationSnapshot::REQUIREMENTS,
                 'reference_sha256' => hash('sha256', $reference),
                 'graph_sha256' => hash('sha256', $graph),
                 'inputs_sha256' => $after['sha256'],
@@ -270,11 +258,6 @@ final class SymfonyPreparation
                 fclose($lock);
             }
         }
-    }
-
-    public function vendorDirectory(string $directory): string
-    {
-        return $this->snapshot->vendorDirectory($this->inspector->root($directory));
     }
 
     private function capture(array $argv, string $root, string $destination): void

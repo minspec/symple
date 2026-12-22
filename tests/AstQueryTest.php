@@ -89,6 +89,8 @@ PHP,
 
         foreach ([
             ['language' => 'ruby'],
+            ['language' => 'yml'],
+            ['language' => 'config'],
             ['language' => 'php', 'path' => '../outside'],
             ['language' => 'php', 'limit' => 0],
         ] as $invalid) {

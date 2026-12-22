@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Preparation\ProjectPath;
 
 /**
@@ -15,10 +16,8 @@ final class EnvironmentSetup
     private readonly ApplicationFiles $files;
     private readonly SetupOwnership $ownership;
 
-    public function __construct(
-        private readonly ProjectInspector $inspector,
-        private readonly SymfonyPreparation $preparation,
-    ) {
+    public function __construct(private readonly ProjectInspector $inspector)
+    {
         $this->files = new ApplicationFiles($inspector);
         $this->ownership = new SetupOwnership($this->files);
     }
@@ -63,11 +62,6 @@ final class EnvironmentSetup
         $project = $this->files->project($directory);
 
         return $this->ownership->detach($project['root'], $project['config'], $apply);
-    }
-
-    public function dependencies(array $project): array
-    {
-        return DevelopmentDependencies::evaluate($project);
     }
 
     private function plan(
@@ -124,13 +118,13 @@ final class EnvironmentSetup
         $managed = [];
 
         if ($config->moduleEnabled('mago')) {
-            $mago = 'version = "'.SymfonyPreparation::REQUIREMENTS['carthage-software/mago'].'"'."\n"
+            $mago = 'version = "'.PreparationSnapshot::REQUIREMENTS['carthage-software/mago'].'"'."\n"
                 .'php-version = "'.$phpTarget."\"\n"
                 .'extends = '.json_encode($prepPaths['config'], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n\n"
                 ."[source]\npaths = [".$quotedPaths."]\nincludes = [".$vendor."]\n";
             $templates[$config->magoConfig] = $mago;
             $managed[$config->magoConfig] = ['kind' => 'mago'];
-            foreach ($this->preparation->configurationFiles($project['vendor'], $config->stateDir) as $path => $content) {
+            foreach (PreparationSnapshot::configurationFiles($project['vendor'], $config->stateDir) as $path => $content) {
                 $templates[$path] = $content;
             }
             $managed[$prepPaths['config']] = ['kind' => 'mago_config'];
@@ -329,7 +323,7 @@ final class EnvironmentSetup
 
     private function result(array $project, array $plan, string $mode, array $changes): array
     {
-        $dependencies = $this->dependencies($project);
+        $dependencies = DevelopmentDependencies::evaluate($project['config'], $project['installedPackages']);
         $missing = DevelopmentDependencies::missing($dependencies);
         $publicFiles = array_map(static function (array $file): array {
             unset($file['content']);

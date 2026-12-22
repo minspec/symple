@@ -13,7 +13,6 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
-use Twig\Environment as TwigEnvironment;
 use Twig\Node\BlockNode;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
@@ -73,7 +72,7 @@ final class AstQuery
         return match ($lang) {
             'php' => $this->queryPhp($root, $options),
             'twig' => $this->queryTwig($root, $options),
-            'yaml', 'yml', 'config' => $this->queryYaml($root, $options),
+            'yaml' => $this->queryYaml($root, $options),
             default => throw new \InvalidArgumentException('Unknown AST language. Use php, twig, or yaml.'),
         };
     }
@@ -85,10 +84,6 @@ final class AstQuery
      */
     private function queryPhp(string $root, array $options): array
     {
-        if (!class_exists(ParserFactory::class)) {
-            throw new \RuntimeException('nikic/php-parser is not installed in this environment.');
-        }
-
         $kind = strtolower(trim((string) ($options['kind'] ?? '')));
         if ('' !== $kind && !in_array($kind, self::VALID_PHP_KINDS, true)) {
             throw new \InvalidArgumentException('PHP AST kind must be one of: '.implode(', ', self::VALID_PHP_KINDS).'.');
@@ -566,20 +561,6 @@ final class AstQuery
      */
     private function queryTwig(string $root, array $options): array
     {
-        if (!class_exists(TwigEnvironment::class)) {
-            return [
-                'status' => 'completed',
-                'summary' => 'Twig is not installed in this Symfony application.',
-                'language' => 'twig',
-                'complete' => true,
-                'files_scanned' => 0,
-                'incomplete_files' => [],
-                'total' => 0,
-                'truncated' => false,
-                'matches' => [],
-            ];
-        }
-
         $kind = strtolower(trim((string) ($options['kind'] ?? '')));
         if ('' !== $kind && !in_array($kind, self::VALID_TWIG_KINDS, true)) {
             throw new \InvalidArgumentException('Twig AST kind must be one of: '.implode(', ', self::VALID_TWIG_KINDS).'.');

@@ -52,10 +52,8 @@ def _load_graph_payload(
     workspace_root: Path,
     *,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> tuple[
     dict[str, dict[str, Any]],
     list[dict[str, Any]],
@@ -66,22 +64,18 @@ def _load_graph_payload(
     list[dict[str, Any]],
 ]:
     root = workspace_root.resolve()
-    if generation_override is not None:
-        generation: str | None = generation_override
-    else:
-        generation = preparation_generation(
-            root,
-            trust_project_code=trust_project_code,
-            php_binary=php_binary,
-            verifier=verifier,
+    generation = preparation_generation(
+        root,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+        verifier=verifier,
+    )
+    if generation is None:
+        raise IncompleteAnalysisError(
+            "Symfony semantic graph is not prepared. Run vendor/bin/symple prepare --trust-project-code."
         )
-        if generation is None:
-            raise IncompleteAnalysisError(
-                "Symfony semantic graph is not prepared. Run vendor/bin/symple prepare --trust-project-code."
-            )
 
-    effective_state_dir = state_dir if state_dir is not None else configured_state_dir(root)
-    graph_path = root / effective_state_dir / "mago" / "symfony-graph.dev.json"
+    graph_path = root / configured_state_dir(root) / "mago" / "symfony-graph.dev.json"
     if graph_path.is_symlink() or not graph_path.is_file() or graph_path.resolve() != graph_path:
         raise IncompleteAnalysisError(
             "Prepared Symfony semantic graph is missing. Run vendor/bin/symple prepare --trust-project-code."
@@ -92,28 +86,32 @@ def _load_graph_payload(
     if (
         not isinstance(data, dict)
         or data.get("schema_version") != "1"
-        or not isinstance(data.get("nodes"), dict)
+        or data.get("environment") != "dev"
+        or not (isinstance(data.get("nodes"), dict) or data.get("nodes") == [])
         or not isinstance(data.get("edges"), list)
+        or not isinstance(data.get("sources"), dict) or not data["sources"]
+        or not isinstance(data.get("incomplete_files"), list)
+        or not isinstance(data.get("dynamic_edges"), list)
+        or data.get("graph_complete") is not (data["incomplete_files"] == [])
     ):
         raise IncompleteAnalysisError("Prepared Symfony semantic graph has an unsupported schema.")
 
-    if generation_override is None:
-        after_generation = preparation_generation(
-            root,
-            trust_project_code=trust_project_code,
-            php_binary=php_binary,
-            verifier=verifier,
+    after_generation = preparation_generation(
+        root,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+        verifier=verifier,
+    )
+    if after_generation != generation:
+        raise IncompleteAnalysisError(
+            "Symfony preparation changed during graph inspection. Repeat after preparation completes."
         )
-        if after_generation != generation:
-            raise IncompleteAnalysisError(
-                "Symfony preparation changed during graph inspection. Repeat after preparation completes."
-            )
 
-    sources = data.get("sources") if isinstance(data.get("sources"), dict) else {}
-    incomplete_files = [dict(item) for item in data.get("incomplete_files", []) if isinstance(item, dict)]
-    dynamic_edges = [dict(item) for item in data.get("dynamic_edges", []) if isinstance(item, dict)]
-    graph_complete = data["graph_complete"] if isinstance(data.get("graph_complete"), bool) else not incomplete_files
-    return data["nodes"], data["edges"], dict(sources), generation, graph_complete, incomplete_files, dynamic_edges
+    # PHP encodes an empty node map as [].
+    return (
+        data["nodes"] or {}, data["edges"], data["sources"], generation,
+        data["graph_complete"], data["incomplete_files"], data["dynamic_edges"],
+    )
 
 
 def _normalize_kind(kind: str | None) -> str:
@@ -183,18 +181,14 @@ def graph_summary(
     workspace_root: Path,
     *,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> dict[str, Any]:
     nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
-        state_dir=state_dir,
         php_binary=php_binary,
         verifier=verifier,
-        generation_override=generation_override,
     )
     counts_by_kind: dict[str, int] = {}
     for node in nodes.values():
@@ -226,10 +220,8 @@ def search_graph_nodes(
     kind: str | None = None,
     limit: int = 50,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> dict[str, Any]:
     norm_kind = _normalize_kind(kind)
     if not isinstance(limit, int) or limit < 1 or limit > 200:
@@ -237,10 +229,8 @@ def search_graph_nodes(
     nodes, _, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
-        state_dir=state_dir,
         php_binary=php_binary,
         verifier=verifier,
-        generation_override=generation_override,
     )
     needle = query.strip().lstrip("\\").lower()
     matched: list[dict[str, Any]] = []
@@ -288,10 +278,8 @@ def resolve_graph_node(
     kind: str | None = None,
     include_docs: bool = True,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> dict[str, Any]:
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Graph node query must be a non-empty semantic node ID or name.")
@@ -299,10 +287,8 @@ def resolve_graph_node(
     nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
-        state_dir=state_dir,
         php_binary=php_binary,
         verifier=verifier,
-        generation_override=generation_override,
     )
     resolved_id, related = _resolve_node_id(nodes, query, norm_kind)
     if resolved_id is None:
@@ -361,10 +347,8 @@ def traverse_graph(
     limit: int = 50,
     include_docs: bool = True,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> dict[str, Any]:
     if not isinstance(query, str) or not query.strip():
         raise ValueError(f"Graph action {action!r} requires a non-empty semantic node query.")
@@ -385,10 +369,8 @@ def traverse_graph(
     nodes, edges, sources, generation, graph_complete, incomplete_files, dynamic_edges = _load_graph_payload(
         workspace_root,
         trust_project_code=trust_project_code,
-        state_dir=state_dir,
         php_binary=php_binary,
         verifier=verifier,
-        generation_override=generation_override,
     )
     root_id, related = _resolve_node_id(nodes, query, norm_kind)
     if root_id is None:

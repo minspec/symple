@@ -93,7 +93,7 @@ final class ResolutionParityContractTest extends TestCase
 
         $fixture = (new PreparedWorkspaceFixture($this->workspace->root))
             ->writeBaseSkeleton('acme/res-parity', composerOverrides: ['autoload' => []]);
-        $fixture->publishPrepared(publishGraph: false, preparationId: str_repeat('b', 32));
+        $fixture->publishPrepared(preparationId: str_repeat('b', 32));
 
         $paths = PreparationSnapshot::pathsFor();
         $referenceSha = hash_file('sha256', $this->workspace->path($paths['reference']));

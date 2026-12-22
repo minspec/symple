@@ -160,7 +160,6 @@ final class SymfonyGraphTest extends TestCase
         $fixture = new PreparedWorkspaceFixture($this->workspace->root);
         $fixture->publishPrepared(
             container: $this->sampleContainerReference(),
-            publishGraph: true,
             routes: $this->sampleRoutes(),
             events: $this->sampleEvents(),
             messenger: $this->sampleMessenger(),
@@ -190,6 +189,29 @@ final class SymfonyGraphTest extends TestCase
         $browser = $this->driver->run('browser-diagnostics')['data']['responses'][0];
         self::assertSame('route:app_home', $browser['semanticNode']);
         self::assertSame('symbol:App\\Controller\\HomeController::index', $browser['handlerSymbol']);
+    }
+
+    public function testGraphAndIntelligenceRejectMissingOrInconsistentCompletenessMetadata(): void
+    {
+        $fixture = new PreparedWorkspaceFixture($this->workspace->root);
+        $graph = $fixture->writeBaseSkeleton()->publishPrepared();
+        foreach (['graph_complete', 'incomplete_files', 'dynamic_edges', 'sources'] as $field) {
+            $incomplete = $graph;
+            unset($incomplete[$field]);
+            $fixture->publishPrepared(explicitGraphData: $incomplete);
+            self::assertSame('incomplete', $this->driver->run('graph')['status'], $field);
+            self::assertSame('incomplete', $this->driver->run('intel')['status'], $field);
+        }
+
+        $graph['incomplete_files'][] = ['file' => 'src/Broken.php', 'kind' => 'php_ast', 'reason' => 'Syntax error'];
+        $fixture->publishPrepared(explicitGraphData: $graph);
+        self::assertSame('incomplete', $this->driver->run('graph')['status']);
+        $graph['graph_complete'] = false;
+        $fixture->publishPrepared(explicitGraphData: $graph);
+        $partial = $this->driver->run('graph');
+        self::assertSame('completed', $partial['status']);
+        self::assertFalse($partial['data']['graph_complete']);
+        self::assertSame($graph['incomplete_files'], $partial['data']['incomplete_files']);
     }
 
     public function testGraphFailsClosedOnStaleTemplateInvalidArgumentsAndTruncatesConsistently(): void
@@ -306,7 +328,6 @@ PHP,
         $this->writeApplicationSources();
         (new PreparedWorkspaceFixture($this->workspace->root))->publishPrepared(
             container: $this->sampleContainerReference(),
-            publishGraph: true,
             routes: $this->sampleRoutes(),
             events: $this->sampleEvents(),
             messenger: $this->sampleMessenger(),

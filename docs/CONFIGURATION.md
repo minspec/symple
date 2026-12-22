@@ -16,6 +16,7 @@ Install Symple as a development dependency. A clean `composer install --no-dev` 
 | `composer` | `^2.8.2` |
 | `composer-plugin-api` | `^2.1` |
 | `composer/composer` | `^2.11.4` |
+| `nikic/php-parser` | `^5.0` |
 | `symfony/ai-mate` | `^1.0.0-BETA1` |
 | `symfony/ai-mate-composer-plugin` | `^1.0.0-BETA1` |
 | `symfony/ai-monolog-mate-extension` | `^1.0.0-BETA1` |
@@ -25,6 +26,7 @@ Install Symple as a development dependency. A clean `composer install --no-dev` 
 | `symfony/maker-bundle` | `^1.68` |
 | `symfony/process` | `^7.4 \|\| ^8.0` |
 | `symfony/yaml` | `^7.4 \|\| ^8.0` |
+| `twig/twig` | `^3.32.1` |
 
 `minspec/symple` declares the executables `symple`, `symple-mago`, `symple-browser`. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 
@@ -93,7 +95,7 @@ The launcher uses these local image tags by default. Set `SYMPLE_MAGO_IMAGE` on 
 | Provider | Default image |
 | --- | --- |
 | Mago CLI | `symple-mago-cli:1.61.0-php8.6.1` |
-| Serena | `symple-mago-serena:1.61.0-46f5dca-16` |
+| Serena | `symple-mago-serena:1.61.0-46f5dca-17` |
 
 Run `vendor/bin/symple-mago image cli` or `vendor/bin/symple-mago image serena` to see the selection on your host.
 See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.

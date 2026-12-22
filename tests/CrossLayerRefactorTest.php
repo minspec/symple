@@ -35,9 +35,10 @@ final class CrossLayerRefactorTest extends TestCase
         $this->workspace->writeFiles([
             'src/Controller/OrderController.php' => "<?php\nnamespace App\\Controller;\nuse Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nfinal class OrderController extends AbstractController { #[Route('/checkout', name: 'order_checkout')] public function checkout(): Response { \$url = \$this->generateUrl('order_checkout'); return \$this->redirectToRoute(\"order_checkout\"); } }\n",
             'tests/OrderControllerTest.php' => "<?php\nnamespace App\\Tests;\nuse Symfony\\Component\\Routing\\Generator\\UrlGeneratorInterface;\nfinal class OrderControllerTest { public function run(UrlGeneratorInterface \$r): string { return \$r->generate('order_checkout'); } }\n",
+            'src/Controller/OldRoute.php' => "<?php\nuse Symfony\\Component\\Routing\\Annotation\\Route;\n#[Route('/old', name: 'order_checkout')] final class OldRoute {}\n",
             'src/Report/ReportGenerator.php' => "<?php\nnamespace App\\Report;\nfinal class ReportGenerator { public function generate(string \$k): string { return \$k; } }\n",
             'src/Report/BillingReport.php' => "<?php\nnamespace App\\Report;\nfinal class BillingReport { public function renderReport(ReportGenerator \$r): string { return \$r->generate('order_checkout'); } }\n",
-            'templates/order/nav.html.twig' => "{# path('order_checkout') must never be rewritten inside comments #}\n<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n<a href=\"{{ url(\"order_checkout\", {ref: 1}) }}\">Full URL</a>\n{% if label == 'order_checkout' %}{{ path('order_checkout') }}{% endif %}\n",
+            'templates/order/nav.html.twig' => "{# path('order_checkout') must never be rewritten inside comments #}\n<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n<a href=\"{{ url(\"order_checkout\", {ref: 1}) }}\">Full URL</a>\n{% if label is available_to_user and label == 'order_checkout' %}{{ path('order_checkout') }}{% endif %}\n",
             'config/routes.yaml' => "order_checkout:\n    path: /legacy-checkout\n    controller: App\\Controller\\OrderController::checkout\n",
             'README.md' => "# Orders\n\nPrimary route `route:order_checkout` (also `order_checkout`) handles payment.\nPlain prose mentioning order_checkout stays untouched.\n\n```sh\necho order_checkout\n```\n",
         ]);
@@ -63,10 +64,12 @@ final class CrossLayerRefactorTest extends TestCase
         self::assertStringContainsString("generate('billing_checkout')", (string) file_get_contents($this->workspace->path('tests/OrderControllerTest.php')));
         self::assertStringNotContainsString('billing_checkout', (string) file_get_contents($this->workspace->path('src/Report/BillingReport.php')));
 
+        self::assertStringNotContainsString('billing_checkout', (string) file_get_contents($this->workspace->path('src/Controller/OldRoute.php')));
+
         $twigAfter = (string) file_get_contents($this->workspace->path('templates/order/nav.html.twig'));
         self::assertStringContainsString("{# path('order_checkout')", $twigAfter);
         self::assertStringContainsString("{{ path('billing_checkout') }}", $twigAfter);
-        self::assertStringContainsString("{% if label == 'order_checkout' %}{{ path('billing_checkout') }}{% endif %}", $twigAfter);
+        self::assertStringContainsString("{% if label is available_to_user and label == 'order_checkout' %}{{ path('billing_checkout') }}{% endif %}", $twigAfter);
         self::assertStringStartsWith("billing_checkout:\n", (string) file_get_contents($this->workspace->path('config/routes.yaml')));
 
         $mdAfter = (string) file_get_contents($this->workspace->path('README.md'));

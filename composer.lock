@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e3f84004d79337ddd76a1043970cc319",
+    "content-hash": "db00e8b84879a1238f9a67f4feb49421",
     "packages": [
         {
             "name": "byte-kitsune/mago-symfony-wiring",

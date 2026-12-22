@@ -6,27 +6,12 @@ import os
 from pathlib import Path
 import sys
 
-try:
-    import symple_php_domain.container as container_domain
-    import symple_php_domain.freshness as freshness
-    import symple_serena_backend
-except ModuleNotFoundError:
-    _PROVIDER_DIR = Path(__file__).resolve().parent
-    for _candidate in (_PROVIDER_DIR / "domain" / "src", _PROVIDER_DIR / "backend" / "src"):
-        if _candidate.is_dir() and str(_candidate) not in sys.path:
-            sys.path.insert(0, str(_candidate))
-    import symple_php_domain.container as container_domain
-    import symple_php_domain.freshness as freshness
-    import symple_serena_backend
+from symple_php_domain.container import allow_regex_search, configured_state_dir
+from symple_php_domain.freshness import PROJECT, TRUST_REQUIRED, authorize_project_code
+from symple_serena_backend import BACKEND_KEY, COMPOSITE_SERVER_KEY
 
 
-PROJECT = Path("/app")
 STATE = Path("/state")
-PHP_BINARY = freshness.PHP_BINARY
-PREPARATION_VERIFIER = Path(__file__).resolve().with_name("verify-preparation.php")
-TRUST_REQUIRED = freshness.TRUST_REQUIRED
-BACKEND_KEY = symple_serena_backend.BACKEND_KEY
-LANGUAGE_SERVER_KEY = symple_serena_backend.COMPOSITE_SERVER_KEY
 INCLUDED_APIS = [
     "lsp.restart_language_server",
     "lsp.get_diagnostics_for_file",
@@ -76,36 +61,14 @@ EXCLUDED_REGEX_APIS = [
 ]
 
 
-def allow_regex_search(project=PROJECT):
-    return container_domain.allow_regex_search(Path(project))
-
-
-def configured_excluded_apis(project=PROJECT):
+def configured_excluded_apis(project):
     return [] if allow_regex_search(project) else list(EXCLUDED_REGEX_APIS)
-
-
-def require_project_trust(trust_project_code):
-    freshness.require_project_trust(trust_project_code)
-
-
-def preparation_generation(project=PROJECT, *, trust_project_code=False):
-    """Verify prepared artifacts using provider-owned code without loading application PHP."""
-    return freshness.preparation_generation(
-        project,
-        trust_project_code=trust_project_code,
-        php_binary=PHP_BINARY,
-        verifier=PREPARATION_VERIFIER,
-    )
 
 
 def write_json(path, value):
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(value, indent=2) + "\n")
     temporary.replace(path)
-
-
-def configured_state_dir(project=PROJECT):
-    return container_domain.configured_state_dir(Path(project))
 
 
 def main():
@@ -128,8 +91,10 @@ def main():
         except BlockingIOError:
             print("Another Serena session is using this application's provider state. Close it before reconnecting.", file=sys.stderr)
             raise SystemExit(2) from None
-        freshness.authorize_project_code(trust_project_code=args.trust_project_code)
-        symple_serena_backend.verify_registered_backend()
+        authorize_project_code(trust_project_code=args.trust_project_code)
+        from symple_serena_backend.backend import verify_registered_backend
+
+        verify_registered_backend()
         write_json(home / "serena_config.yml", {
             "projects": [],
             "trusted_project_path_patterns": [],
@@ -144,7 +109,7 @@ def main():
         write_json(project / "project.yml", {
             "project_name": "application",
             "language_backend": BACKEND_KEY,
-            "language_servers": [LANGUAGE_SERVER_KEY],
+            "language_servers": [COMPOSITE_SERVER_KEY],
             "read_only": False,
             "ignored_paths": ignored_paths,
             "included_apis": list(INCLUDED_APIS),

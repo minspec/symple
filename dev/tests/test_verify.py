@@ -9,10 +9,16 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "resources/mago/serena/verify.py"
+DOMAIN_SRC = SCRIPT.parent / "domain/src"
+if str(DOMAIN_SRC) not in sys.path:
+    sys.path.insert(0, str(DOMAIN_SRC))
+
+from symple_php_domain import freshness  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("symple_verify", SCRIPT)
 verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
@@ -27,7 +33,9 @@ class VerificationTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        (self.root / "composer.json").write_text(json.dumps({"config": {"bin-dir": "./tools"}}))
+        (self.root / "composer.json").write_text(json.dumps({
+            "config": {"bin-dir": "./tools"}, "extra": {"symple": {"state-dir": "state"}},
+        }))
         (self.root / "tools").mkdir()
         (self.root / "tools/symple-mago").touch()
         (self.root / "Example.php").touch()
@@ -35,14 +43,13 @@ class VerificationTest(unittest.TestCase):
         (self.root / "state").mkdir()
         (self.root / "state/setup-ownership.json").write_text(json.dumps({"meta": {"state/mcp.json": {"server_name": "local"}}}))
         self.binding("/host")
-        self.provider = SimpleNamespace(PROJECT=self.root, configured_state_dir=lambda _: "state",
-                                        preparation_generation=lambda **_: "generation")
+        self.enterContext(patch.object(freshness, "PROJECT", self.root))
+        self.generation = self.enterContext(patch.object(freshness, "preparation_generation", return_value="generation"))
         self.client = AsyncMock()
         self.client.__aenter__.return_value = self.client
         self.streams = AsyncMock()
         self.streams.__aenter__.return_value = ()
         self.modules = {
-            "start": self.provider,
             "mcp": SimpleNamespace(ClientSession=lambda: self.client, StdioServerParameters=SimpleNamespace),
             "mcp.client.stdio": SimpleNamespace(stdio_client=lambda *args, **kwargs: self.streams),
         }
@@ -58,7 +65,7 @@ class VerificationTest(unittest.TestCase):
         output = io.StringIO()
         self.client.call_tool = AsyncMock(side_effect=responses)
         config = SimpleNamespace(stdout=json.dumps(self.worker))
-        with patch.dict(sys.modules, self.modules), patch.object(sys, "path", sys.path.copy()), \
+        with patch.dict(sys.modules, self.modules), \
                 patch.object(subprocess, "run", side_effect=[config, worker_result]), redirect_stdout(output):
             status = verify.main(["--trust-project-code", "/host", "mago.toml", "Example.php", "Example/run"])
         self.assertEqual(2, status)
@@ -72,16 +79,18 @@ class VerificationTest(unittest.TestCase):
         checks = self.report()
         self.assertEqual("failed", checks["binding"])
         self.assertEqual("not_run", checks["analyzer"])
+        self.generation.assert_not_called()
         self.client.initialize.assert_not_called()
 
     def test_worker_failure_stops_before_lookup(self):
         checks = self.report(worker_result=subprocess.CalledProcessError(1, "internal details"))
+        self.generation.assert_called_once_with(self.root, trust_project_code=True)
         self.assertEqual("fresh", checks["symfony_wiring"])
         self.assertEqual("failed", checks["analyzer"])
         self.assertEqual("not_run", checks["symbol"])
 
     def test_refresh_during_a_successful_lookup_invalidates_the_result(self):
-        self.provider.preparation_generation = Mock(side_effect=["initial", "changed"])
+        self.generation.side_effect = ["initial", "changed"]
         resolved = response('[{"kind":"Method","name_path":"App/Example/run","relative_path":"Example.php"}]')
         checks = self.report(self.active, self.overview, resolved)
         self.assertEqual("stale_or_unavailable", checks["symfony_wiring"])
