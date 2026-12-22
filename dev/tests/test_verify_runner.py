@@ -5,7 +5,6 @@ import importlib.util
 import io
 import json
 from pathlib import Path
-import shutil
 import sys
 import tarfile
 import tempfile
@@ -17,6 +16,8 @@ if str(DEV_DIR) not in sys.path:
     sys.path.insert(0, str(DEV_DIR))
 
 from harness import archive as archive_mod  # noqa: E402
+from harness.consumer import _check_mate_versions  # noqa: E402
+from harness.runtime import operation_result  # noqa: E402
 from testkit import bloat as bloat_mod  # noqa: E402
 from testkit import inventory as inventory_mod  # noqa: E402
 
@@ -83,6 +84,32 @@ class VerifyAndTestkitTest(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 archive_mod.check_archive(sym_tar, "HEAD")
             self.assertIn("regular files", str(ctx.exception))
+
+    def test_consumer_requires_all_current_mate_packages(self):
+        required = json.loads((REPO_ROOT / "composer.json").read_text())["require"]
+        packages = {name: "v1.0.0-BETA1" for name in required if name.startswith("symfony/ai-")}
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            installed = app / "vendor/composer/installed.json"
+            installed.parent.mkdir(parents=True)
+
+            def check(versions):
+                installed.write_text(json.dumps({"packages": [{"name": k, "version": v} for k, v in versions.items()]}))
+                _check_mate_versions(app)
+
+            check(packages)
+            for name in packages:
+                with self.subTest(package=name), self.assertRaises(RuntimeError):
+                    check(packages | {name: "v2.0.0"})
+            with self.assertRaises(RuntimeError):
+                check({})
+
+    def test_mate_operation_must_be_in_the_untrusted_data_envelope(self):
+        result = {"operation": "inspect", "status": "completed"}
+        self.assertEqual(result, operation_result(json.dumps({"untrusted_data": result}), "inspect"))
+        for payload in (result, {"nested": result}, {"untrusted_data": {"operation": "setup", "data": result}}):
+            with self.subTest(payload=payload), self.assertRaises(RuntimeError):
+                operation_result(json.dumps(payload), "inspect")
 
     def test_audit_uv_lock_parses_real_serena_lockfile(self):
         audit_mod = _load_tool("tools/audit-uv-lock.py", "audit_uv_lock")
