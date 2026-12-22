@@ -5,7 +5,7 @@
     "hero_title": "minspec/symple",
     "title": "Mago, Serena, Headless Browser & Mate Tooling for Symfony",
     "description": "Configurable Symfony Composer dev plugin providing Mago static analysis, Serena PHP navigation, headless browser diagnostics, and Symfony AI Mate tooling.",
-    "hero_lead": "Symple is a standalone Composer plugin for Symfony 7.4 and 8.x. Analyze PHP with Mago, navigate code with Serena and match browser requests to Symfony profiles. Start with the CLI or connect Symfony AI Mate.",
+    "hero_lead": "Symple is a standalone Composer plugin for Symfony 8.3.x. Analyze PHP with Mago, navigate code with Serena and match browser requests to Symfony profiles. Start with the CLI or connect Symfony AI Mate.",
     "og_image_alt": "minspec/symple — Mago, Serena, and Browser Diagnostics for Symfony",
     "repository": "https://github.com/minspec/symple",
     "packagist": "https://packagist.org/packages/minspec/symple",
@@ -14,8 +14,8 @@
     "programming_languages": ["PHP", "Shell", "Python", "JavaScript"],
     "keywords": "minspec/symple, Symfony, Mago static analysis, Serena MCP, Symfony AI Mate, headless browser diagnostics, Playwright, Composer plugin",
     "badges": [
-        "PHP 8.4+",
-        "Symfony 7.4 / 8.x",
+        "PHP 8.4.1+",
+        "Symfony 8.3.x",
         "Automatic setup",
         "MIT License"
     ],
@@ -33,9 +33,9 @@
         { "label": "Configuration reference", "slug": "configuration", "secondary": true }
     ],
     "install": {
-        "heading": "Install in a fresh Symfony Flex application",
-        "intro": "Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
-        "command": "composer require symfony/twig-bundle symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'",
+        "heading": "Install in a Symfony 8.3 Flex application",
+        "intro": "Use the 8.3 development skeleton with PHP 8.4.1 or later. Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
+        "command": "composer require 'symfony/twig-bundle:8.3.*' symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev minspec/symple",
         "followup": "Review the changes and run `vendor/bin/symple inspect --format=json`. With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly. The install guide covers manual setup and Symfony Docker."
     },
     "at_a_glance": {
@@ -43,7 +43,7 @@
         "intro": "Every managed path, provider, MCP binding, and module toggle is configurable through `extra.symple` in your application's `composer.json`.",
         "items": [
             { "term": "Package", "value": "`minspec/symple` (`type: composer-plugin`)" },
-            { "term": "PHP & Symfony", "value": "PHP 8.4+, Symfony 7.4 LTS or 8.x" },
+            { "term": "PHP & Symfony", "value": "PHP 8.4.1+, Symfony 8.3.x" },
             { "term": "Executables", "value": "`vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`" },
             { "term": "Mate tools", "value": "`symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_intel`, `symple_refactor`, `symple_graph`, `symple_docs`, `symple_ast`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`" },
             { "term": "Mate skills", "value": "`mate-symple-setup`, `mate-symple-build`, `mate-symple-verify`" }

@@ -16,7 +16,7 @@ if str(DEV_DIR) not in sys.path:
     sys.path.insert(0, str(DEV_DIR))
 
 from harness import archive as archive_mod  # noqa: E402
-from harness.consumer import _check_mate_versions  # noqa: E402
+from harness.consumer import _check_consumer_versions  # noqa: E402
 from harness.runtime import operation_result  # noqa: E402
 from testkit import bloat as bloat_mod  # noqa: E402
 from testkit import inventory as inventory_mod  # noqa: E402
@@ -85,24 +85,32 @@ class VerifyAndTestkitTest(unittest.TestCase):
                 archive_mod.check_archive(sym_tar, "HEAD")
             self.assertIn("regular files", str(ctx.exception))
 
-    def test_consumer_requires_all_current_mate_packages(self):
+    def test_consumer_requires_current_symfony_and_mate_packages(self):
         required = json.loads((REPO_ROOT / "composer.json").read_text())["require"]
-        packages = {name: "v1.0.0-BETA1" for name in required if name.startswith("symfony/ai-")}
+        mate = {name: "v1.0.0-BETA1" for name in required if name.startswith("symfony/ai-")}
+        runtime = json.loads((REPO_ROOT / "dev/app/composer.json").read_text())["require"]
+        production = {name: "v8.3.0" for name in runtime if name.startswith("symfony/")}
+        packages = production | {"symfony/process": "8.3.x-dev"} | mate
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp)
             installed = app / "vendor/composer/installed.json"
             installed.parent.mkdir(parents=True)
 
-            def check(versions):
+            def check(versions, *, no_dev=False):
                 installed.write_text(json.dumps({"packages": [{"name": k, "version": v} for k, v in versions.items()]}))
-                _check_mate_versions(app)
+                _check_consumer_versions(app, production=no_dev)
 
             check(packages)
+            check(production, no_dev=True)
             for name in packages:
-                with self.subTest(package=name), self.assertRaises(RuntimeError):
-                    check(packages | {name: "v2.0.0"})
+                invalid = ["v2.0.0"] if name in mate else ["v8.2.2", "8.4.x-dev"]
+                for version in invalid:
+                    with self.subTest(package=name, version=version), self.assertRaises(RuntimeError):
+                        check(packages | {name: version})
             with self.assertRaises(RuntimeError):
-                check({})
+                check(production)
+            with self.assertRaises(RuntimeError):
+                check(production | {"symfony/framework-bundle": "v8.2.2"}, no_dev=True)
 
     def test_mate_operation_must_be_in_the_untrusted_data_envelope(self):
         result = {"operation": "inspect", "status": "completed"}

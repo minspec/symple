@@ -30,9 +30,9 @@ final class EnvironmentSetupTest extends TestCase
             'AGENTS.md' => "# Application guidance\n\nKeep this application's decisions.\n",
         ])->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.1'],
+            'require' => ['php' => '>=8.4.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['minspec/symple' => '^0.2'],
-        ])->writeInstalledPackages(['symfony/framework-bundle' => 'v8.1.0']);
+        ])->writeInstalledPackages(['symfony/framework-bundle' => '8.3.x-dev']);
         $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
@@ -106,7 +106,7 @@ final class EnvironmentSetupTest extends TestCase
     public function testCustomPathsDisabledModulesCustomClientAndBrowserBridgeRelativeSpecifiers(): void
     {
         $this->workspace->writeJson('composer.json', [
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
+            'require' => ['php' => '>=8.4.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'extra' => [
                 'symple' => [
                     'state-dir' => '.dev-tools',
@@ -139,7 +139,7 @@ final class EnvironmentSetupTest extends TestCase
         // Root-level and nested browser bridges compute exact relative ESM specifiers.
         foreach (['browser.mjs' => './vendor/', 'tests/e2e/browser.mjs' => '../../vendor/'] as $bridge => $prefix) {
             $this->workspace->writeJson('composer.json', [
-                'require' => ['php' => '^8.4'],
+                'require' => ['php' => '>=8.4.1'],
                 'extra' => ['symple' => ['browser-bridge' => $bridge]],
             ]);
             self::assertSame('completed', $this->driver->run('setup', ['apply' => true])['status']);
@@ -279,7 +279,7 @@ final class EnvironmentSetupTest extends TestCase
         $host = '/host/projects/consumer with spaces';
         $this->workspace->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '^8.4'],
+            'require' => ['php' => '>=8.4.1'],
             'config' => ['bin-dir' => 'tools/bin', 'platform' => ['php' => '8.5.4']],
             'extra' => ['symfony' => ['root-dir' => 'app'], 'config-dir' => 'settings'],
         ]);
@@ -351,7 +351,7 @@ final class EnvironmentSetupTest extends TestCase
         // DebugBundle installation vs native console probe are independent observations.
         $this->workspace->write('bin/console', "<?php if (['help', 'server:dump'] === array_slice(\$argv, 1, 2)) { exit((int) file_get_contents(__DIR__.'/debug-exit')); } echo '{\"commands\":[]}';\n");
         $this->workspace->write('bin/debug-exit', '0');
-        $this->workspace->writeInstalledPackages(['symfony/debug-bundle' => 'v8.1.1']);
+        $this->workspace->writeInstalledPackages(['symfony/debug-bundle' => '8.3.x-dev']);
 
         self::assertSame('not_probed', $this->driver->cli('environment')[1]['data']['capabilities']['debug']['observed']);
         self::assertSame('command_available', $this->driver->cli('environment', ['--probe' => true, '--trust-project-code' => true])[1]['data']['capabilities']['debug']['observed']);

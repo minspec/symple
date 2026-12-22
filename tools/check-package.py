@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_fresh_scenario(temporary / "fresh", candidate, revision)
                 discard(temporary / "fresh")
             if "paths" in selected:
-                run_paths_scenario(temporary / "custom-paths", candidate)
+                run_paths_scenario(temporary / "custom-paths", candidate, revision)
                 discard(temporary / "custom-paths")
             if "flex" in selected:
                 run_flex_scenario(temporary / "flex-consumer", candidate)

@@ -74,7 +74,7 @@ final class ApplicationIntelligenceTest extends TestCase
         $briefing = $this->driver->run('intel', ['action' => 'briefing']);
         self::assertSame('completed', $briefing['status']);
         self::assertTrue($briefing['data']['complete']);
-        self::assertSame('8.0.5', $briefing['data']['ecosystem']['symfony_version']);
+        self::assertSame('8.3.x-dev', $briefing['data']['ecosystem']['symfony_version']);
         self::assertStringNotContainsString('ai-mate-composer-plugin', implode(' ', $briefing['data']['ecosystem']['advisories']));
         self::assertNotEmpty($briefing['data']['domains']);
         self::assertNotEmpty($briefing['data']['keystones']);
@@ -352,9 +352,9 @@ PHP,
     private function writeInstalledPackages(bool $workerMode): void
     {
         $extra = [
-            ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/security-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ['name' => 'symfony/framework-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/security-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/twig-bundle', 'version' => '8.3.x-dev'],
             ['name' => 'symfony/ai-mate-composer-plugin', 'version' => '1.0.0-BETA1'],
             ['name' => 'doctrine/orm', 'version' => '3.3.0'],
         ];

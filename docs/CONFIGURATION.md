@@ -5,12 +5,12 @@
 **To opt out of automatic setup**, run `composer config --json extra.symple.auto-setup false` in the application before installing or upgrading.
 Otherwise development installs and updates can create Symple configuration and initialize Mate. Discovery can change skills and project instructions.
 
-Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
+Follow the [installation guide](../README.md#install) for Symfony development builds, runtime bundles and plugin decisions.
 Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
 | Direct requirement | Constraint |
 | --- | --- |
-| `php` | `>=8.4` |
+| `php` | `>=8.4.1` |
 | `byte-kitsune/mago-symfony-wiring` | `1.3.2` |
 | `carthage-software/mago` | `1.61.0` |
 | `composer` | `^2.8.2` |
@@ -21,11 +21,13 @@ Install Symple as a development dependency. A clean `composer install --no-dev` 
 | `symfony/ai-mate-composer-plugin` | `^1.0.0-BETA1` |
 | `symfony/ai-monolog-mate-extension` | `^1.0.0-BETA1` |
 | `symfony/ai-symfony-mate-extension` | `^1.0.0-BETA1` |
-| `symfony/console` | `^7.4 \|\| ^8.0` |
+| `symfony/console` | `8.3.*@dev` |
 | `symfony/debug-pack` | `^1.1` |
+| `symfony/framework-bundle` | `8.3.*@dev` |
+| `symfony/http-kernel` | `8.3.*@dev` |
 | `symfony/maker-bundle` | `^1.68` |
-| `symfony/process` | `^7.4 \|\| ^8.0` |
-| `symfony/yaml` | `^7.4 \|\| ^8.0` |
+| `symfony/process` | `8.3.*@dev` |
+| `symfony/yaml` | `8.3.*@dev` |
 | `twig/twig` | `^3.32.1` |
 
 `minspec/symple` declares the executables `symple`, `symple-mago`, `symple-browser`. Composer exposes them in your application's binary directory, normally `vendor/bin`.

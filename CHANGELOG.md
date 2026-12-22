@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Symple now targets Symfony 8.3.x and requires PHP 8.4.1 or later. Use the 8.3
+  development skeleton or configure your Flex application to allow 8.3 development
+  builds. See the [installation guide](README.md#install).
+
 ### Removed
 
 - Use `docs section` and `ast yaml`. The `read-section` action and the `yml` and

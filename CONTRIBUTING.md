@@ -1,13 +1,34 @@
 # Contributing to `minspec/symple`
 
-Thank you for contributing to `minspec/symple`. This guide explains the repository layout,
-local setup, verification commands, attribution policy, and release workflow.
+## Who we build for
+
+Symple helps developers start new Symfony projects. During pre-1.0 development, move quickly to
+new PHP and Symfony releases. Use prereleases when they simplify a workflow or let us test an
+upcoming framework change early. Drop the previous target and remove its workarounds in the same
+change. If an older path still serves a current project, explain the use case in the pull request.
+
+Breaking changes are welcome. Describe what users need to change and test the new path from a
+clean install. Keep project files, user choices, and execution permissions safe across updates
+and removal.
+
+## Current Symfony target
+
+Target **Symfony 8.3.x only**. Composer resolves `8.3.*@dev` to the development branch until
+8.3 tags become available. The constraint also accepts future 8.3 releases. The application
+controls Composer stability. The Symfony 8.3 Flex skeleton allows development versions, prefers
+stable packages and limits framework components to `8.3.*`.
+
+When advancing the target, update the package, consumer fixture and website manifests and locks
+together. Check the actual framework and kernel versions. Flex controls the release line in a Flex
+app. For non-Flex lock updates, use Composer's `--with` option for transitive framework components
+that would otherwise resolve to older stable tags. Keep independently versioned packages such as
+Mate, MakerBundle and the polyfills on their own release lines.
 
 ## Setup
 
 Requirements:
 
-- PHP `>= 8.4` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
+- PHP `>= 8.4.1` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
 - Composer `>= 2.8.2`
 - Python `>= 3.12` (for unified verification CLI, harness, archive, and attribution checks)
 - `tmux` (optional, only for local `tools/verify.py consumer --tmux` sessions)
@@ -39,6 +60,13 @@ composer install
 Keep the package usable on its own in a Symfony application. Put application fixtures and acceptance checks in
 `dev/`. The GitHub language chart excludes the development harness, tests, CI and release tools, and website.
 Shipped provider scripts under `resources/` still count.
+
+### Application boundaries
+
+Keep managed paths, modules and provider settings configurable through `extra.symple`.
+Honor `auto-setup: false` before any automatic setup or discovery. Manual writes require
+`setup --apply` and running application PHP through a provider requires `--trust-project-code`.
+The [operations guide](OPERATIONS.md) covers the commands and permissions.
 
 ## Exact provider pins
 
@@ -89,10 +117,14 @@ python3 tools/verify.py inventory --markdown
 python3 tools/verify.py calibrate
 ```
 
-See [dev/README.md](dev/README.md) and [dev/AGENTS.md](dev/AGENTS.md) for the standalone consumer stack.
+Run the fast suite again after committing so the archive and attribution checks inspect the
+proposed commit. Report failures and skipped checks in the pull request. See the
+[development guide](dev/README.md) for the standalone consumer stack.
 
 ## Commits and pull requests
 
+- Use an isolated worktree on shared machines. Leave other checkouts and running servers alone.
+- Keep credentials, local dependencies and generated runtime files out of commits.
 - Use feature branches named `type/short-topic` (lower-kebab-case) targeting `main`.
 - Commit messages and PR titles follow `type(scope): verb and outcome` (optional scope, at most 72 characters).
 - Keep scripts and workflows compatible with both 40-character SHA-1 and 64-character SHA-256 Git commit hashes.

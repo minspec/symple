@@ -36,10 +36,29 @@ final class DevelopmentDependenciesTest extends TestCase
         self::assertTrue($rows['symfony/ai-monolog-mate-extension']['compatible']);
     }
 
+    public static function symfonyVersions(): iterable
+    {
+        yield 'current development branch' => ['8.3.x-dev', true];
+        yield 'release in the target minor' => ['v8.3.0', true];
+        yield 'previous stable tag' => ['v8.2.0', false];
+        yield 'previous development branch' => ['8.2.x-dev', false];
+        yield 'next development branch' => ['8.4.x-dev', false];
+    }
+
+    #[DataProvider('symfonyVersions')]
+    public function testDirectSymfonyComponentsOnlyAcceptTheSupportedMinor(string $version, bool $compatible): void
+    {
+        $components = ['symfony/console', 'symfony/framework-bundle', 'symfony/http-kernel', 'symfony/process', 'symfony/yaml'];
+        $rows = $this->evaluate(array_map(static fn (string $name): array => ['name' => $name, 'version' => $version], $components));
+        foreach ($components as $name) {
+            self::assertSame($compatible, $rows[$name]['compatible'], $name);
+        }
+    }
+
     public static function debuggingPackages(): iterable
     {
-        $profiler = ['symfony/web-profiler-bundle' => 'v8.1.3', 'symfony/stopwatch' => 'v7.4.2'];
-        $debug = ['symfony/debug-bundle' => 'v8.1.1', 'symfony/monolog-bundle' => 'v4.0.0'];
+        $profiler = ['symfony/web-profiler-bundle' => '8.3.x-dev', 'symfony/stopwatch' => '8.3.x-dev'];
+        $debug = ['symfony/debug-bundle' => '8.3.x-dev', 'symfony/monolog-bundle' => 'v4.0.0'];
 
         yield 'fresh application' => [[], null, null];
         yield 'both named packs installed' => [['symfony/debug-pack' => 'v1.1.0', 'symfony/profiler-pack' => 'v1.0.6'] + $debug + $profiler, 'installed_package', 'installed_package'];
@@ -47,8 +66,8 @@ final class DevelopmentDependenciesTest extends TestCase
         yield 'only outer pack unpacked' => [$debug + ['symfony/profiler-pack' => 'v1.0.6'] + $profiler, 'installed_components', 'installed_package'];
         yield 'profiler only' => [$profiler, null, 'installed_components'];
         yield 'debug bundles without profiler' => [$debug, null, null];
-        yield 'missing Stopwatch' => [$debug + ['symfony/web-profiler-bundle' => 'v8.1.3'], null, null];
-        yield 'missing WebProfilerBundle' => [$debug + ['symfony/stopwatch' => 'v7.4.2'], null, null];
+        yield 'missing Stopwatch' => [$debug + ['symfony/web-profiler-bundle' => '8.3.x-dev'], null, null];
+        yield 'missing WebProfilerBundle' => [$debug + ['symfony/stopwatch' => '8.3.x-dev'], null, null];
         yield 'incompatible Monolog 2.x' => [['symfony/monolog-bundle' => 'v2.12.1'] + $debug + $profiler, null, 'installed_components'];
         yield 'supported Monolog 3.x' => [['symfony/monolog-bundle' => 'v3.11.1'] + $debug + $profiler, 'installed_components', 'installed_components'];
     }
@@ -91,7 +110,7 @@ final class DevelopmentDependenciesTest extends TestCase
     public function testUsesInstalledComposerReplaceAndProvideLinks(string $link, string $version, string $constraint, bool $installed, bool $compatible): void
     {
         $provider = ['name' => 'example/monolog-bundle', 'version' => $version, $link => ['symfony/monolog-bundle' => $constraint]];
-        $pkgs = [['name' => 'symfony/debug-bundle', 'version' => 'v8.1.1'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
+        $pkgs = [['name' => 'symfony/debug-bundle', 'version' => '8.3.x-dev'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
         if ($installed) {
             $pkgs[] = $provider;
         }
@@ -112,7 +131,7 @@ final class DevelopmentDependenciesTest extends TestCase
         $fork = ['name' => 'example/monolog-fork', 'version' => 'dev-main', 'replace' => ['symfony/monolog-bundle' => 'self.version']];
         $alias = ['package' => $fork['name'], 'version' => 'dev-main', 'alias' => '4.0.0', 'alias_normalized' => '4.0.0.0'];
         $rows = $this->evaluate(
-            [['name' => 'symfony/debug-bundle', 'version' => 'v8.1.1'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6'], $fork],
+            [['name' => 'symfony/debug-bundle', 'version' => '8.3.x-dev'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6'], $fork],
             ['packages' => [], 'packages-dev' => [$fork], 'aliases' => [$alias]],
         );
         $monolog = array_column($rows['symfony/debug-pack']['components'], null, 'package')['symfony/monolog-bundle'];
@@ -120,12 +139,12 @@ final class DevelopmentDependenciesTest extends TestCase
         self::assertSame('4.0.0', $monolog['provider']['matched_alias']);
 
         // 2. Root application replace/provide requires synchronized lock content-hash.
-        $baseManifest = ['name' => 'example/consumer', 'require' => ['php' => '^8.4']];
+        $baseManifest = ['name' => 'example/consumer', 'require' => ['php' => '>=8.4.1']];
         foreach (['replace' => '4.1.0', 'provide' => '^4.1'] as $link => $constraint) {
             $manifest = $baseManifest + [$link => ['symfony/monolog-bundle' => $constraint]];
             $encoded = json_encode($manifest, JSON_THROW_ON_ERROR);
             $staleEncoded = json_encode($baseManifest, JSON_THROW_ON_ERROR);
-            $installed = [['name' => 'symfony/debug-bundle', 'version' => 'v8.1.1'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
+            $installed = [['name' => 'symfony/debug-bundle', 'version' => '8.3.x-dev'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
 
             $synced = $this->evaluate($installed, ['content-hash' => Locker::getContentHash($encoded), 'packages' => [], 'packages-dev' => $installed], $manifest);
             self::assertTrue($synced['symfony/debug-pack']['compatible']);
@@ -139,7 +158,7 @@ final class DevelopmentDependenciesTest extends TestCase
         $components = ['symfony/debug-bundle', 'symfony/web-profiler-bundle', 'symfony/stopwatch'];
         $agg = $this->evaluate([
             ['name' => 'symfony/monolog-bundle', 'version' => 'v4.1.0'],
-            ['name' => 'symfony/symfony', 'version' => 'v8.1.0', 'replace' => array_fill_keys($components, 'self.version')],
+            ['name' => 'symfony/symfony', 'version' => '8.3.x-dev', 'replace' => array_fill_keys($components, 'self.version')],
         ]);
         self::assertSame('installed_components', $agg['symfony/debug-pack']['satisfied_by']);
         self::assertSame('installed_components', $agg['symfony/profiler-pack']['satisfied_by']);
@@ -163,7 +182,7 @@ final class DevelopmentDependenciesTest extends TestCase
     #[DataProvider('monologAliases')]
     public function testUsesOnlyAliasesOfInstalledMonologBundle(?array $monolog, array $aliases, ?string $expectedAlias): void
     {
-        $pkgs = [['name' => 'symfony/debug-bundle', 'version' => 'v8.1.1'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
+        $pkgs = [['name' => 'symfony/debug-bundle', 'version' => '8.3.x-dev'], ['name' => 'symfony/profiler-pack', 'version' => 'v1.0.6']];
         if (null !== $monolog) {
             $pkgs[] = $monolog;
         }

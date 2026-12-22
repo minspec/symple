@@ -298,8 +298,8 @@ PHP;
         $twig = "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n";
 
         $this->writeBaseSkeleton($name, [
-            ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ['name' => 'symfony/framework-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/twig-bundle', 'version' => '8.3.x-dev'],
         ])
             ->writeFiles([
                 'src/Controller/OrderController.php' => $diskController,

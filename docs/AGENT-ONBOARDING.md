@@ -19,8 +19,8 @@ running PHP service **before** installing Symple.
 docker compose exec -T php composer config --json extra.symple.auto-setup false
 ```
 
-Follow the [installation guide](../README.md#install). Review the runtime bundles, scoped Mate
-beta requirements and both Composer plugin decisions with the application owner. Flex can still
+Follow the [installation guide](../README.md#install). Review the Symfony development branch,
+runtime bundles and both Composer plugin decisions with the application owner. Flex can still
 update configuration. Check the clean production install.
 
 With automatic setup, skip manual initialization. Call

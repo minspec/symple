@@ -4,10 +4,10 @@
     "description": "Static documentation website generator with SEO and AEO exports.",
     "license": "MIT",
     "require": {
-        "php": ">=8.4",
+        "php": ">=8.4.1",
         "ext-mbstring": "*",
         "league/commonmark": "^2.8",
-        "symfony/filesystem": "^8.1",
+        "symfony/filesystem": "8.3.*@dev",
         "twig/twig": "^3.29"
     },
     "require-dev": {

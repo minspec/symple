@@ -88,7 +88,7 @@ class PhpDomainTest(unittest.TestCase):
 
     def make_symfony_workspace(self):
         (self.root / "composer.json").write_text(json.dumps({
-            "require": {"symfony/framework-bundle": "^8.0"},
+            "require": {"symfony/framework-bundle": "8.3.*@dev"},
         }))
         (self.root / "src/Controller").mkdir(parents=True, exist_ok=True)
         (self.root / "templates").mkdir(parents=True, exist_ok=True)

@@ -24,7 +24,7 @@ final class OperationsTest extends TestCase
         $this->workspace = TempWorkspace::create('sf-dev-ops');
         $this->directory = $this->workspace->base;
         $this->workspace->writeJson('composer.json', [
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
+            'require' => ['php' => '>=8.4.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['symfony/maker-bundle' => '^1.68'],
             'extra' => ['symple' => ['browser-output' => 'var/custom/browser-diagnostics.json']],
         ]);

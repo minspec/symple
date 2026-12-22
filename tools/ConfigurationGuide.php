@@ -83,7 +83,7 @@ final class ConfigurationGuide
             **To opt out of automatic setup**, run `composer config --json extra.symple.auto-setup false` in the application before installing or upgrading.
             Otherwise development installs and updates can create Symple configuration and initialize Mate. Discovery can change skills and project instructions.
 
-            Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
+            Follow the [installation guide](../README.md#install) for Symfony development builds, runtime bundles and plugin decisions.
             Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
             | Direct requirement | Constraint |

@@ -1,9 +1,6 @@
-# Consumer development fixture (`dev/`)
+# Consumer fixture
 
-`dev/app/` is an independent Symfony application that consumes `minspec/symple` from the repository root
-(and is exported clean by `tools/check-package.py --consumer` to verify archive install, setup, prepare, Mate,
-browser diagnostics, production `--no-dev`, detach, and removal).
+Treat this as an independent application. Exercise the same installation and removal paths
+a developer would use. Keep application-specific dependencies here.
 
-- Run `python3 dev/run.py --native prepare` or `python3 dev/run.py up` to prepare the locked consumer.
-- Run `python3 -m unittest discover -s dev/tests -p 'test_*.py'` to verify the Python harness and provider guards.
-- Never commit `dev/app/vendor/`, `dev/app/var/`, `dev/app/.env.local`, or generated setup files under `dev/app/`.
+See [the development guide](README.md) for setup and checks.
