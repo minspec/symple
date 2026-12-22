@@ -11,7 +11,7 @@ python3 dev/run.py check
 python3 dev/run.py down
 ```
 
-For native host PHP `>=8.4.1` and Composer 2:
+For native host PHP `>=8.6.1` and Composer ^2.11.4:
 
 ```sh
 python3 dev/run.py --native prepare

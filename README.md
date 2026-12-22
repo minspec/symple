@@ -10,7 +10,7 @@ controller and browser visit. The [operations guide](OPERATIONS.md) covers indiv
 
 ## Install
 
-Symple targets **Symfony 8.3.x** with PHP `>=8.4.1` and Composer `^2.8.2`.
+Symple targets **Symfony 8.3.x** with PHP `>=8.6.1` and Composer `^2.11.4`.
 For a new application, start with the Symfony development skeleton.
 
 ```sh

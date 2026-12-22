@@ -563,7 +563,7 @@ final class PhpAstFactSource implements FactSource
                         $ancestry = PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
                         $isValidReceiver = 'controller' === $ancestry;
                         $isAmbiguousReceiver = 'unknown' === $ancestry;
-                        $arg = $this->firstArgOrNamed($node->getArgs(), ['route', 'name']);
+                        $arg = $this->firstArgOrNamed($node->getRawArgs(), ['route', 'name']);
 
                         if (null !== $arg) {
                             if ($arg->value instanceof String_) {
@@ -598,7 +598,7 @@ final class PhpAstFactSource implements FactSource
                         }
                     } elseif ('generate' === $method) {
                         $recvType = $this->inferReceiverType($node->var);
-                        $arg = $this->firstArgOrNamed($node->getArgs(), ['name', 'route']);
+                        $arg = $this->firstArgOrNamed($node->getRawArgs(), ['name', 'route']);
                         if (null !== $arg) {
                             if (null !== $recvType && isset(PhpAstFactSource::ROUTER_TYPES[$recvType])) {
                                 if ($arg->value instanceof String_) {
@@ -639,7 +639,7 @@ final class PhpAstFactSource implements FactSource
                         $ancestry = $isTwig ? 'controller' : PhpAstFactSource::classifyControllerAncestry($recvType, $this->classParents);
                         $isTwigOrController = $isTwig || 'controller' === $ancestry;
                         $isAmbiguousReceiver = !$isTwig && 'unknown' === $ancestry;
-                        $arg = $this->firstArgOrNamed($node->getArgs(), ['view', 'name', 'template']);
+                        $arg = $this->firstArgOrNamed($node->getRawArgs(), ['view', 'name', 'template']);
                         if (null !== $arg) {
                             if ($arg->value instanceof String_) {
                                 if ($isTwigOrController) {
@@ -863,11 +863,11 @@ final class PhpAstFactSource implements FactSource
                 return rtrim($prefix, '/').'/'.ltrim($path, '/');
             }
 
-            /** @param list<Arg> $args */
+            /** @param list<Arg|Node\ArgPlaceholder|Node\VariadicPlaceholder> $args */
             private function namedArg(array $args, string $name): ?Arg
             {
                 foreach ($args as $arg) {
-                    if (null !== $arg->name && $arg->name->toString() === $name) {
+                    if ($arg instanceof Arg && $arg->name?->toString() === $name) {
                         return $arg;
                     }
                 }
@@ -876,7 +876,7 @@ final class PhpAstFactSource implements FactSource
             }
 
             /**
-             * @param list<Arg>    $args
+             * @param list<Arg|Node\ArgPlaceholder|Node\VariadicPlaceholder> $args
              * @param list<string> $names
              */
             private function firstArgOrNamed(array $args, array $names): ?Arg
@@ -887,7 +887,7 @@ final class PhpAstFactSource implements FactSource
                         return $found;
                     }
                 }
-                if (isset($args[0]) && null === $args[0]->name) {
+                if (($args[0] ?? null) instanceof Arg && null === $args[0]->name) {
                     return $args[0];
                 }
 

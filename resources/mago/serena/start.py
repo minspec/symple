@@ -122,8 +122,7 @@ def main():
             "--language-backend", BACKEND_KEY,
             "--agent-interface", "REPL", "--context", "desktop-app",
             "--mode", "editing", "--mode", "no-onboarding",
-            "--enable-web-dashboard", "false", "--open-web-dashboard", "false",
-            "--enable-gui-log-window", "false", "--log-level", "WARNING",
+            "--headless", "--log-level", "WARNING",
         ])
 
 

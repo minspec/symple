@@ -26,6 +26,36 @@ final class SymfonyGraphTest extends TestCase
         $this->workspace->cleanup();
     }
 
+    public function testPartialApplicationsPreserveArgumentPositionsInSymfonyCalls(): void
+    {
+        $this->workspace->write('src/Controller/OrderController.php', <<<'PHP'
+<?php
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+final class OrderController extends AbstractController
+{
+    public function prepare(TranslatorInterface $translator, EventDispatcherInterface $events): void
+    {
+        $translate = $translator->trans('confirmed', ?, 'orders');
+        $notify = $events->dispatch(?, 'order.confirmed');
+        $url = ['id' => 7] |> $this->generateUrl('order_show', ?);
+        $form = $this->createForm(?, 'initial data');
+        $render = $this->render(...);
+    }
+}
+PHP);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, $this->sampleContainerReference());
+        self::assertTrue($graph['graph_complete']);
+        $targets = array_column($graph['edges'], 'to');
+        self::assertContains('translation:orders:confirmed', $targets);
+        self::assertNotContains('translation:messages:confirmed', $targets);
+        self::assertContains('event:order.confirmed', $targets);
+        self::assertContains('route:order_show', $targets);
+        self::assertNotContains('form:initial data', $targets);
+    }
+
     public function testBuilderExtractsMultiLayerGraphAndSupportsNonHttpApps(): void
     {
         $this->writeApplicationSources();
@@ -189,6 +219,22 @@ final class SymfonyGraphTest extends TestCase
         $browser = $this->driver->run('browser-diagnostics')['data']['responses'][0];
         self::assertSame('route:app_home', $browser['semanticNode']);
         self::assertSame('symbol:App\\Controller\\HomeController::index', $browser['handlerSymbol']);
+    }
+
+    public function testBrowserPathsFollowBrowserUrlRulesAndRequireHttp(): void
+    {
+        $this->writePreparedGraphProject();
+        $urls = ['https://example.org', 'https://example.org/cart/%2e%2e/?q=1', 'file:///', 'https://host:99999/', 'https:/example.org'];
+        $capture = [];
+        foreach ($urls as $id => $url) {
+            $capture[] = ['requestId' => $id, 'method' => 'GET', 'url' => $url, 'turboFrame' => null, 'token' => 'abc'.$id, 'status' => 200];
+        }
+        (new PreparedWorkspaceFixture($this->workspace->root))->writeBrowserDiagnostics($capture);
+        $responses = $this->driver->run('browser-diagnostics')['data']['responses'];
+
+        self::assertSame($urls, array_column($responses, 'url'));
+        self::assertSame(['/', '/'], array_column($responses, 'requestPath'));
+        self::assertSame(['route:app_home', 'route:app_home'], array_column($responses, 'semanticNode'));
     }
 
     public function testGraphAndIntelligenceRejectMissingOrInconsistentCompletenessMetadata(): void

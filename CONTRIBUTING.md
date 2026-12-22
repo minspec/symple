@@ -11,6 +11,11 @@ Breaking changes are welcome. Describe what users need to change and test the ne
 clean install. Keep project files, user choices, and execution permissions safe across updates
 and removal.
 
+Read the upstream release notes and migration guides when updating dependencies. Look for
+new syntax Symple should understand, APIs that replace workarounds, and changed defaults
+that affect applications. Test the behavior with a small example and explain any pins that
+have to stay behind. Run the lowest dependency check to catch a missing version floor.
+
 ## Current Symfony target
 
 Target **Symfony 8.3.x only**. Composer resolves `8.3.*@dev` to the development branch until
@@ -28,8 +33,8 @@ Mate, MakerBundle and the polyfills on their own release lines.
 
 Requirements:
 
-- PHP `>= 8.4.1` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
-- Composer `>= 2.8.2`
+- PHP `>= 8.6.1` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
+- Composer `^2.11.4`
 - Python `>= 3.12` (for unified verification CLI, harness, archive, and attribution checks)
 - `tmux` (optional, only for local `tools/verify.py consumer --tmux` sessions)
 - Docker (only needed for container provider and `dev/run.py` consumer image checks)
@@ -70,7 +75,7 @@ The [operations guide](OPERATIONS.md) covers the commands and permissions.
 
 ## Exact provider pins
 
-`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.2`)
+`composer.json` pins `carthage-software/mago` (`1.68.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.2`)
 to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
 configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
 `composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,

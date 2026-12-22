@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Symple now targets Symfony 8.3.x and requires PHP 8.4.1 or later. Use the 8.3
+- Symple now targets Symfony 8.3.x and requires PHP 8.6.1+ and Composer 2.11.4+. Use the 8.3
   development skeleton or configure your Flex application to allow 8.3 development
   builds. See the [installation guide](README.md#install).
+- Mago 1.68 reports active analyzer plugins through `symple-mago --trust-project-code extension list --json`.
+  Rebuild the provider images and rerun preparation after updating. Serena runs headless on Python 3.14.
+- Attribute queries now include constants, enum cases and properties. Graph analysis and
+  refactoring understand partial function application in PHP 8.6.
+- YAML searches preserve unquoted date strings. Browser captures use the same URL parsing
+  rules as Playwright when matching HTTP requests to routes.
 
 ### Removed
 

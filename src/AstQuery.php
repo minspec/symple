@@ -182,6 +182,11 @@ final class AstQuery
                         return null;
                     }
 
+                    if ('attribute' === $this->kind) {
+                        $this->inspectMemberAttributes($node);
+                        return null;
+                    }
+
                     if ($node instanceof Node\Expr\MethodCall && $node->name instanceof Node\Identifier) {
                         $callee = $node->name->toString();
                         if ($this->wantsCall('method_call', $callee)) {
@@ -327,6 +332,37 @@ final class AstQuery
                         'traits' => $traits,
                         'attributes' => array_map(static fn (array $a): string => $a['name'], $attrs),
                     ]);
+                }
+
+                private function inspectMemberAttributes(Node $node): void
+                {
+                    if ($node instanceof Node\Stmt\Const_) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->consts as $constant) {
+                            $this->emitAttributeMatches($attrs, $constant->namespacedName->toString());
+                        }
+                        return;
+                    }
+
+                    $owner = end($this->classStack);
+                    if (!$owner) {
+                        return;
+                    }
+                    if ($node instanceof Node\Stmt\ClassConst) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->consts as $constant) {
+                            $this->emitAttributeMatches($attrs, $owner.'::'.$constant->name);
+                        }
+                    } elseif ($node instanceof Node\Stmt\EnumCase) {
+                        $this->emitAttributeMatches(self::extractAttributes($node->attrGroups), $owner.'::'.$node->name);
+                    } elseif ($node instanceof Node\Stmt\Property) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->props as $property) {
+                            $this->emitAttributeMatches($attrs, $owner.'::$'.$property->name);
+                        }
+                    } elseif ($node instanceof Node\Param && $node->isPromoted() && $node->var instanceof Node\Expr\Variable) {
+                        $this->emitAttributeMatches(self::extractAttributes($node->attrGroups), $owner.'::$'.$node->var->name);
+                    }
                 }
 
                 private function inspectCallable(Node\Stmt\ClassMethod|Node\Stmt\Function_ $node, string $declKind, string $symbol, string $shortName): void
@@ -716,7 +752,7 @@ final class AstQuery
                 continue;
             }
             try {
-                $parsed = Yaml::parse($content);
+                $parsed = Yaml::parse($content, Yaml::PARSE_DATETIME_AS_STRING);
             } catch (\Throwable $e) {
                 $incompleteFiles[] = ['file' => $rel, 'kind' => 'yaml', 'reason' => $e->getMessage()];
                 continue;

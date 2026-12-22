@@ -13,7 +13,7 @@ final class PreparationSnapshot
     public const DEFAULT_STATE_DIR = '.symple';
     public const DEFAULT_MAGO_CONFIG = 'mago.toml';
     public const REQUIREMENTS = [
-        'carthage-software/mago' => '1.61.0',
+        'carthage-software/mago' => '1.68.0',
         'byte-kitsune/mago-symfony-wiring' => '1.3.2',
     ];
 

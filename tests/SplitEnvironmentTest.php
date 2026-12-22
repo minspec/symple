@@ -33,7 +33,7 @@ final class SplitEnvironmentTest extends TestCase
             echo "$*" >> providers
             case "$3" in
                 image) echo "test-image-$4" ;;
-                version) echo '1.61.0' ;;
+                version) echo '1.68.0' ;;
                 *) exit 1 ;;
             esac
             SH);
@@ -138,15 +138,15 @@ final class SplitEnvironmentTest extends TestCase
 
         file_put_contents($this->root.'/tools/bin/mate', <<<'PHP'
             <?php
-            fwrite(STDERR, 'Mate is running under PHP "8.4.27" but this project expects PHP "8.5". Run it as "private invocation".');
+            fwrite(STDERR, 'Mate is running under PHP "8.5.14" but this project expects PHP "8.6". Run it as "private invocation".');
             exit(1);
             PHP);
         $report = $this->inspect(exit: 2)['runtimes'];
         self::assertSame('completed', $report['host']['status']);
         $mate = $report['application']['probes']['mate'];
         self::assertSame('php_version_mismatch', $mate['reason']);
-        self::assertStringContainsString('8.4.27', $mate['summary']);
-        self::assertStringContainsString('8.5', $mate['summary']);
+        self::assertStringContainsString('8.5.14', $mate['summary']);
+        self::assertStringContainsString('8.6', $mate['summary']);
         self::assertStringNotContainsString('private invocation', json_encode($report, JSON_THROW_ON_ERROR));
         file_put_contents($this->root.'/tools/bin/mate', '<?php exit(7);');
         $mate = $this->inspect(exit: 2)['runtimes']['application']['probes']['mate'];

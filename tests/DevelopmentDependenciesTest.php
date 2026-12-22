@@ -139,7 +139,7 @@ final class DevelopmentDependenciesTest extends TestCase
         self::assertSame('4.0.0', $monolog['provider']['matched_alias']);
 
         // 2. Root application replace/provide requires synchronized lock content-hash.
-        $baseManifest = ['name' => 'example/consumer', 'require' => ['php' => '>=8.4.1']];
+        $baseManifest = ['name' => 'example/consumer', 'require' => ['php' => '>=8.6.1']];
         foreach (['replace' => '4.1.0', 'provide' => '^4.1'] as $link => $constraint) {
             $manifest = $baseManifest + [$link => ['symfony/monolog-bundle' => $constraint]];
             $encoded = json_encode($manifest, JSON_THROW_ON_ERROR);

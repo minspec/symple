@@ -4,7 +4,7 @@
     "type": "project",
     "license": "MIT",
     "require": {
-        "php": ">=8.4.1",
+        "php": ">=8.6.1",
         "ext-ctype": "*",
         "ext-iconv": "*",
         "symfony/console": "8.3.*",
@@ -51,7 +51,7 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "platform": {
-            "php": "8.4.1"
+            "php": "8.6.1"
         }
     },
     "extra": {

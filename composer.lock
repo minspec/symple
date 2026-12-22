@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fa66f83cf911223f8f84595e91e010c5",
+    "content-hash": "ece13c9d651b64d2e4ba1baa73aaaf36",
     "packages": [
         {
             "name": "byte-kitsune/mago-symfony-wiring",
@@ -50,16 +50,16 @@
         },
         {
             "name": "carthage-software/mago",
-            "version": "1.61.0",
+            "version": "1.68.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/carthage-software/mago.git",
-                "reference": "08934a6e3925cc1c836041efc931505330911f6e"
+                "reference": "5b3c41f0df77fbcdfed0e852e73cf005ddb2d79c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/carthage-software/mago/zipball/08934a6e3925cc1c836041efc931505330911f6e",
-                "reference": "08934a6e3925cc1c836041efc931505330911f6e",
+                "url": "https://api.github.com/repos/carthage-software/mago/zipball/5b3c41f0df77fbcdfed0e852e73cf005ddb2d79c",
+                "reference": "5b3c41f0df77fbcdfed0e852e73cf005ddb2d79c",
                 "shasum": ""
             },
             "require": {
@@ -102,7 +102,7 @@
             ],
             "support": {
                 "issues": "https://github.com/carthage-software/mago/issues",
-                "source": "https://github.com/carthage-software/mago/tree/1.61.0"
+                "source": "https://github.com/carthage-software/mago/tree/1.68.0"
             },
             "funding": [
                 {
@@ -110,8 +110,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-21T21:46:25+00:00",
-            "published-time": "2026-11-21T21:47:01+00:00"
+            "time": "2026-12-19T21:51:17+00:00",
+            "published-time": "2026-12-19T21:51:43+00:00"
         },
         {
             "name": "composer/ca-bundle",
@@ -7650,16 +7650,16 @@
         },
         {
             "name": "staabm/side-effects-detector",
-            "version": "1.0.5",
+            "version": "1.0.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/staabm/side-effects-detector.git",
-                "reference": "d8334211a140ce329c13726d4a715adbddd0a163"
+                "reference": "8436dff88fffa0ad10c9cb00adc79d2ce258032f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/staabm/side-effects-detector/zipball/d8334211a140ce329c13726d4a715adbddd0a163",
-                "reference": "d8334211a140ce329c13726d4a715adbddd0a163",
+                "url": "https://api.github.com/repos/staabm/side-effects-detector/zipball/8436dff88fffa0ad10c9cb00adc79d2ce258032f",
+                "reference": "8436dff88fffa0ad10c9cb00adc79d2ce258032f",
                 "shasum": ""
             },
             "require": {
@@ -7668,11 +7668,10 @@
             },
             "require-dev": {
                 "phpstan/extension-installer": "^1.4.3",
-                "phpstan/phpstan": "^1.12.6",
+                "phpstan/phpstan": "^2",
                 "phpunit/phpunit": "^9.6.21",
-                "symfony/var-dumper": "^5.4.43",
-                "tomasvotruba/type-coverage": "1.0.0",
-                "tomasvotruba/unused-public": "1.0.0"
+                "symfony/var-dumper": "^5.4.43|| ^6.0 || ^7.0 || ^8.0",
+                "tomasvotruba/unused-public": "^2"
             },
             "type": "library",
             "autoload": {
@@ -7690,7 +7689,7 @@
             ],
             "support": {
                 "issues": "https://github.com/staabm/side-effects-detector/issues",
-                "source": "https://github.com/staabm/side-effects-detector/tree/1.0.5"
+                "source": "https://github.com/staabm/side-effects-detector/tree/1.0.6"
             },
             "funding": [
                 {
@@ -7698,8 +7697,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2024-10-20T05:08:20+00:00",
-            "published-time": "2024-10-20T05:09:39+00:00"
+            "time": "2026-12-21T06:49:43+00:00",
+            "published-time": "2026-12-21T06:50:45+00:00"
         }
     ],
     "aliases": [],
@@ -7737,9 +7736,10 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": ">=8.4.1",
-        "composer": "^2.8.2",
-        "composer-plugin-api": "^2.1"
+        "php": ">=8.6.1",
+        "ext-uri": "*",
+        "composer": "^2.11.4",
+        "composer-plugin-api": "^2.11"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"

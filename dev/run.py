@@ -63,7 +63,7 @@ def run(argv: list[str], *, cwd: Path = ROOT, env: dict | None = None,
 
 def require_docker() -> None:
     if not shutil.which("docker"):
-        raise ValueError("Docker is unavailable; use --native with PHP >=8.4.1 and Composer 2, or provide a working Docker engine")
+        raise ValueError("Docker is unavailable; use --native with PHP >=8.6.1 and Composer ^2.11.4, or provide a working Docker engine")
     run(["docker", "info", "--format", "{{.ServerVersion}}"], capture=True)
     run(["docker", "compose", "version", "--short"], capture=True)
 

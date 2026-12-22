@@ -98,7 +98,7 @@ final class NativeTools
                 'extension' => $tool['extension'] ?? null,
             ];
         }
-        $limit = max(1, min(50, $limit));
+        $limit = clamp($limit, 1, 50);
 
         return [
             'status' => 'completed',

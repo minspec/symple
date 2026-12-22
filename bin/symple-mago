@@ -12,6 +12,7 @@ Usage: symple-mago [--project-root DIR] [--config FILE] [--trust-project-code] <
   format [args]        Format PHP files (pass --check or --diff to preview)
   lint [args]          Run PHP lint (pass --fix to apply native fixes)
   analyze [args]       Run PHP analysis (pass --fix to apply native fixes)
+  extension [args]     List or validate configured Mago extensions and analyzer plugins
   guard [args]         Check the application's configured architecture rules
   cst [args]           Inspect the native PHP concrete syntax tree
   fix [args]           Apply native PHP fixes and formatting
@@ -64,8 +65,8 @@ done
 
 command=${1:-}
 
-cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.61.0-php8.6.1}
-serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.61.0-46f5dca-17}
+cli_image=${SYMPLE_MAGO_IMAGE:-symple-mago-cli:1.68.0-php8.6.1}
+serena_image=${SYMPLE_MAGO_IMAGE:-symple-mago-serena:1.68.0-d7cb7a7-18}
 
 prepare_provider() {
     if [ -n "${SYMPLE_MAGO_IMAGE:-}" ]; then
@@ -111,7 +112,7 @@ case "$command" in
     -h|--help) usage; exit 0 ;;
     check|serena) if [ "$#" -ne 1 ]; then usage >&2; exit 2; fi ;;
     verify) if [ "$#" -ne 3 ]; then usage >&2; exit 2; fi ;;
-    format|lint|analyze|guard|cst|fix|twig:fmt|twig:lint|symfony-check) ;;
+    format|lint|analyze|extension|guard|cst|fix|twig:fmt|twig:lint|symfony-check) ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -178,7 +179,7 @@ case "$command" in
             ' _ "$mago_config"
         fi
         ;;
-    format|twig:fmt|lint|analyze|guard|cst|fix|twig:lint)
+    format|twig:fmt|lint|analyze|extension|guard|cst|fix|twig:lint)
         set -- "$command" "$@"
         if [ "$mago_config" != mago.toml ]; then
             set -- --config "$mago_config" "$@"

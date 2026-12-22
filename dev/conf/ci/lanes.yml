@@ -68,7 +68,7 @@ arm64_recipe_paths:
   - bin/symple-mago
   - resources/mago/Dockerfile
   - resources/mago/serena/Dockerfile
-  - resources/mago/serena/mago-language-server-cargo.patch
+  - resources/mago/serena/mago-lsp-strict-arithmetic.patch
   - resources/mago/serena/pyproject.toml
   - resources/mago/serena/uv.lock
   - resources/mago/serena/build.sh

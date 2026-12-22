@@ -881,7 +881,6 @@ final class SymfonyGraphBuilder
                             ? 'symbol:'.$currentClass.'::'.$currentMethod
                             : 'symbol:'.$currentClass;
                         $method = $node->name->toString();
-                        $args = array_values(array_filter($node->args, static fn (mixed $arg): bool => $arg instanceof Arg));
                         $receiverType = $this->resolveReceiverType($node);
 
                         // 1. Typed PHP method call edge bridged through compiled DI when target is a project/service type.
@@ -902,20 +901,21 @@ final class SymfonyGraphBuilder
                             }
                         }
 
-                        if ([] === $args) {
+                        if ([] === $node->args || $node->isFirstClassCallable()) {
                             return null;
                         }
 
                         // 2. Typed Twig / Controller render calls.
                         if (isset(SymfonyGraphBuilder::RENDER_METHODS[$method]) && $this->isRenderReceiver($receiverType, $currentClass)) {
-                            $template = $this->literalArg($args, 0, 'view');
+                            $view = $node->getArg('view', 0) ?? $node->getArg('name', 0) ?? $node->getArg('template', 0);
+                            $template = $this->exprToLiteral($view?->value);
                             if (null !== $template && '' !== $template) {
                                 ($this->addNode)('template:'.$template, 'template', $template);
                                 ($this->addEdge)($ownerId, 'template:'.$template, 'renders', [
                                     'file' => $this->file,
                                     'line' => $node->getStartLine(),
                                 ]);
-                            } elseif ($this->hasArg($args, 0, 'view')) {
+                            } else {
                                 ($this->addDynamic)($ownerId, 'renders', $this->file, $node->getStartLine());
                             }
 
@@ -924,14 +924,15 @@ final class SymfonyGraphBuilder
 
                         // 3. Typed Controller / Router route-generation calls (prevents phantom routes on unrelated generate()).
                         if ($this->isRouteGenerationCall($method, $receiverType, $currentClass)) {
-                            $route = $this->literalArg($args, 0, 'route') ?? $this->literalArg($args, 0, 'name');
+                            $routeArg = $node->getArg('route', 0) ?? $node->getArg('name', 0);
+                            $route = $this->exprToLiteral($routeArg?->value);
                             if (null !== $route && '' !== $route) {
                                 ($this->addNode)('route:'.$route, 'route', $route);
                                 ($this->addEdge)($ownerId, 'route:'.$route, 'references_route', [
                                     'file' => $this->file,
                                     'line' => $node->getStartLine(),
                                 ]);
-                            } elseif ($this->hasArg($args, 0, 'route') || $this->hasArg($args, 0, 'name')) {
+                            } else {
                                 ($this->addDynamic)($ownerId, 'references_route', $this->file, $node->getStartLine());
                             }
 
@@ -941,7 +942,7 @@ final class SymfonyGraphBuilder
                         // 4. Form creation (`$this->createForm(FooType::class)` / `$formFactory->create(FooType::class)`) and `setDefaults(['data_class' => ...])`.
                         if (('createForm' === $method && $receiverType === $currentClass && isset($this->controllerClasses[$currentClass]))
                             || ('create' === $method && null !== $receiverType && isset(SymfonyGraphBuilder::FORM_FACTORY_TYPES[$receiverType]))) {
-                            $formType = $this->literalArg($args, 0, 'type');
+                            $formType = $this->exprToLiteral($node->getArg('type', 0)?->value);
                             if (null !== $formType && '' !== $formType) {
                                 $formId = 'form:'.ltrim($formType, '\\');
                                 ($this->addNode)($formId, 'form', ltrim($formType, '\\'));
@@ -950,8 +951,8 @@ final class SymfonyGraphBuilder
                                     'line' => $node->getStartLine(),
                                 ]);
                             }
-                        } elseif ('setDefaults' === $method && isset($args[0]) && $args[0]->value instanceof Node\Expr\Array_) {
-                            foreach ($args[0]->value->items as $item) {
+                        } elseif ('setDefaults' === $method && ($defaults = $node->getArg('defaults', 0)?->value) instanceof Node\Expr\Array_) {
+                            foreach ($defaults->items as $item) {
                                 if (null !== $item && $item->key instanceof String_ && 'data_class' === $item->key->value) {
                                     $dataClass = $this->exprToLiteral($item->value);
                                     if (null !== $dataClass && '' !== $dataClass) {
@@ -970,9 +971,9 @@ final class SymfonyGraphBuilder
 
                         // 4b. TranslatorInterface::trans('key', ..., 'domain').
                         if ('trans' === $method && null !== $receiverType && isset(SymfonyGraphBuilder::TRANSLATOR_TYPES[$receiverType])) {
-                            $key = $this->literalArg($args, 0, 'id');
+                            $key = $this->exprToLiteral($node->getArg('id', 0)?->value);
                             if (null !== $key && '' !== $key) {
-                                $domain = $this->literalArg($args, 2, 'domain') ?? 'messages';
+                                $domain = $this->exprToLiteral($node->getArg('domain', 2)?->value) ?? 'messages';
                                 $trId = 'translation:'.$domain.':'.$key;
                                 ($this->addNode)($trId, 'translation', $domain.':'.$key, ['domain' => $domain, 'key' => $key]);
                                 ($this->addEdge)($ownerId, $trId, 'uses_translation', [
@@ -984,7 +985,7 @@ final class SymfonyGraphBuilder
 
                         // 5. Typed Event Dispatcher / Message Bus dispatch calls (including variable-held objects).
                         if ('dispatch' === $method) {
-                            $eventName = $this->literalArg($args, 1, 'eventName');
+                            $eventName = $this->exprToLiteral($node->getArg('eventName', 1)?->value);
                             if (null !== $eventName && '' !== $eventName) {
                                 ($this->addNode)('event:'.$eventName, 'event', $eventName);
                                 ($this->addEdge)($ownerId, 'event:'.$eventName, 'dispatches_event', [
@@ -994,7 +995,8 @@ final class SymfonyGraphBuilder
 
                                 return null;
                             }
-                            $payloadType = $this->extractDispatchedObjectType($args[0]->value);
+                            $payload = $node->getArg('event', 0) ?? $node->getArg('message', 0);
+                            $payloadType = null !== $payload ? $this->extractDispatchedObjectType($payload->value) : null;
                             if (null === $payloadType) {
                                 if ($this->isEventDispatcherType($receiverType)) {
                                     ($this->addDynamic)($ownerId, 'dispatches_event', $this->file, $node->getStartLine());
@@ -1482,18 +1484,6 @@ final class SymfonyGraphBuilder
                 }
 
                 /** @param list<Arg> $args */
-                private function hasArg(array $args, int $positionalIndex, string $named): bool
-                {
-                    foreach ($args as $arg) {
-                        if ($arg->name instanceof Identifier && $arg->name->toString() === $named) {
-                            return true;
-                        }
-                    }
-
-                    return $positionalIndex >= 0 && isset($args[$positionalIndex]) && null === $args[$positionalIndex]->name;
-                }
-
-                /** @param list<Arg> $args */
                 private function literalArg(array $args, int $positionalIndex, string $named): ?string
                 {
                     foreach ($args as $arg) {
@@ -1508,7 +1498,7 @@ final class SymfonyGraphBuilder
                     return null;
                 }
 
-                private function exprToLiteral(Node\Expr $expr): ?string
+                private function exprToLiteral(?Node\Expr $expr): ?string
                 {
                     if ($expr instanceof String_) {
                         return $expr->value;
@@ -1908,7 +1898,7 @@ final class SymfonyGraphBuilder
                 continue;
             }
             try {
-                $parsed = Yaml::parseFile($absolutePath);
+                $parsed = Yaml::parseFile($absolutePath, Yaml::PARSE_DATETIME_AS_STRING);
             } catch (\Throwable $error) {
                 $addIncomplete($relativePath, 'yaml', $error->getMessage());
                 continue;
@@ -2228,7 +2218,7 @@ final class SymfonyGraphBuilder
                 $domain = explode('+', $domain, 2)[0];
             }
             try {
-                $parsed = Yaml::parseFile($absolutePath);
+                $parsed = Yaml::parseFile($absolutePath, Yaml::PARSE_DATETIME_AS_STRING);
             } catch (\Throwable $e) {
                 $addIncomplete($relativePath, 'translation_yaml', $e->getMessage());
                 continue;

@@ -884,6 +884,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
         self.assertEqual(1, len(calls))
         launch_args = calls[0]["args"]
         self.assertIn(str(self.project), launch_args)
+        self.assertIn("--headless", launch_args)
         self.assertEqual("symple-mago", launch_args[launch_args.index("--language-backend") + 1])
 
         # Consumer opt-in via extra.symple.allow-regex-search: true clears excluded_apis.

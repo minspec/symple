@@ -30,6 +30,46 @@ final class CrossLayerRefactorTest extends TestCase
         $this->workspace->cleanup();
     }
 
+    public function testPartialApplicationsExposeAndRewriteOnlyBoundSymfonyArguments(): void
+    {
+        $file = 'src/Controller/OrderController.php';
+        $this->workspace->write($file, <<<'PHP'
+<?php
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+final class OrderController extends AbstractController
+{
+    public function prepare(array $values): void
+    {
+        $url = $values |> $this->generateUrl('order_show', ?);
+        $redirect = $this->redirectToRoute(parameters: ?, route: 'order_show');
+        $other = $this->generateUrl(?, ['label' => 'order_show']);
+        $render = $this->render('order.html.twig', ...);
+        $generate = $this->generateUrl(...);
+        $unpacked = $this->generateUrl(...$values);
+    }
+}
+PHP);
+        $model = WorkspaceModel::compose(
+            new WorkspaceContext($this->workspace->root, '.symple', new LocalFileSystemStore($this->workspace->root), new Budget(maxSteps: 500)),
+            [new PhpAstFactSource()],
+        );
+        self::assertNotEmpty($model->effectiveFacts(relation: 'references_route', object: 'route:order_show'));
+        self::assertNotEmpty($model->effectiveFacts(relation: 'renders', object: 'template:order.html.twig'));
+
+        $rename = ['action' => 'rename-route', 'from' => 'order_show', 'to' => 'order_view', 'apply' => true];
+        $blocked = $this->driver->run('refactor', $rename);
+        self::assertFalse($blocked['data']['applied']);
+        self::assertSame(['references_route'], array_column($blocked['data']['dynamic_warnings'], 'kind'));
+        $result = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($result['data']['applied']);
+        $after = (string) file_get_contents($this->workspace->path($file));
+        self::assertStringContainsString("generateUrl('order_view', ?)", $after);
+        self::assertStringContainsString("redirectToRoute(parameters: ?, route: 'order_view')", $after);
+        self::assertStringContainsString("generateUrl(?, ['label' => 'order_show'])", $after);
+        self::assertStringContainsString('generateUrl(...)', $after);
+    }
+
     public function testRenameRoutePreviewAndTransactionalApplyAcrossPhpTwigYamlAndMarkdown(): void
     {
         $this->workspace->writeFiles([

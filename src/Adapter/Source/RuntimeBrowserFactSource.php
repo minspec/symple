@@ -102,7 +102,6 @@ final class RuntimeBrowserFactSource implements FactSource
                 continue;
             }
             $url = (string) ($resp['url'] ?? '');
-            $path = (string) (parse_url($url, PHP_URL_PATH) ?: '');
             $status = (int) ($resp['status'] ?? 0);
             $method = strtoupper((string) ($resp['method'] ?? 'GET'));
             $token = is_string($resp['token'] ?? null) ? $resp['token'] : null;
@@ -114,6 +113,7 @@ final class RuntimeBrowserFactSource implements FactSource
             }
 
             if (is_string($resp['semanticNode'] ?? null) && '' !== $resp['semanticNode']) {
+                $path = $resp['requestPath'];
                 $matchedRouteId = NodeId::normalize($resp['semanticNode']);
                 $parsed = NodeId::parse($matchedRouteId);
                 $nodes[$matchedRouteId] = [

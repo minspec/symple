@@ -14,7 +14,7 @@
     "programming_languages": ["PHP", "Shell", "Python", "JavaScript"],
     "keywords": "minspec/symple, Symfony, Mago static analysis, Serena MCP, Symfony AI Mate, headless browser diagnostics, Playwright, Composer plugin",
     "badges": [
-        "PHP 8.4.1+",
+        "PHP 8.6.1+",
         "Symfony 8.3.x",
         "Automatic setup",
         "MIT License"
@@ -34,7 +34,7 @@
     ],
     "install": {
         "heading": "Install in a Symfony 8.3 Flex application",
-        "intro": "Use the 8.3 development skeleton with PHP 8.4.1 or later. Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
+        "intro": "Use the 8.3 development skeleton with PHP 8.6.1+ and Composer 2.11.4+. Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
         "command": "composer require 'symfony/twig-bundle:8.3.*' symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev minspec/symple",
         "followup": "Review the changes and run `vendor/bin/symple inspect --format=json`. With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly. The install guide covers manual setup and Symfony Docker."
     },
@@ -43,7 +43,7 @@
         "intro": "Every managed path, provider, MCP binding, and module toggle is configurable through `extra.symple` in your application's `composer.json`.",
         "items": [
             { "term": "Package", "value": "`minspec/symple` (`type: composer-plugin`)" },
-            { "term": "PHP & Symfony", "value": "PHP 8.4.1+, Symfony 8.3.x" },
+            { "term": "PHP & Symfony", "value": "PHP 8.6.1+, Symfony 8.3.x" },
             { "term": "Executables", "value": "`vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`" },
             { "term": "Mate tools", "value": "`symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_intel`, `symple_refactor`, `symple_graph`, `symple_docs`, `symple_ast`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`" },
             { "term": "Mate skills", "value": "`mate-symple-setup`, `mate-symple-build`, `mate-symple-verify`" }

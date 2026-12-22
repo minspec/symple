@@ -30,8 +30,8 @@ jobs:
         env:
             ACTIONLINT_VERSION: '1.7.12'
             ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-            SHELLCHECK_VERSION: '0.11.0'
-            SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+            SHELLCHECK_VERSION: '0.12.0'
+            SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -53,7 +53,7 @@ jobs:
 
             - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
-                  php-version: '8.4'
+                  php-version: '8.6'
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none
@@ -143,7 +143,7 @@ jobs:
 
             - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
-                  php-version: '8.4'
+                  php-version: '8.6'
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none

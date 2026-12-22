@@ -221,7 +221,7 @@ async def check_consumer(launcher: Path = LAUNCHER) -> None:
         (root / "src").mkdir()
         missing = subprocess.run([launcher, "--trust-project-code", "check"], cwd=root, capture_output=True, text=True, timeout=60)
         assert missing.returncode != 0 and "mago.toml" in missing.stderr, missing
-        (root / "mago.toml").write_text(f'version = "{mago_ver}"\nphp-version = "8.4"\n[source]\npaths = ["src"]\n')
+        (root / "mago.toml").write_text(f'version = "{mago_ver}"\nphp-version = "8.6"\n[source]\npaths = ["src"]\n')
         (root / "src/Receipt.php").write_text(
             "<?php\n\ndeclare(strict_types=1);\n\nnamespace Demo;\n\nfinal class Receipt\n{\n"
             "    public function total(): int\n    {\n        return 3;\n    }\n}\n"
@@ -340,6 +340,13 @@ async def check_installed(launcher: Path, root: Path) -> None:
 
         # 2. Prepare, verify fresh launcher probe, and exercise enriched DI + facades + repair + stale refusal.
         gen = prepare()
+        registration = json.loads(subprocess.check_output(
+            [launcher, "--trust-project-code", "extension", "list", "--json"], cwd=root, timeout=60,
+        ))
+        assert any(
+            plugin["identifier"] == "byte-kitsune/symfony-wiring" and plugin["enabled"]
+            for extension in registration["extensions"] for plugin in extension["analyzer-plugins"]
+        ), registration
         verify_method()
         status, diags = analyze(launcher, root, source)
         expected = diags.get(source, set())

@@ -30,7 +30,7 @@ final class EnvironmentSetupTest extends TestCase
             'AGENTS.md' => "# Application guidance\n\nKeep this application's decisions.\n",
         ])->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '>=8.4.1', 'symfony/framework-bundle' => '8.3.*@dev'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['minspec/symple' => '^0.2'],
         ])->writeInstalledPackages(['symfony/framework-bundle' => '8.3.x-dev']);
         $this->driver = new SurfaceDriver($this->workspace->root);
@@ -106,7 +106,7 @@ final class EnvironmentSetupTest extends TestCase
     public function testCustomPathsDisabledModulesCustomClientAndBrowserBridgeRelativeSpecifiers(): void
     {
         $this->workspace->writeJson('composer.json', [
-            'require' => ['php' => '>=8.4.1', 'symfony/framework-bundle' => '8.3.*@dev'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'extra' => [
                 'symple' => [
                     'state-dir' => '.dev-tools',
@@ -139,7 +139,7 @@ final class EnvironmentSetupTest extends TestCase
         // Root-level and nested browser bridges compute exact relative ESM specifiers.
         foreach (['browser.mjs' => './vendor/', 'tests/e2e/browser.mjs' => '../../vendor/'] as $bridge => $prefix) {
             $this->workspace->writeJson('composer.json', [
-                'require' => ['php' => '>=8.4.1'],
+                'require' => ['php' => '>=8.6.1'],
                 'extra' => ['symple' => ['browser-bridge' => $bridge]],
             ]);
             self::assertSame('completed', $this->driver->run('setup', ['apply' => true])['status']);
@@ -150,7 +150,7 @@ final class EnvironmentSetupTest extends TestCase
 
     public function testClientJsonAndTomlMergesPreserveConsumerDataBigintsAndDetachCleanly(): void
     {
-        $mago = "version = \"1.61.0\"\n[source]\npaths = [\"custom-src\"]\n";
+        $mago = "version = \"1.68.0\"\n[source]\npaths = [\"custom-src\"]\n";
         $this->workspace->writeFiles([
             'mago.toml' => $mago,
             '.mcp.json' => "{\n    \"application_setting\": \"keep\",\n    \"modelBudget\": 123456789012345678901,\n    \"mcpServers\": {\n        \"existing\": {\"command\": \"consumer-owned\", \"args\": [\"keep\"], \"env\": {}, \"extraArgs\": []}\n    }\n}\n",
@@ -279,8 +279,8 @@ final class EnvironmentSetupTest extends TestCase
         $host = '/host/projects/consumer with spaces';
         $this->workspace->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '>=8.4.1'],
-            'config' => ['bin-dir' => 'tools/bin', 'platform' => ['php' => '8.5.4']],
+            'require' => ['php' => '>=8.6.1'],
+            'config' => ['bin-dir' => 'tools/bin', 'platform' => ['php' => '8.6.1']],
             'extra' => ['symfony' => ['root-dir' => 'app'], 'config-dir' => 'settings'],
         ]);
 
@@ -294,7 +294,7 @@ final class EnvironmentSetupTest extends TestCase
         self::assertSame(['--project-root', $host, 'serena'], $mcp['mcpServers']['symple-mago']['args']);
 
         $magoToml = (string) file_get_contents($this->workspace->path('mago.toml'));
-        self::assertStringContainsString('php-version = "8.5"', $magoToml);
+        self::assertStringContainsString('php-version = "8.6"', $magoToml);
         self::assertStringContainsString('"templates"', $magoToml);
 
         // Application-owned profiler policy is preserved across setup & detach.

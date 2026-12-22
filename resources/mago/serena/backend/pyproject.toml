@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "symple-serena-backend"
 version = "0.1.0"
 description = "Registered Serena language backend and composite SolidLSP adapter for Symple"
-requires-python = "==3.12.*"
+requires-python = "==3.14.*"
 license = "MIT"
 dependencies = [
   "serena-agent",

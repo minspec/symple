@@ -691,7 +691,7 @@ final class CrossLayerRefactor
                     if ($node instanceof MethodCall && $node->name instanceof Identifier) {
                         $methodName = $node->name->toString();
                         if ('rename-route' === $this->action && isset(CrossLayerRefactor::ROUTE_CALL_METHODS[$methodName])) {
-                            $arg = $this->firstArgOrNamed($node->getArgs(), ['name', 'route']);
+                            $arg = $this->firstArgOrNamed($node->getRawArgs(), ['name', 'route']);
                             if (null !== $arg) {
                                 $recvType = $this->inferReceiverType($node->var);
                                 $isAmbiguous = null === $recvType || isset(PhpAstFactSource::AMBIGUOUS_TYPES[$recvType]);
@@ -761,7 +761,7 @@ final class CrossLayerRefactor
                                 }
                             }
                         } elseif ('rename-template' === $this->action && isset(CrossLayerRefactor::RENDER_CALL_METHODS[$methodName])) {
-                            $arg = $this->firstArgOrNamed($node->getArgs(), ['view', 'name', 'template']);
+                            $arg = $this->firstArgOrNamed($node->getRawArgs(), ['view', 'name', 'template']);
                             if (null !== $arg) {
                                 $recvType = $this->inferReceiverType($node->var);
                                 $isTwig = null !== $recvType && isset(PhpAstFactSource::TWIG_TYPES[$recvType]);
@@ -798,7 +798,7 @@ final class CrossLayerRefactor
                                 }
                             }
                         } elseif ('rename-parameter' === $this->action && isset(CrossLayerRefactor::PARAM_CALL_METHODS[$methodName])) {
-                            $arg = $this->firstArgOrNamed($node->getArgs(), ['name']);
+                            $arg = $this->firstArgOrNamed($node->getRawArgs(), ['name']);
                             if (null !== $arg) {
                                 $recvType = $this->inferReceiverType($node->var);
                                 $isParamBag = null !== $recvType && isset(PhpAstFactSource::PARAM_BAG_TYPES[$recvType]);
@@ -842,7 +842,7 @@ final class CrossLayerRefactor
                     if ($node instanceof FuncCall && 'rename-parameter' === $this->action && $node->name instanceof Name) {
                         $fn = strtolower($node->name->getLast());
                         if ('param' === $fn) {
-                            $arg = $this->firstArgOrNamed($node->getArgs(), ['name']);
+                            $arg = $this->firstArgOrNamed($node->getRawArgs(), ['name']);
                             if (null !== $arg && $arg->value instanceof String_ && $arg->value->value === $this->from) {
                                 $this->recordStringReplace($arg->value, $this->to, 'php_di_param_helper');
                             }
@@ -1000,11 +1000,11 @@ final class CrossLayerRefactor
                     return null;
                 }
 
-                /** @param list<Arg> $args */
+                /** @param list<Arg|Node\ArgPlaceholder|Node\VariadicPlaceholder> $args */
                 private function namedArg(array $args, string $name): ?Arg
                 {
                     foreach ($args as $arg) {
-                        if (null !== $arg->name && $arg->name->toString() === $name) {
+                        if ($arg instanceof Arg && $arg->name?->toString() === $name) {
                             return $arg;
                         }
                     }
@@ -1013,7 +1013,7 @@ final class CrossLayerRefactor
                 }
 
                 /**
-                 * @param list<Arg>    $args
+                 * @param list<Arg|Node\ArgPlaceholder|Node\VariadicPlaceholder> $args
                  * @param list<string> $names
                  */
                 private function firstArgOrNamed(array $args, array $names): ?Arg
@@ -1024,7 +1024,7 @@ final class CrossLayerRefactor
                             return $found;
                         }
                     }
-                    if (isset($args[0]) && null === $args[0]->name) {
+                    if (($args[0] ?? null) instanceof Arg && null === $args[0]->name) {
                         return $args[0];
                     }
 
@@ -1546,7 +1546,7 @@ final class CrossLayerRefactor
                 continue;
             }
             try {
-                $parsed = Yaml::parse($code);
+                $parsed = Yaml::parse($code, Yaml::PARSE_DATETIME_AS_STRING);
             } catch (\Throwable) {
                 continue;
             }
@@ -2275,7 +2275,7 @@ final class CrossLayerRefactor
             } elseif ('twig' === $layer) {
                 (new TemplateParser())->parse(new TwigSource($content, $rel, $rel));
             } elseif ('yaml' === $layer) {
-                Yaml::parse($content);
+                Yaml::parse($content, Yaml::PARSE_DATETIME_AS_STRING);
             }
 
             return null;

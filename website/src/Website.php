@@ -8,6 +8,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Twig\TwigFunction;
+use Uri\WhatWg\Url;
 
 /**
  * Builds the static documentation website with full SEO and AEO exports from website/site.json.
@@ -37,11 +38,10 @@ final class Website
         if ('' !== $basePath && !preg_match('#^(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)+$#D', $basePath)) {
             throw new \InvalidArgumentException('Use a base path such as /uxor-companion, or omit it for the root.');
         }
-        if (!filter_var($siteUrl, \FILTER_VALIDATE_URL)
-            || !in_array(parse_url($siteUrl, \PHP_URL_SCHEME), ['http', 'https'], true)
-            || null !== parse_url($siteUrl, \PHP_URL_QUERY)
-            || null !== parse_url($siteUrl, \PHP_URL_FRAGMENT)) {
-            throw new \InvalidArgumentException('The public site URL must be an absolute HTTP(S) URL without a query or fragment.');
+        $url = Url::parse($siteUrl, errors: $errors);
+        if (!$url || $errors || !in_array($url->getScheme(), ['http', 'https'], true)
+            || null !== $url->getQuery() || null !== $url->getFragment()) {
+            throw new \InvalidArgumentException('The public site URL must be an absolute HTTP(S) URL without credentials, query or fragment.');
         }
         if (null !== $lastmod && !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $lastmod)) {
             throw new \InvalidArgumentException('The lastmod date must use YYYY-MM-DD format.');

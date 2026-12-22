@@ -1,9 +1,9 @@
 [project]
 name = "mago-serena-provider"
 version = "0.1.0"
-requires-python = "==3.12.*"
+requires-python = "==3.14.*"
 dependencies = [
-  "serena-agent @ git+https://github.com/oraios/serena.git@46f5dca7a0847be965bee988b4efa3ca14cedb3b",
+  "serena-agent @ git+https://github.com/oraios/serena.git@d7cb7a7b200ecbed5e5bd8d25b4309a79a56c145",
   "serena-mago-adapter",
   "symple-php-domain",
   "symple-serena-backend",
@@ -22,13 +22,16 @@ override-dependencies = [
   "pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz",
 ]
 build-constraint-dependencies = [
+  # PyYAML 6.0.2 builds from source on Python 3.14. The Mago adapter pins Hatchling.
+  "cython==3.3.2",
   "hatchling==1.27.0",
-  "packaging==26.3",
-  "pathspec==0.12.1",
-  "pluggy==1.6.0",
+  "packaging==26.4",
+  "pathspec==1.1.1",
+  "pluggy==1.7.0",
   "pybind11==3.1.0",
   "setuptools==84.2.1",
   "trove-classifiers==2026.9.21.13",
+  "wheel==0.48.0",
 ]
 
 [tool.uv.sources]

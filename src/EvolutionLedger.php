@@ -164,7 +164,7 @@ final class EvolutionLedger
      */
     public function history(string $root, string $stateDir, int $limit = 10): array
     {
-        $limit = max(1, min(100, $limit));
+        $limit = clamp($limit, 1, 100);
         $paths = PreparationSnapshot::pathsFor($stateDir);
         $entries = $this->readEntries($root.'/'.$paths['evolution']);
         $total = count($entries);

@@ -169,7 +169,7 @@ final class DocsIndex
             $b['start_line'],
         ]);
 
-        return array_slice($hits, 0, max(1, min(200, $limit)));
+        return array_slice($hits, 0, clamp($limit, 1, 200));
     }
 
     /** @return array<string, mixed> */

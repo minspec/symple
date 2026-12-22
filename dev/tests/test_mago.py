@@ -156,7 +156,7 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.fail(f"No correctly scoped writable application mount at /app in {args}")
 
     def test_project_commands_require_execution_trust_before_any_docker_invocation(self):
-        commands = ("check", "format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint", "symfony-check", "serena")
+        commands = ("check", "format", "lint", "analyze", "extension", "guard", "cst", "fix", "twig:fmt", "twig:lint", "symfony-check", "serena")
         for command in commands:
             with self.subTest(command=command):
                 result = self.invoke(command)
@@ -168,8 +168,8 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         inherited = self.project / "inherited.toml"
         inherited.write_text('[extension-hosts.project]\ncommand = ["php", "worker.php"]\n')
         for configuration in (
-            'version = "1.61.0"\n[extension-hosts.project]\ncommand = ["php", "worker.php"]\n',
-            'version = "1.61.0"\nextends = "inherited.toml"\n',
+            'version = "1.68.0"\n[extension-hosts.project]\ncommand = ["php", "worker.php"]\n',
+            'version = "1.68.0"\nextends = "inherited.toml"\n',
         ):
             (self.project / "mago.toml").write_text(configuration)
             for arguments in (
@@ -324,11 +324,13 @@ sys.exit(23 if args[0] == os.environ.get("FAIL_STEP") else 0)
         self.assertEqual("run", calls[-1][0])
 
     def test_single_commands_use_the_selected_image_and_preserve_native_arguments(self):
-        for command in ("format", "lint", "analyze", "guard", "cst", "fix", "twig:fmt", "twig:lint"):
+        for command in ("format", "lint", "analyze", "extension", "guard", "cst", "fix", "twig:fmt", "twig:lint"):
             with self.subTest(command=command):
                 native = ["test files/example.php"]
                 if command in ("lint", "analyze"):
                     native = ["--reporting-format", "json", *native]
+                elif command == "extension":
+                    native = ["list", "--json"]
                 result = self.invoke("--trust-project-code", "--project-root", self.project.name, command, *native,
                                      cwd=self.directory, SYMPLE_MAGO_IMAGE=IMAGE)
                 self.assertEqual(0, result.returncode, result.stderr)
