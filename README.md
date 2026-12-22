@@ -10,10 +10,20 @@ controller and browser visit. The [operations guide](OPERATIONS.md) covers indiv
 
 ## Install
 
-Use PHP `>=8.4` and Composer `^2.8.2` with Symfony 7.4 or 8.x. Run Composer in the application's
-PHP runtime from the project root.
+Symple targets **Symfony 8.3.x** and **Twig 4** with PHP `>=8.6.1` and Composer `^2.11.4`.
+For a new application, start with the Symfony development skeleton.
 
-**Before installing or upgrading to 0.2.1**, decide whether to use automatic setup. It is on by
+```sh
+composer create-project 'symfony/skeleton:8.3.*@dev' my-app
+cd my-app
+```
+
+The skeleton sets `extra.symfony.require` to `8.3.*`, allows development builds
+(`minimum-stability: dev`) and prefers stable releases (`prefer-stable: true`).
+Check those settings in an existing Flex application. Run Composer in the application's
+PHP runtime and commit the lockfile so everyone uses the same revisions.
+
+**Before installing or upgrading**, decide whether to use automatic setup. It is on by
 default for development installs and updates, including existing projects without a setting.
 Symple creates missing configuration such as `mago.toml` and `.symple/`, initializes Mate and runs
 discovery. Mate can update Composer metadata, skills, `AGENTS.md` and `CLAUDE.md`.
@@ -32,8 +42,8 @@ It leaves existing files in place. Composer, Flex and other plugins can still ma
 ### Install the development tools
 
 Flex can enable TwigBundle and MonologBundle in every environment. Install them as runtime requirements
-first so that production cache clearing can load both bundles. In an existing app, check `config/bundles.php`
-and keep compatible runtime requirements. Only the four named Mate packages allow beta releases here.
+first so that production cache clearing can load both bundles. This also puts **Twig 4 Beta 3
+or newer** in production. Symple brings in the Mate packages for development.
 
 Review both plugins before continuing. Approving `minspec/symple` and `symfony/ai-mate-composer-plugin`
 allows them to execute code during Composer operations. Continue only if you trust both.
@@ -41,10 +51,10 @@ allows them to execute code during Composer operations. Continue only if you tru
 <!-- BEGIN SYMPLE INSTALL -->
 
 ```sh
-composer require symfony/twig-bundle symfony/monolog-bundle &&
+composer require 'symfony/twig-bundle:8.3.*' 'twig/twig:^4.0.0-BETA3' symfony/monolog-bundle &&
 composer config allow-plugins.minspec/symple true &&
 composer config allow-plugins.symfony/ai-mate-composer-plugin true &&
-composer require --dev 'minspec/symple:^0.2.1' 'symfony/ai-mate:^1.0@beta' 'symfony/ai-mate-composer-plugin:^1.0@beta' 'symfony/ai-monolog-mate-extension:^1.0@beta' 'symfony/ai-symfony-mate-extension:^1.0@beta'
+composer require --dev minspec/symple
 ```
 
 <!-- END SYMPLE INSTALL -->

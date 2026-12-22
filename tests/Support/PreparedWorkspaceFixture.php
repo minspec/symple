@@ -6,7 +6,6 @@ namespace Minspec\Symple\Tests\Support;
 
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\SymfonyGraphBuilder;
-use Minspec\Symple\SymfonyPreparation;
 
 /**
  * Shared reusable workspace fixture builder for PHPUnit suites.
@@ -100,7 +99,7 @@ final class PreparedWorkspaceFixture
     /** Write owned Symple Mago configuration files and activate wiring config. */
     public function writeActiveConfiguration(): self
     {
-        $this->writeFiles(SymfonyPreparation::configurationFiles($this->vendorDir, $this->stateDir));
+        $this->writeFiles(PreparationSnapshot::configurationFiles($this->vendorDir, $this->stateDir));
         $paths = PreparationSnapshot::pathsFor($this->stateDir);
 
         return $this->writeFiles([
@@ -109,7 +108,7 @@ final class PreparedWorkspaceFixture
     }
 
     /**
-     * Publish container reference, optional compiled semantic graph, and a verified preparation manifest.
+     * Publish the container reference, compiled semantic graph, and verified preparation manifest.
      *
      * @param array<string, mixed>      $container
      * @param array<string, mixed>|null $routes
@@ -118,11 +117,10 @@ final class PreparedWorkspaceFixture
      * @param array<string, mixed>|null $twigDebug
      * @param array<string, mixed>|null $explicitGraphData Pass pre-built graph array to skip SymfonyGraphBuilder
      *
-     * @return array<string, mixed>|null The published graph array (or null when publishGraph=false)
+     * @return array<string, mixed> The published graph
      */
     public function publishPrepared(
         array $container = [],
-        bool $publishGraph = true,
         ?array $routes = [],
         ?array $events = [],
         ?array $messenger = [],
@@ -130,7 +128,7 @@ final class PreparedWorkspaceFixture
         ?array $explicitGraphData = null,
         string $preparationId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         string $preparedAt = '2026-12-19T00:00:00+00:00',
-    ): ?array {
+    ): array {
         $this->writeActiveConfiguration();
         $paths = PreparationSnapshot::pathsFor($this->stateDir);
 
@@ -144,20 +142,15 @@ final class PreparedWorkspaceFixture
         $referenceBytes = json_encode($referencePayload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
         $this->writeFiles([$paths['reference'] => $referenceBytes]);
 
-        $graphData = null;
-        $graphBytes = null;
-        if ($publishGraph) {
-            $graphData = $explicitGraphData ?? (new SymfonyGraphBuilder())->build(
-                $this->root,
-                $referencePayload,
-                $routes,
-                $events,
-                $messenger,
-                $twigDebug,
-            );
-            $graphBytes = PreparationSnapshot::json($graphData);
-            $this->writeFiles([$paths['graph'] => $graphBytes]);
-        }
+        $graphData = $explicitGraphData ?? (new SymfonyGraphBuilder())->build(
+            $this->root,
+            $referencePayload,
+            $routes,
+            $events,
+            $messenger,
+            $twigDebug,
+        );
+        $this->writeFiles([$paths['graph'] => PreparationSnapshot::json($graphData)]);
 
         $this->refreshManifest($preparationId, $preparedAt);
 
@@ -176,9 +169,6 @@ final class PreparedWorkspaceFixture
         ?array $inputsSnapshot = null,
     ): self {
         $paths = PreparationSnapshot::pathsFor($this->stateDir);
-        $refPath = $this->root.'/'.$paths['reference'];
-        $refSha = $referenceSha256 ?? hash('sha256', (string) file_get_contents($refPath));
-
         $snapshot = $inputsSnapshot ?? (new PreparationSnapshot())->snapshot($this->root, $this->vendorDir, null, $this->stateDir);
         $manifest = [
             'schema' => 1,
@@ -190,16 +180,12 @@ final class PreparedWorkspaceFixture
             'debug' => true,
             'vendor_directory' => $this->vendorDir,
             'php_version' => PHP_VERSION,
-            'dependencies' => SymfonyPreparation::REQUIREMENTS,
-            'reference_sha256' => $refSha,
+            'dependencies' => PreparationSnapshot::REQUIREMENTS,
+            'reference_sha256' => $referenceSha256 ?? hash_file('sha256', $this->root.'/'.$paths['reference']),
+            'graph_sha256' => hash_file('sha256', $this->root.'/'.$paths['graph']),
             'inputs_sha256' => $snapshot['sha256'],
             'input_files' => $snapshot['files'],
         ];
-
-        $graphPath = $this->root.'/'.$paths['graph'];
-        if (is_file($graphPath)) {
-            $manifest['graph_sha256'] = hash('sha256', (string) file_get_contents($graphPath));
-        }
 
         return $this->writeFiles([$paths['manifest'] => PreparationSnapshot::json($manifest)]);
     }
@@ -312,8 +298,8 @@ PHP;
         $twig = "<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n";
 
         $this->writeBaseSkeleton($name, [
-            ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ['name' => 'symfony/framework-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/twig-bundle', 'version' => '8.3.x-dev'],
         ])
             ->writeFiles([
                 'src/Controller/OrderController.php' => $diskController,
@@ -338,7 +324,6 @@ PHP;
                     ],
                     'aliases' => [],
                 ],
-                publishGraph: true,
                 routes: [
                     'order_checkout' => [
                         'path' => '/checkout',

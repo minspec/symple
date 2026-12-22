@@ -77,7 +77,7 @@ final class EnvironmentStatus
         $config = $project['config'];
         $capabilities = $probes = $next = $dependencies = [];
         if ('host' !== $runtime) {
-            $dependencies = DevelopmentDependencies::evaluate($project);
+            $dependencies = DevelopmentDependencies::evaluate($config, $project['installedPackages']);
             [$capabilities, $probes, $next] = $this->applicationChecks($project, $dependencies, $runtime, $probe);
         }
         if ('application' !== $runtime) {
@@ -123,7 +123,7 @@ final class EnvironmentStatus
         $root = $project['root'];
         /** @var Config $config */
         $config = $project['config'];
-        $has = static fn (string $package): bool => isset($project['packages'][$package]);
+        $has = static fn (string $package): bool => null !== $project['installedPackages']->version($package);
         $requirements = array_column($dependencies, null, 'package');
         $debug = array_column($requirements['symfony/debug-pack']['components'], null, 'package')['symfony/debug-bundle'];
 

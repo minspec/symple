@@ -40,7 +40,7 @@ final class Operations
         $this->symfonyGraph = $symfonyGraph ?? new SymfonyGraph($inspector, $this->docsIndex);
         $this->applicationIntelligence = $applicationIntelligence ?? new ApplicationIntelligence($inspector, $this->docsIndex, null, $this->browserDiagnostics);
         $this->crossLayerRefactor = $crossLayerRefactor ?? new CrossLayerRefactor($inspector, $this->docsIndex);
-        $this->environmentSetup = $environmentSetup ?? new EnvironmentSetup($inspector, $this->preparation);
+        $this->environmentSetup = $environmentSetup ?? new EnvironmentSetup($inspector);
         $this->environmentStatus = $environmentStatus ?? new EnvironmentStatus($inspector, $this->preparation, $nativeTools);
     }
 
@@ -62,7 +62,7 @@ final class Operations
             'data' => null,
         ];
         try {
-            $version = class_exists(\Composer\InstalledVersions::class) && \Composer\InstalledVersions::isInstalled('minspec/symple')
+            $version = \Composer\InstalledVersions::isInstalled('minspec/symple')
                 ? \Composer\InstalledVersions::getPrettyVersion('minspec/symple') : null;
             $result['reference'] = ['package' => 'minspec/symple', 'version' => $version];
             $root = (string) ($arguments['project_root'] ?? '');

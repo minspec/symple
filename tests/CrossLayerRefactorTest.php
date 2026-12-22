@@ -30,14 +30,55 @@ final class CrossLayerRefactorTest extends TestCase
         $this->workspace->cleanup();
     }
 
+    public function testPartialApplicationsExposeAndRewriteOnlyBoundSymfonyArguments(): void
+    {
+        $file = 'src/Controller/OrderController.php';
+        $this->workspace->write($file, <<<'PHP'
+<?php
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+final class OrderController extends AbstractController
+{
+    public function prepare(array $values): void
+    {
+        $url = $values |> $this->generateUrl('order_show', ?);
+        $redirect = $this->redirectToRoute(parameters: ?, route: 'order_show');
+        $other = $this->generateUrl(?, ['label' => 'order_show']);
+        $render = $this->render('order.html.twig', ...);
+        $generate = $this->generateUrl(...);
+        $unpacked = $this->generateUrl(...$values);
+    }
+}
+PHP);
+        $model = WorkspaceModel::compose(
+            new WorkspaceContext($this->workspace->root, '.symple', new LocalFileSystemStore($this->workspace->root), new Budget(maxSteps: 500)),
+            [new PhpAstFactSource()],
+        );
+        self::assertNotEmpty($model->effectiveFacts(relation: 'references_route', object: 'route:order_show'));
+        self::assertNotEmpty($model->effectiveFacts(relation: 'renders', object: 'template:order.html.twig'));
+
+        $rename = ['action' => 'rename-route', 'from' => 'order_show', 'to' => 'order_view', 'apply' => true];
+        $blocked = $this->driver->run('refactor', $rename);
+        self::assertFalse($blocked['data']['applied']);
+        self::assertSame(['references_route'], array_column($blocked['data']['dynamic_warnings'], 'kind'));
+        $result = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($result['data']['applied']);
+        $after = (string) file_get_contents($this->workspace->path($file));
+        self::assertStringContainsString("generateUrl('order_view', ?)", $after);
+        self::assertStringContainsString("redirectToRoute(parameters: ?, route: 'order_view')", $after);
+        self::assertStringContainsString("generateUrl(?, ['label' => 'order_show'])", $after);
+        self::assertStringContainsString('generateUrl(...)', $after);
+    }
+
     public function testRenameRoutePreviewAndTransactionalApplyAcrossPhpTwigYamlAndMarkdown(): void
     {
         $this->workspace->writeFiles([
             'src/Controller/OrderController.php' => "<?php\nnamespace App\\Controller;\nuse Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nfinal class OrderController extends AbstractController { #[Route('/checkout', name: 'order_checkout')] public function checkout(): Response { \$url = \$this->generateUrl('order_checkout'); return \$this->redirectToRoute(\"order_checkout\"); } }\n",
             'tests/OrderControllerTest.php' => "<?php\nnamespace App\\Tests;\nuse Symfony\\Component\\Routing\\Generator\\UrlGeneratorInterface;\nfinal class OrderControllerTest { public function run(UrlGeneratorInterface \$r): string { return \$r->generate('order_checkout'); } }\n",
+            'src/Controller/OldRoute.php' => "<?php\nuse Symfony\\Component\\Routing\\Annotation\\Route;\n#[Route('/old', name: 'order_checkout')] final class OldRoute {}\n",
             'src/Report/ReportGenerator.php' => "<?php\nnamespace App\\Report;\nfinal class ReportGenerator { public function generate(string \$k): string { return \$k; } }\n",
             'src/Report/BillingReport.php' => "<?php\nnamespace App\\Report;\nfinal class BillingReport { public function renderReport(ReportGenerator \$r): string { return \$r->generate('order_checkout'); } }\n",
-            'templates/order/nav.html.twig' => "{# path('order_checkout') must never be rewritten inside comments #}\n<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n<a href=\"{{ url(\"order_checkout\", {ref: 1}) }}\">Full URL</a>\n{% if label == 'order_checkout' %}{{ path('order_checkout') }}{% endif %}\n",
+            'templates/order/nav.html.twig' => "{# path('order_checkout') must never be rewritten inside comments #}\n<a href=\"{{ path('order_checkout') }}\">Checkout</a>\n<a href=\"{{ url(\"order_checkout\", {ref: 1}) }}\">Full URL</a>\n{% if label is available_to_user and label == 'order_checkout' %}{{ path('order_checkout') }}{% endif %}\n",
             'config/routes.yaml' => "order_checkout:\n    path: /legacy-checkout\n    controller: App\\Controller\\OrderController::checkout\n",
             'README.md' => "# Orders\n\nPrimary route `route:order_checkout` (also `order_checkout`) handles payment.\nPlain prose mentioning order_checkout stays untouched.\n\n```sh\necho order_checkout\n```\n",
         ]);
@@ -63,16 +104,79 @@ final class CrossLayerRefactorTest extends TestCase
         self::assertStringContainsString("generate('billing_checkout')", (string) file_get_contents($this->workspace->path('tests/OrderControllerTest.php')));
         self::assertStringNotContainsString('billing_checkout', (string) file_get_contents($this->workspace->path('src/Report/BillingReport.php')));
 
+        self::assertStringNotContainsString('billing_checkout', (string) file_get_contents($this->workspace->path('src/Controller/OldRoute.php')));
+
         $twigAfter = (string) file_get_contents($this->workspace->path('templates/order/nav.html.twig'));
         self::assertStringContainsString("{# path('order_checkout')", $twigAfter);
         self::assertStringContainsString("{{ path('billing_checkout') }}", $twigAfter);
-        self::assertStringContainsString("{% if label == 'order_checkout' %}{{ path('billing_checkout') }}{% endif %}", $twigAfter);
+        self::assertStringContainsString("{% if label is available_to_user and label == 'order_checkout' %}{{ path('billing_checkout') }}{% endif %}", $twigAfter);
         self::assertStringStartsWith("billing_checkout:\n", (string) file_get_contents($this->workspace->path('config/routes.yaml')));
 
         $mdAfter = (string) file_get_contents($this->workspace->path('README.md'));
         self::assertStringContainsString('`route:billing_checkout`', $mdAfter);
         self::assertStringContainsString('Plain prose mentioning order_checkout stays untouched.', $mdAfter);
         self::assertStringContainsString("echo order_checkout\n", $mdAfter);
+    }
+
+    public function testTwigRenamesFollowByteOffsetsAndSkipDynamicOrUnrelatedArguments(): void
+    {
+        $file = 'templates/banner.html.twig';
+        $before = <<<'TWIG'
+Résumé {# {{ path('order') }} #}
+{{ path(parameters: {label: 'order'}, name: "ord\x65r") }}
+{{ url('order' ~ suffix) }}
+{{ url("order#{suffix}") }}
+{{ object?.path('order') }} {{ object.path('order') }}
+{% verbatim %}{{ path('order') }}{% endverbatim %}
+TWIG;
+        $before = str_replace("\n", "\r\n", $before);
+        $this->workspace->write($file, $before);
+        $rename = ['action' => 'rename-route', 'from' => 'order', 'to' => 'view_order', 'apply' => true];
+        $preview = $this->driver->run('refactor', $rename);
+        self::assertFalse($preview['data']['applied']);
+        self::assertCount(2, $preview['data']['dynamic_warnings']);
+        $applied = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($applied['data']['applied'], $applied['summary']);
+        self::assertSame(str_replace('"ord\x65r"', '"view_order"', $before), file_get_contents($this->workspace->path($file)));
+    }
+
+    public function testTwigTemplateRenamesSkipPartsOfComputedTagTargets(): void
+    {
+        $file = 'templates/layout.html.twig';
+        $before = <<<'TWIG'
+{% include 'card.twig' ~ suffix %}
+{% include prefix ~ 'card.twig' %}
+{% include "prefix#{'card.twig'}" %}
+{% include "card.twig#{suffix}" %}
+{% include 'card.twig'|lower %}
+{% include active == 'card.twig' ? 'card.twig' : 'other.twig' %}
+TWIG;
+        $this->workspace->writeFiles([$file => $before, 'templates/card.twig' => 'A card']);
+        $rename = ['action' => 'rename-template', 'from' => 'card.twig', 'to' => 'panel.twig', 'apply' => true];
+        $preview = $this->driver->run('refactor', $rename);
+        self::assertFalse($preview['data']['applied']);
+        self::assertCount(5, $preview['data']['dynamic_warnings']);
+        $applied = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($applied['data']['applied'], $applied['summary']);
+        self::assertSame(str_replace("? 'card.twig'", "? 'panel.twig'", $before), file_get_contents($this->workspace->path($file)));
+    }
+
+    public function testTwigTemplateRenamesFollowIsolatedAndSandboxedCalls(): void
+    {
+        $file = 'templates/layout.html.twig';
+        $before = <<<'TWIG'
+{{ include_only(variables: {title: 'card.twig'}, template: 'card.twig') }}
+{{ render_sandboxed(context: {id: 'card.twig'}, name: 'card.twig', output_strategy: 'html') }}
+{{ source('card.twig') }}
+TWIG;
+        $this->workspace->writeFiles([$file => $before, 'templates/card.twig' => 'A card']);
+        $result = $this->driver->run('refactor', ['action' => 'rename-template', 'from' => 'card.twig', 'to' => 'panel.twig', 'apply' => true]);
+        self::assertTrue($result['data']['applied'], $result['summary']);
+        self::assertSame(<<<'TWIG'
+{{ include_only(variables: {title: 'card.twig'}, template: 'panel.twig') }}
+{{ render_sandboxed(context: {id: 'card.twig'}, name: 'panel.twig', output_strategy: 'html') }}
+{{ source('panel.twig') }}
+TWIG, file_get_contents($this->workspace->path($file)));
     }
 
     public function testRenameRouteRespectsClassLevelRoutePrefixAndRefusesIncompatiblePrefix(): void

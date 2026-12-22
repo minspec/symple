@@ -381,7 +381,7 @@ final class WorkspaceModel
      */
     public function impact(string $targetId, int $maxDepth = 3, bool $effective = true): array
     {
-        $maxDepth = max(1, min(6, $maxDepth));
+        $maxDepth = clamp($maxDepth, 1, 6);
         $rootId = NodeId::normalize($targetId);
         $pool = $effective ? $this->effectiveNodes() : $this->nodes();
         $facts = $effective ? $this->effectiveFacts() : $this->facts();

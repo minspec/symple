@@ -163,8 +163,6 @@ final class Capabilities
         bool $brokenOnly = false,
         int $limit = 30,
     ): string {
-        $effectiveInclude = $includeSubsections ?? in_array(strtolower(trim($action)), ['section', 'read-section'], true);
-
         return ResponseEncoder::encodeUntrusted($this->operations->run('docs', [
             'project_root' => $this->projectRoot,
             'action' => $action,
@@ -174,7 +172,7 @@ final class Capabilities
             'after' => $after,
             'body' => $body,
             'level' => 0 === $level ? '' : $level,
-            'include_subsections' => $effectiveInclude,
+            'include_subsections' => $includeSubsections,
             'broken_only' => $brokenOnly,
             'limit' => $limit,
         ]));

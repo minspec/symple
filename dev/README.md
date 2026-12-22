@@ -11,9 +11,12 @@ python3 dev/run.py check
 python3 dev/run.py down
 ```
 
-For native host PHP `>=8.4` and Composer 2:
+For native host PHP `>=8.6.1` and Composer ^2.11.4:
 
 ```sh
 python3 dev/run.py --native prepare
 python3 dev/run.py --native check
 ```
+
+Run `python3 -m unittest discover -s dev/tests -p 'test_*.py'` for the harness and provider checks.
+Keep dependencies, cache files, local environment overrides and generated setup files out of commits.

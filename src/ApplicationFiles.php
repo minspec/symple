@@ -23,13 +23,16 @@ final class ApplicationFiles
         $symfony = self::symfonyConfig($root, $composer['extra'] ?? []);
         $profiler = $symfony['project_config'].'/'.$config->profilerStem;
         $installedPath = $this->path($root, $vendor.'/composer/installed.json');
-        $installed = is_file($installedPath) ? $this->json($installedPath) : [];
-        $installedPackages = is_array($installed['packages'] ?? null) ? $installed['packages'] : [];
+        $hasMetadata = is_file($installedPath);
+        $installedPackages = $hasMetadata ? ($this->json($installedPath)['packages'] ?? null) : [];
+        if (!is_array($installedPackages) || !array_is_list($installedPackages)) {
+            throw new \InvalidArgumentException('Expected Composer 2 package metadata: '.$installedPath);
+        }
         $packages = new InstalledPackages($installedPackages, function () use ($root): array {
             $lock = $this->path($root, 'composer.lock');
 
             return is_file($lock) ? $this->json($lock) : [];
-        }, is_file($installedPath) ? $composer : null);
+        }, $hasMetadata ? $composer : null);
 
         return [
             'root' => $root,
@@ -38,7 +41,7 @@ final class ApplicationFiles
             'vendor' => $vendor,
             'bin' => $bin,
             'profiler' => ['config' => $profiler.'.php'],
-            'packages' => $packages->versions(),
+            'installed_metadata_available' => $hasMetadata,
             'installedPackages' => $packages,
         ];
     }
@@ -70,11 +73,6 @@ final class ApplicationFiles
         }
 
         return (string) file_get_contents($path);
-    }
-
-    public function relative(string $path): string
-    {
-        return ProjectPath::relative($path);
     }
 
     public function path(string $root, string $relative): string

@@ -1,7 +1,6 @@
 """Shared runtime helpers for the archive and consumer acceptance harness."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -16,6 +15,7 @@ if str(DEV_DIR) not in sys.path:
     sys.path.insert(0, str(DEV_DIR))
 
 from conf_graph import load_config_graph, load_yaml  # noqa: E402
+from lifecycle_events import operation  # noqa: E402
 
 _GRAPH = load_config_graph(ROOT)
 ARCHIVE_CONF = _GRAPH.data("conf.packaging.archive")
@@ -27,7 +27,7 @@ PACKAGE_NAME = str(ARCHIVE_CONF["package_name"])
 UPSTREAM = str(ARCHIVE_CONF["upstream"])
 BROWSER_DIAGNOSTICS_MODULE = str(ARCHIVE_CONF["browser_diagnostics_module"])
 CONSUMER_SKILL_NAMES = tuple(ARCHIVE_CONF["consumer_skills"])
-LEGACY_MATE_PACKAGES = tuple(ARCHIVE_CONF["legacy_mate_packages"])
+MATE_PACKAGES = tuple(ARCHIVE_CONF["mate_packages"])
 MATE_TOOLS = tuple(ARCHIVE_CONF["mate_tools"])
 FIXTURE = ROOT / str(ARCHIVE_CONF["fixture"]["path"])
 FIXTURE_PAGES = dict(ARCHIVE_CONF["fixture"]["pages"])
@@ -57,17 +57,6 @@ def is_release_number(value: str) -> bool:
 def is_iso_date(value: str) -> bool:
     parts = value.split("-")
     return len(parts) == 3 and len(parts[0]) == 4 and len(parts[1]) == 2 and len(parts[2]) == 2 and all(p.isdigit() for p in parts)
-
-
-@contextmanager
-def operation(name: str):
-    """Record a lifecycle telemetry event when SYMPLE_LIFECYCLE_EVENTS is active."""
-    if not os.environ.get("SYMPLE_LIFECYCLE_EVENTS"):
-        yield
-        return
-    from lifecycle_events import operation as record
-    with record(name):
-        yield
 
 
 def is_php_script(path: Path) -> bool:
@@ -145,26 +134,13 @@ def symple_op(
     return document
 
 
-def operation_result(payload, operation_name: str):
-    """Find the public operation envelope inside Mate's transport encoding."""
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except json.JSONDecodeError:
-            return None
-    if isinstance(payload, dict):
-        if payload.get("operation") == operation_name:
-            return payload
-        children = payload.values()
-    elif isinstance(payload, list):
-        children = payload
-    else:
-        return None
-    for child in children:
-        result = operation_result(child, operation_name)
-        if result is not None:
-            return result
-    return None
+def operation_result(payload: str, operation_name: str) -> dict:
+    """Validate the operation reported by Mate's tools:call --format=json."""
+    document = json.loads(payload)
+    result = document.get("untrusted_data") if isinstance(document, dict) else None
+    if not isinstance(result, dict) or result.get("operation") != operation_name:
+        raise RuntimeError(f"Mate returned no {operation_name} result in untrusted_data")
+    return result
 
 
 def snapshot(root: Path) -> dict[str, str]:
@@ -220,19 +196,6 @@ def extract_inline_code_spans(text: str) -> set[str]:
                 spans.add(line[start + 1:close])
             idx = close + 1
     return spans
-
-
-def strip_atx_heading_prefix(text: str) -> str:
-    cleaned: list[str] = []
-    for line in text.splitlines():
-        hashes = 0
-        while hashes < len(line) and hashes < 6 and line[hashes] == "#":
-            hashes += 1
-        if 1 <= hashes <= 6 and hashes < len(line) and line[hashes] == " ":
-            cleaned.append(line[hashes + 1:])
-        else:
-            cleaned.append(line)
-    return "\n".join(cleaned)
 
 
 def remove_dev_profiler_policy_yaml(framework_text: str) -> str:

@@ -70,6 +70,9 @@ class DependencyPinsConsolidationTest(unittest.TestCase):
                 (fake / "dev/images/php/Dockerfile").read_text(encoding="utf-8").replace("composer:2.11.4@", "composer:2.11.0@", 1),
                 encoding="utf-8",
             )
+            serena = fake / "resources/mago/serena/Dockerfile"
+            original = serena.read_text(encoding="utf-8")
+            serena.write_text("# syntax=docker/dockerfile:1.7\n" + original.split("\n", 1)[1], encoding="utf-8")
             (fake / "resources/browser/package.json").write_text(
                 json.dumps({"name": "symple-headless-browser", "private": True, "dependencies": {"playwright-core": "1.65.0"}}, indent=2) + "\n",
                 encoding="utf-8",
@@ -87,11 +90,12 @@ class DependencyPinsConsolidationTest(unittest.TestCase):
             )
 
             drifts = sync_deps.run_sync(fake, apply=False)
-            self.assertEqual(6, len(drifts), drifts)
+            self.assertEqual(7, len(drifts), drifts)
 
-            # Running with apply=True reconciles all 6 drifted pins in one pass!
+            # Reconcile all drifted pins in one pass.
             repaired = sync_deps.run_sync(fake, apply=True)
-            self.assertEqual(6, len(repaired))
+            self.assertEqual(drifts, repaired)
+            self.assertEqual(original, serena.read_text(encoding="utf-8"))
             self.assertEqual([], sync_deps.run_sync(fake, apply=False))
             _load_cached.cache_clear()
 

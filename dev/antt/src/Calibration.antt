@@ -1,0 +1,74 @@
+-- The runner supplies these observations. In particular, it must establish
+-- attribution to the expected test and assertion before using attributable.
+pub data Kind : Type 0 where
+  fault negative_control : Kind
+
+pub data Baseline : Type 0 where
+  healthy unhealthy : Baseline
+
+pub data Application : Type 0 where
+  applied unapplied : Application
+
+pub data Outcome : Type 0 where
+  attributable unrelated execution_error passed : Outcome
+
+pub data Verdict : Type 0 where
+  caught_fault escaped_fault true_negative false_positive inconclusive : Verdict
+
+-- Transparent so generated checks can compare observed verdicts by reduction.
+abbrev pub judge : Kind → Baseline → Application → Outcome → Verdict
+judge k unhealthy a o = inconclusive
+judge k healthy unapplied o = inconclusive
+judge k healthy applied unrelated = inconclusive
+judge k healthy applied execution_error = inconclusive
+judge fault healthy applied attributable = caught_fault
+judge fault healthy applied passed = escaped_fault
+judge negative_control healthy applied attributable = false_positive
+judge negative_control healthy applied passed = true_negative
+
+-- A specification as evidence. Only detection can justify a caught fault.
+-- Each inconclusive verdict must also have an identifiable reason.
+pub data Supports : Kind → Baseline → Application → Outcome → Verdict → Type 0 where
+  detection : Supports fault healthy applied attributable caught_fault
+  escape : Supports fault healthy applied passed escaped_fault
+  alarm : Supports negative_control healthy applied attributable false_positive
+  quiet : Supports negative_control healthy applied passed true_negative
+  bad_baseline : (k : Kind) (a : Application) (o : Outcome) → Supports k unhealthy a o inconclusive
+  no_change : (k : Kind) (o : Outcome) → Supports k healthy unapplied o inconclusive
+  other_failure : (k : Kind) → Supports k healthy applied unrelated inconclusive
+  failed_run : (k : Kind) → Supports k healthy applied execution_error inconclusive
+
+pub sound : (k : Kind) (b : Baseline) (a : Application) (o : Outcome)
+  → Supports k b a o (judge k b a o)
+sound k unhealthy a o = bad_baseline k a o
+sound k healthy unapplied o = no_change k o
+sound k healthy applied unrelated = other_failure k
+sound k healthy applied execution_error = failed_run k
+sound fault healthy applied attributable = detection
+sound fault healthy applied passed = escape
+sound negative_control healthy applied attributable = alarm
+sound negative_control healthy applied passed = quiet
+
+-- Conversely, each admissible verdict is the one the decision returns.
+pub complete : (k : Kind) (b : Baseline) (a : Application) (o : Outcome) (v : Verdict)
+  → Supports k b a o v → Id Verdict (judge k b a o) v
+complete k b a o v detection = refl
+complete k b a o v escape = refl
+complete k b a o v alarm = refl
+complete k b a o v quiet = refl
+complete k b a o v (bad_baseline x y z) = refl
+complete k b a o v (no_change x y) = refl
+complete k b a o v (other_failure x) = refl
+complete k b a o v (failed_run x) = refl
+
+-- Recover the four independent premises from any credited detection.
+premises : (k : Kind) (b : Baseline) (a : Application) (o : Outcome)
+  → Supports k b a o caught_fault
+  → Id Kind k fault × Id Baseline b healthy × Id Application a applied × Id Outcome o attributable
+premises k b a o detection = (refl, refl, refl, refl)
+
+pub catch_sound : (k : Kind) (b : Baseline) (a : Application) (o : Outcome)
+  → Id Verdict (judge k b a o) caught_fault
+  → Id Kind k fault × Id Baseline b healthy × Id Application a applied × Id Outcome o attributable
+catch_sound k b a o p = premises k b a o
+  (J Verdict (judge k b a o) (λ v _. Supports k b a o v) (sound k b a o) caught_fault p)

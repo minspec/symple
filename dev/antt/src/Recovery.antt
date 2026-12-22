@@ -1,18 +1,84 @@
--- A write followed by restoration is invisible to an endpoint comparison.
-data Bytes : Type 0 where
-  original : Bytes
-  changed : Bytes
+-- Abstract one pending journal with two writes and one move. The first
+-- write has landed. We observe calls to the store, including attempted calls.
+pub data Entry : Type 0 where
+  absent old_a new_a old_b new_b template external journal : Entry
 
+pub data PathId : Type 0 where
+  first second source destination log_file : PathId
+
+pub data Paths : Type 0 where
+  none : Paths
+  add : PathId → Paths → Paths
+
+pub data Ops : Type 0 where
+  stop : Ops
+  write remove : PathId → Ops → Ops
+  rename : PathId → PathId → Ops → Ops
+
+pub data Bit : Type 0 where
+  off on : Bit
+
+pub data Status : Type 0 where
+  recovered rollback_failed : Status
+
+pub data State : Type 0 where
+  disk : Entry → Entry → Entry → Entry → Entry → State
+
+pub data Observation : Type 0 where
+  -- status, applied, pending, journal path present, restored, failed, disk, effects
+  saw : Status → Bit → Bit → Bit → Paths → Paths → State → Ops → Observation
+
+abbrev pub flag : Entry → PathId → Paths → Paths
+flag external p ps = add p ps
+flag x p ps = ps
+
+abbrev pub conflicts : Entry → Entry → Entry → Paths
+conflicts b s d = flag s source (flag d destination (flag b second none))
+
+abbrev pub restored : Entry → Entry → Paths
+restored new_b absent = add source (add second (add first none))
+restored b absent = add source (add first none)
+restored new_b s = add second (add first none)
+restored b s = add first none
+
+abbrev pub writes : Entry → Ops
+writes new_b = write second (write first (remove log_file stop))
+writes b = write first (remove log_file stop)
+
+abbrev pub rollback : Entry → Entry → Entry → Ops
+rollback b absent absent = write source (writes b)
+rollback b absent template = rename destination source (writes b)
+rollback b template template = remove destination (writes b)
+rollback b s d = writes b
+
+abbrev pub plan : Entry → Entry → Entry → Paths → Observation
+plan b s d (add p ps) =
+  saw rollback_failed off on on none (add p ps) (disk new_a b s d journal) stop
+plan new_b absent template none =
+  saw recovered off off off none none (disk new_a new_b absent template absent)
+    (remove log_file stop)
+plan b s d none =
+  saw recovered off off off (restored b s) none (disk old_a old_b template absent absent)
+    (rollback b s d)
+
+abbrev pub expect : Entry → Entry → Entry → Observation
+expect b s d = plan b s d (conflicts b s d)
+
+-- For any nonempty conflict list the preflight preserves the exact state,
+-- leaves the journal pending, reports every conflict and has no effects.
+pub preflight : (b s d : Entry) (p : PathId) (ps : Paths)
+  → Id Observation (plan b s d (add p ps))
+      (saw rollback_failed off on on none (add p ps) (disk new_a b s d journal) stop)
+preflight b s d p ps = refl
+
+-- Even a perfect final-byte comparison cannot detect this two-write fault.
 data Trace : Type 0 where
-  stop : Trace
-  write : Bytes → Trace → Trace
+  done : Trace
+  put : Entry → Trace → Trace
 
-abbrev finish : Bytes → Trace → Bytes
-finish b stop = b
-finish b (write x tail) = finish x tail
+abbrev finish : Entry → Trace → Entry
+finish b done = b
+finish b (put x tail) = finish x tail
 
-abbrev transient : Trace
-transient = write changed (write original stop)
-
-same_endpoint : Id Bytes (finish original transient) (finish original stop)
-same_endpoint = refl
+same_endpoint : (x y : Entry) → Id Entry (finish x (put y (put x done))) (finish x done)
+same_endpoint x y = refl

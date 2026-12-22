@@ -28,7 +28,6 @@ import symple_serena_backend.ast_api
 import symple_serena_backend.backend
 import symple_serena_backend.composite_ls
 import symple_serena_backend.docs_api
-import symple_serena_backend.freshness
 import symple_serena_backend.intel_api
 import symple_serena_backend.lsp_api
 import symple_serena_backend.symfony_api
@@ -83,7 +82,7 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
     serena_source = json.loads(serena_dist.read_text("direct_url.json"))["vcs_info"]["commit_id"]
     if serena_source != serena_pin["source"]["git"].rsplit("#", 1)[1]:
         raise RuntimeError("Installed Serena source revision differs from the provider lock")
-    backend, composite_id, base_id = symple_serena_backend.verify_registered_backend()
+    backend, composite_id, base_id = symple_serena_backend.backend.verify_registered_backend()
     domain_dist = distribution("symple-php-domain")
     backend_dist = distribution("symple-serena-backend")
     domain_files = {
@@ -111,7 +110,6 @@ def main(php_image, python_image, uv_image, composer_image, rust_image, uv_versi
             symple_serena_backend.backend,
             symple_serena_backend.composite_ls,
             symple_serena_backend.docs_api,
-            symple_serena_backend.freshness,
             symple_serena_backend.intel_api,
             symple_serena_backend.lsp_api,
             symple_serena_backend.symfony_api,

@@ -53,12 +53,12 @@ final class DocsIndex
         return match ($action) {
             'list' => $this->listDocs($root, $stateTop),
             'outline' => $this->outline($root, $stateTop, (string) ($options['path'] ?? '')),
-            'section', 'read-section' => $this->readSection(
+            'section' => $this->readSection(
                 $root,
                 $stateTop,
                 (string) ($options['path'] ?? ''),
                 '' !== $headingOption ? $headingOption : $queryOption,
-                !array_key_exists('include_subsections', $options) || true === $options['include_subsections'],
+                true === ($options['include_subsections'] ?? true),
             ),
             'search' => $this->search(
                 $root,
@@ -169,7 +169,7 @@ final class DocsIndex
             $b['start_line'],
         ]);
 
-        return array_slice($hits, 0, max(1, min(200, $limit)));
+        return array_slice($hits, 0, clamp($limit, 1, 200));
     }
 
     /** @return array<string, mixed> */

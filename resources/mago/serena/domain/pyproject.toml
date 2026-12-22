@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "symple-php-domain"
 version = "0.1.0"
 description = "Host-agnostic PHP and Symfony diagnostics, position, and preparation contracts for Symple"
-requires-python = "==3.12.*"
+requires-python = "==3.14.*"
 license = "MIT"
 dependencies = []
 

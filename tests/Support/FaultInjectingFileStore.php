@@ -143,17 +143,11 @@ final class FaultInjectingFileStore implements FileStore
         $occurrence = ($this->writePathCounts[$normalized] ?? 0) + 1;
         $this->writePathCounts[$normalized] = $occurrence;
 
-        if (isset($this->writeCallFaults[$this->writeCallIndex])) {
-            $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($this->writeCallFaults[$this->writeCallIndex]);
-        }
-        if (isset($this->writePathFaults[$normalized][$occurrence])) {
-            $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($this->writePathFaults[$normalized][$occurrence]);
-        }
-
-        $this->inner->writeAtomic($relativePath, $content, $mode);
-        $this->operations[] = ['op' => 'writeAtomic', 'path' => $normalized, 'faulted' => false];
+        $this->attempt(
+            ['op' => 'writeAtomic', 'path' => $normalized],
+            fn () => $this->inner->writeAtomic($relativePath, $content, $mode),
+            $this->writeCallFaults[$this->writeCallIndex] ?? $this->writePathFaults[$normalized][$occurrence] ?? null,
+        );
     }
 
     public function rename(string $fromRelative, string $toRelative): void
@@ -163,13 +157,11 @@ final class FaultInjectingFileStore implements FileStore
         $occurrence = ($this->renamePathCounts[$normalizedFrom] ?? 0) + 1;
         $this->renamePathCounts[$normalizedFrom] = $occurrence;
 
-        if (isset($this->renamePathFaults[$normalizedFrom][$occurrence])) {
-            $this->operations[] = ['op' => 'rename', 'path' => $normalizedFrom, 'to' => $normalizedTo, 'faulted' => true];
-            throw new \RuntimeException($this->renamePathFaults[$normalizedFrom][$occurrence]);
-        }
-
-        $this->inner->rename($fromRelative, $toRelative);
-        $this->operations[] = ['op' => 'rename', 'path' => $normalizedFrom, 'to' => $normalizedTo, 'faulted' => false];
+        $this->attempt(
+            ['op' => 'rename', 'path' => $normalizedFrom, 'to' => $normalizedTo],
+            fn () => $this->inner->rename($fromRelative, $toRelative),
+            $this->renamePathFaults[$normalizedFrom][$occurrence] ?? null,
+        );
     }
 
     public function remove(string $relativePath): void
@@ -177,23 +169,37 @@ final class FaultInjectingFileStore implements FileStore
         $normalized = $this->normalizePath($relativePath);
         ++$this->removeCallIndex;
 
-        if (isset($this->removeCallFaults[$this->removeCallIndex])) {
-            $this->operations[] = ['op' => 'remove', 'path' => $normalized, 'faulted' => true];
-            throw new \RuntimeException($this->removeCallFaults[$this->removeCallIndex]);
-        }
-
-        $this->inner->remove($relativePath);
-        $this->operations[] = ['op' => 'remove', 'path' => $normalized, 'faulted' => false];
+        $this->attempt(
+            ['op' => 'remove', 'path' => $normalized],
+            fn () => $this->inner->remove($relativePath),
+            $this->removeCallFaults[$this->removeCallIndex] ?? null,
+        );
     }
 
     public function mkdir(string $relativePath): void
     {
-        $this->inner->mkdir($relativePath);
+        $this->attempt(
+            ['op' => 'mkdir', 'path' => $this->normalizePath($relativePath)],
+            fn () => $this->inner->mkdir($relativePath),
+        );
     }
 
     public function listFiles(array $directories, string $suffix): array
     {
         return $this->inner->listFiles($directories, $suffix);
+    }
+
+    /** @param array{op: string, path: string, to?: string} $operation */
+    private function attempt(array $operation, \Closure $apply, ?string $fault = null): void
+    {
+        // Record before delegating so exceptions from the real store are visible too.
+        $index = count($this->operations);
+        $this->operations[] = $operation + ['faulted' => true];
+        if (null !== $fault) {
+            throw new \RuntimeException($fault);
+        }
+        $apply();
+        $this->operations[$index]['faulted'] = false;
     }
 
     private function normalizePath(string $path): string

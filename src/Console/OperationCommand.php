@@ -6,6 +6,8 @@ namespace Minspec\Symple\Console;
 
 use Minspec\Symple\Operations;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Completion\CompletionInput;
+use Symfony\Component\Console\Completion\CompletionSuggestions;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -34,7 +36,7 @@ final class OperationCommand extends Command
             'refactor' => 'Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter).',
             'tools' => 'Discover native Maker/Mate metadata by executing trusted project PHP.',
             'browser-diagnostics' => 'Read a local browser-diagnostics.json capture with exact Symfony profile URIs.',
-        })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text')
+        })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text', ['text', 'json'])
           ->addOption('project-root', null, InputOption::VALUE_REQUIRED, 'Explicit application directory; defaults to current directory', getcwd());
 
         if (in_array($this->operation, ['environment', 'prepare'], true)) {
@@ -90,7 +92,7 @@ final class OperationCommand extends Command
                 ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Result limit (1–200)', 30);
         }
         if ('ast' === $this->operation) {
-            $this->addArgument('language', InputArgument::OPTIONAL, 'php, twig, or yaml', 'php')
+            $this->addArgument('language', InputArgument::OPTIONAL, 'php, twig, or yaml', 'php', ['php', 'twig', 'yaml'])
                 ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, prop, variable)', '')
                 ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Symbol, callee, block, function, or YAML key substring filter', '')
                 ->addOption('attribute', null, InputOption::VALUE_REQUIRED, 'PHP attribute FQCN or short name filter', '')
@@ -127,6 +129,18 @@ final class OperationCommand extends Command
         }
     }
 
+    #[\Override]
+    public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
+    {
+        parent::complete($input, $suggestions);
+        if ($input->mustSuggestOptionValuesFor('project-root') || $input->mustSuggestOptionValuesFor('host-project-root')) {
+            $suggestions->suggestDirectories();
+        } elseif ($input->mustSuggestOptionValuesFor('path') || $input->mustSuggestOptionValuesFor('mcp-file')
+            || $input->mustSuggestArgumentValuesFor('path')) {
+            $suggestions->suggestPaths();
+        }
+    }
+
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $arguments = [];
@@ -134,7 +148,7 @@ final class OperationCommand extends Command
             'project-root', 'kind', 'name', 'limit', 'trust-project-code', 'save-project-trust', 'apply',
             'client', 'server-name', 'mcp-file', 'mcp-format', 'host-project-root', 'probe', 'runtime',
             'compose-service', 'application-root', 'direction', 'depth', 'path', 'heading', 'after', 'body',
-            'level', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
+            'level', 'include-subsections', 'broken-only', 'attribute', 'extends', 'implements', 'uses-trait', 'calls', 'instantiates',
             'key-path', 'value', 'targets', 'buffers', 'severity', 'category', 'check', 'acknowledge-dynamic',
         ] as $name) {
             if ($this->getDefinition()->hasOption($name)) {
@@ -143,15 +157,6 @@ final class OperationCommand extends Command
         }
         if ($this->getDefinition()->hasOption('no-docs')) {
             $arguments['include_docs'] = !$input->getOption('no-docs');
-        }
-        if ($this->getDefinition()->hasOption('include-subsections')) {
-            $opt = $input->getOption('include-subsections');
-            if (is_bool($opt)) {
-                $arguments['include_subsections'] = $opt;
-            } else {
-                $actionArg = $this->getDefinition()->hasArgument('action') ? strtolower((string) $input->getArgument('action')) : '';
-                $arguments['include_subsections'] = ('section' === $actionArg || 'read-section' === $actionArg);
-            }
         }
         if ($this->getDefinition()->hasOption('edge')) {
             $arguments['edge_kinds'] = $input->getOption('edge');

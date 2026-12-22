@@ -18,7 +18,7 @@ CI workflows and local contributors invoke the exact same commands:
 | `python3 tools/verify.py fast` | Fast fail-fast suite: PHP lint, Python `py_compile` (all tracked `.py` files), Bash syntax, Composer validation, `docs:check`, config-graph validation, dependency pin checks, `bloat-check`, archive containment, attribution audit, PHPUnit, website PHPUnit, Python suites, and ShellCheck/actionlint when installed (`--strict-tools` requires all optional linters) |
 | `python3 tools/verify.py lowest --isolated` | Verify PHPUnit against `--prefer-lowest` dependencies in a disposable temp copy (leaves local `composer.lock` untouched) |
 | `python3 tools/verify.py audit` | Audit all Composer lockfiles (`composer.lock`, `dev/app/composer.lock`, `website/composer.lock`) and Serena `uv.lock` |
-| `python3 tools/verify.py consumer [--scenario NAME] [--tmux]` | Run exported Composer archive lifecycle scenarios (`core`, `fresh`, `paths`, `flex`, `mate-upgrade`, or `all`); pass `--tmux` locally for an attachable session with live JSONL telemetry |
+| `python3 tools/verify.py consumer [--scenario NAME] [--tmux]` | Run all exported archive scenarios or select `core`, `fresh`, `paths`, or `flex`. The core scenario verifies Mate 1.x installation, updates, application-owned instructions and skill overrides, and detach. Use `--tmux` locally for an attachable session with live JSONL telemetry. |
 | `python3 tools/verify.py providers` | Run Docker Mago CLI + Serena composite LSP checks on a single clean installed consumer |
 | `python3 tools/verify.py browser [--docker] [dev/app]` | Run headless Chromium diagnostics capture against a prepared consumer |
 | `python3 tools/verify.py select --event pull_request --paths ...` | Inspect fail-closed CI lane selection |

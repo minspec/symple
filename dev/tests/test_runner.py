@@ -10,6 +10,8 @@ SPEC = importlib.util.spec_from_file_location("symple_runner", Path(__file__).pa
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
 
+from conf_graph import load_yaml_file  # noqa: E402
+
 
 class DevelopmentRunnerTest(unittest.TestCase):
     def test_repository_package_and_application_roots_agree(self):
@@ -26,6 +28,20 @@ class DevelopmentRunnerTest(unittest.TestCase):
         self.assertEqual(runner.ROOT, (runner.DEV / "..").resolve())
         self.assertIn("working_dir: /workspace/" + application + "\n", compose)
         self.assertIn("root * /workspace/" + application + "/public\n", (runner.DEV / "Caddyfile").read_text())
+
+    def test_ci_and_consumers_follow_the_package_php_target(self):
+        requirement = json.loads((runner.ROOT / "composer.json").read_text())["require"]["php"]
+        minimum = requirement.removeprefix(">=")
+        minor = minimum.rsplit(".", 1)[0]
+        for project in (runner.APP, runner.ROOT / "website"):
+            manifest = json.loads((project / "composer.json").read_text())
+            self.assertEqual(requirement, manifest["require"]["php"], project)
+            self.assertEqual(minimum, manifest["config"]["platform"]["php"], project)
+        for workflow in (runner.ROOT / ".github/workflows").glob("*.yml"):
+            for job in load_yaml_file(workflow)["jobs"].values():
+                for step in job.get("steps", []):
+                    if step.get("uses", "").startswith("shivammathur/setup-php@"):
+                        self.assertEqual(minor, step["with"]["php-version"], workflow)
 
     def test_docker_commands_run_in_the_nested_application(self):
         with patch.object(runner, "compose") as compose:
@@ -51,7 +67,8 @@ class DevelopmentRunnerTest(unittest.TestCase):
         self.assertTrue(franken_line, from_lines)
         franken_ref, sep2, franken_sha = franken_line.removeprefix("FROM dunglas/frankenphp:").partition("@sha256:")
         self.assertEqual("@sha256:", sep2)
-        self.assertIn("-php8.5.", franken_ref)
+        platform = json.loads((runner.APP / "composer.json").read_text())["config"]["platform"]["php"]
+        self.assertIn(f"-php{platform.rsplit('.', 1)[0]}.", franken_ref)
         self.assertTrue(franken_ref.endswith("-trixie"))
         self.assertTrue(len(franken_sha) == 64 and all(c in "0123456789abcdef" for c in franken_sha))
         with patch.object(runner, "require_docker"), patch.object(runner, "compose") as build:

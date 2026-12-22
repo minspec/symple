@@ -13,7 +13,7 @@ final class PreparationSnapshot
     public const DEFAULT_STATE_DIR = '.symple';
     public const DEFAULT_MAGO_CONFIG = 'mago.toml';
     public const REQUIREMENTS = [
-        'carthage-software/mago' => '1.61.0',
+        'carthage-software/mago' => '1.68.0',
         'byte-kitsune/mago-symfony-wiring' => '1.3.2',
     ];
 
@@ -100,7 +100,7 @@ final class PreparationSnapshot
             }
             $configPath = $root.'/'.$paths['config'];
             if (!file_exists($configPath) && !is_link($configPath)) {
-                foreach ([$paths['worker'], $paths['manifest'], $paths['reference']] as $relative) {
+                foreach ([$paths['worker'], $paths['manifest'], $paths['reference'], $paths['graph']] as $relative) {
                     if (file_exists($root.'/'.$relative) || is_link($root.'/'.$relative)) {
                         return $this->refused('unavailable', 'Symfony preparation is incomplete.');
                     }
@@ -127,7 +127,7 @@ final class PreparationSnapshot
                 || !preg_match('/\A[a-f0-9]{32}\z/D', $manifest['preparation_id'])) {
                 return $this->refused('stale', 'The Symfony preparation manifest is invalid or incomplete.');
             }
-            foreach (['reference_sha256', 'inputs_sha256'] as $key) {
+            foreach (['reference_sha256', 'graph_sha256', 'inputs_sha256'] as $key) {
                 if (!is_string($manifest[$key] ?? null) || !preg_match('/\A[a-f0-9]{64}\z/D', $manifest[$key])) {
                     return $this->refused('stale', 'The Symfony preparation manifest has invalid hashes.');
                 }
@@ -136,15 +136,9 @@ final class PreparationSnapshot
             if (!hash_equals($manifest['reference_sha256'], $referenceHash)) {
                 return $this->refused('stale', 'The compiled Symfony reference is missing or has changed.');
             }
-            $graphHash = null;
-            if (array_key_exists('graph_sha256', $manifest)) {
-                if (!is_string($manifest['graph_sha256']) || !preg_match('/\A[a-f0-9]{64}\z/D', $manifest['graph_sha256'])) {
-                    return $this->refused('stale', 'The Symfony preparation manifest has an invalid graph hash.');
-                }
-                $graphHash = hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES));
-                if (!hash_equals($manifest['graph_sha256'], $graphHash)) {
-                    return $this->refused('stale', 'The compiled Symfony graph is missing or has changed.');
-                }
+            $graphHash = hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES));
+            if (!hash_equals($manifest['graph_sha256'], $graphHash)) {
+                return $this->refused('stale', 'The compiled Symfony graph is missing or has changed.');
             }
             $snapshot = $this->snapshot($root, $vendor, null, $layout['state_dir'], $layout['mago_config']);
             if (!hash_equals($manifest['inputs_sha256'], $snapshot['sha256'])) {
@@ -153,13 +147,11 @@ final class PreparationSnapshot
             if ($manifestBytes !== $this->readFile($root, $paths['manifest'], 1024 * 1024)
                 || $config !== $this->readFile($root, $paths['config'], 65536)
                 || !hash_equals($referenceHash, hash('sha256', $this->readFile($root, $paths['reference'], self::MAX_OUTPUT_BYTES)))
-                || (null !== $graphHash && !hash_equals($graphHash, hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES))))) {
+                || !hash_equals($graphHash, hash('sha256', $this->readFile($root, $paths['graph'], self::MAX_OUTPUT_BYTES)))) {
                 return $this->refused('stale', 'Symfony preparation changed during verification.');
             }
 
-            $generationMaterial = null === $graphHash
-                ? $manifestBytes."\0".$referenceHash."\0".$snapshot['sha256']
-                : $manifestBytes."\0".$referenceHash."\0".$graphHash."\0".$snapshot['sha256'];
+            $generationMaterial = $manifestBytes."\0".$referenceHash."\0".$graphHash."\0".$snapshot['sha256'];
 
             return [
                 'state' => 'ready',
@@ -184,6 +176,25 @@ final class PreparationSnapshot
     private function refused(string $state, string $summary): array
     {
         return ['state' => $state, 'enabled' => true, 'fresh' => false, 'generation' => null, 'summary' => $summary];
+    }
+
+    /** @return array<string, mixed> */
+    public static function decodeGraph(string $raw): array
+    {
+        $graph = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
+        if (!is_array($graph)
+            || '1' !== ($graph['schema_version'] ?? null)
+            || 'dev' !== ($graph['environment'] ?? null)
+            || !is_array($graph['nodes'] ?? null) || ([] !== $graph['nodes'] && array_is_list($graph['nodes']))
+            || !is_array($graph['edges'] ?? null) || !array_is_list($graph['edges'])
+            || !is_array($graph['sources'] ?? null) || array_is_list($graph['sources'])
+            || !is_array($graph['dynamic_edges'] ?? null) || !array_is_list($graph['dynamic_edges'])
+            || !is_array($graph['incomplete_files'] ?? null) || !array_is_list($graph['incomplete_files'])
+            || ($graph['graph_complete'] ?? null) !== ([] === $graph['incomplete_files'])) {
+            throw new \UnexpectedValueException('Prepared Symfony semantic graph has an unsupported schema.');
+        }
+
+        return $graph;
     }
 
     /** Files owned by setup; callers must preserve differing application-owned contents. */

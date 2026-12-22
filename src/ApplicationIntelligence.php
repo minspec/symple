@@ -232,9 +232,6 @@ final class ApplicationIntelligence
         if ($workerMode) {
             $advisories[] = 'Long-running worker/Messenger runtime detected: stateful service property mutations are escalated to HIGH severity.';
         }
-        if (isset($detected['symfony/ai-mate-composer-plugin'])) {
-            $advisories[] = 'Legacy symfony/ai-mate-composer-plugin detected; upstream Symfony AI Mate is migrating discovery to Flex recipes / bin/mate.php.';
-        }
         if (isset($detected['doctrine/orm']) && !isset($detected['byte-kitsune/mago-doctrine-query-budget'])) {
             $advisories[] = 'Doctrine ORM detected; byte-kitsune/mago-doctrine-query-budget can add static per-entrypoint DB query-bound estimation.';
         }
@@ -275,12 +272,12 @@ final class ApplicationIntelligence
     public function detectAnomalies(string $root, string $stateDir, array $graph, array $ecosystem): array
     {
         /** @var array<string, array<string, mixed>> $nodes */
-        $nodes = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
+        $nodes = $graph['nodes'];
         /** @var list<array<string, mixed>> $edges */
-        $edges = is_array($graph['edges'] ?? null) ? $graph['edges'] : [];
-        $dynamicEdges = is_array($graph['dynamic_edges'] ?? null) ? $graph['dynamic_edges'] : [];
-        $incompleteFiles = is_array($graph['incomplete_files'] ?? null) ? $graph['incomplete_files'] : [];
-        $sources = is_array($graph['sources'] ?? null) ? $graph['sources'] : [];
+        $edges = $graph['edges'];
+        $dynamicEdges = $graph['dynamic_edges'];
+        $incompleteFiles = $graph['incomplete_files'];
+        $sources = $graph['sources'];
         $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
 
         [$outByNode, $inByNode] = $this->buildAdjacency($edges);
@@ -821,7 +818,7 @@ final class ApplicationIntelligence
                 'counts_by_kind' => [] === $countsByKind ? new \stdClass() : $countsByKind,
                 'entrypoints' => $entrypoints,
                 'docs_count' => (int) ($docs['total'] ?? 0),
-                'sources' => $graph['sources'] ?? [],
+                'sources' => $graph['sources'],
             ],
             'domains' => $domains['domains'],
             'cross_domain_edges_count' => count($domains['cross_domain_edges']),
@@ -839,9 +836,9 @@ final class ApplicationIntelligence
                 'trajectory' => $evolution['trajectory'],
             ],
             'honesty' => [
-                'graph_complete' => true === ($graph['graph_complete'] ?? true),
-                'incomplete_files_count' => is_array($graph['incomplete_files'] ?? null) ? count($graph['incomplete_files']) : 0,
-                'dynamic_edges_count' => is_array($graph['dynamic_edges'] ?? null) ? count($graph['dynamic_edges']) : 0,
+                'graph_complete' => $graph['graph_complete'],
+                'incomplete_files_count' => count($graph['incomplete_files']),
+                'dynamic_edges_count' => count($graph['dynamic_edges']),
             ],
         ];
     }
@@ -890,8 +887,8 @@ final class ApplicationIntelligence
             'total' => $total,
             'truncated' => $total > count($sliced),
             'anomalies' => $sliced,
-            'dynamic_edges_count' => is_array($graph['dynamic_edges'] ?? null) ? count($graph['dynamic_edges']) : 0,
-            'graph_complete' => true === ($graph['graph_complete'] ?? true),
+            'dynamic_edges_count' => count($graph['dynamic_edges']),
+            'graph_complete' => $graph['graph_complete'],
         ];
     }
 
@@ -993,7 +990,7 @@ final class ApplicationIntelligence
 
         $docRefs = $this->docsIndex->referencesForTargets($root, array_keys($visited), 30);
         $dynEdges = array_values(array_filter(
-            (array) ($graph['dynamic_edges'] ?? []),
+            $graph['dynamic_edges'],
             static fn (array $d): bool => isset($visited[(string) ($d['from'] ?? '')]),
         ));
 
@@ -1128,7 +1125,7 @@ final class ApplicationIntelligence
 
         $docRefs = $this->docsIndex->referencesForTargets($root, array_keys($visited), 30);
         $dynWarnings = array_values(array_filter(
-            (array) ($graph['dynamic_edges'] ?? []),
+            $graph['dynamic_edges'],
             static fn (array $d): bool => isset($visited[(string) ($d['from'] ?? '')]),
         ));
 
@@ -1589,11 +1586,8 @@ final class ApplicationIntelligence
         $generation = $before['generation'];
         try {
             $raw = $this->snapshot->readFile($root, $graphRelative, PreparationSnapshot::MAX_OUTPUT_BYTES);
-            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
+            $data = PreparationSnapshot::decodeGraph($raw);
         } catch (\Throwable) {
-            return null;
-        }
-        if (!is_array($data) || '1' !== ($data['schema_version'] ?? null) || !is_array($data['nodes'] ?? null) || !is_array($data['edges'] ?? null)) {
             return null;
         }
         $after = $this->snapshot->readiness($root);

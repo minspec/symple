@@ -42,6 +42,11 @@ class LifecycleEventsTest(unittest.TestCase):
         events = [json.loads(line) for line in raw.splitlines()]
         self.assertEqual(list(range(1, len(events) + 1)), [event["seq"] for event in events])
 
+    def test_missing_journal_reports_an_error_without_disclosing_the_path(self):
+        result = progress(self.path, timeline=True)
+        self.assertEqual([], result["timeline"])
+        self.assertEqual("Cannot read the operation journal.", result["telemetry_error"])
+
     def test_read_during_append_and_after_damage_preserves_the_completed_prefix(self):
         with operation("composer.install"):
             pass

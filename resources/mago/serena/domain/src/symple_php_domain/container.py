@@ -100,10 +100,8 @@ def resolve_service_binding(
     query: str,
     *,
     trust_project_code: Any = False,
-    state_dir: str | None = None,
     php_binary: str | None = None,
     verifier: Path | None = None,
-    generation_override: str | None = None,
 ) -> ServiceBindingReport:
     """Resolve a service ID, interface alias, or class FQCN from fresh compiled container facts."""
     normalized_query = query.strip().lstrip("\\") if isinstance(query, str) else ""
@@ -111,34 +109,29 @@ def resolve_service_binding(
         raise ValueError("Service query must be a non-empty service ID, interface, or class name.")
 
     root = workspace_root.resolve()
-    if generation_override is not None:
-        generation: str | None = generation_override
-    else:
-        generation = preparation_generation(
-            root,
-            trust_project_code=trust_project_code,
-            php_binary=php_binary,
-            verifier=verifier,
+    generation = preparation_generation(
+        root,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+        verifier=verifier,
+    )
+    if generation is None:
+        raise IncompleteAnalysisError(
+            "Compiled Symfony container reference is not prepared. Run vendor/bin/symple prepare --trust-project-code."
         )
-        if generation is None:
-            raise IncompleteAnalysisError(
-                "Compiled Symfony container reference is not prepared. Run vendor/bin/symple prepare --trust-project-code."
-            )
 
-    effective_state_dir = state_dir if state_dir is not None else configured_state_dir(root)
-    data = _load_container_reference(root, effective_state_dir)
+    data = _load_container_reference(root, configured_state_dir(root))
 
-    if generation_override is None:
-        after_generation = preparation_generation(
-            root,
-            trust_project_code=trust_project_code,
-            php_binary=php_binary,
-            verifier=verifier,
+    after_generation = preparation_generation(
+        root,
+        trust_project_code=trust_project_code,
+        php_binary=php_binary,
+        verifier=verifier,
+    )
+    if after_generation != generation:
+        raise IncompleteAnalysisError(
+            "Symfony preparation changed during service binding inspection. Repeat after preparation completes."
         )
-        if after_generation != generation:
-            raise IncompleteAnalysisError(
-                "Symfony preparation changed during service binding inspection. Repeat after preparation completes."
-            )
 
     definitions: dict[str, dict[str, Any]] = data["definitions"]
     aliases: dict[str, str] = data["aliases"]

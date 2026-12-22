@@ -13,12 +13,11 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
-use Twig\Environment as TwigEnvironment;
 use Twig\Node\BlockNode;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
-use Twig\Node\Expression\NameExpression;
+use Twig\Node\Expression\Variable\ContextVariable;
 use Twig\Node\ImportNode;
 use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
@@ -73,7 +72,7 @@ final class AstQuery
         return match ($lang) {
             'php' => $this->queryPhp($root, $options),
             'twig' => $this->queryTwig($root, $options),
-            'yaml', 'yml', 'config' => $this->queryYaml($root, $options),
+            'yaml' => $this->queryYaml($root, $options),
             default => throw new \InvalidArgumentException('Unknown AST language. Use php, twig, or yaml.'),
         };
     }
@@ -85,10 +84,6 @@ final class AstQuery
      */
     private function queryPhp(string $root, array $options): array
     {
-        if (!class_exists(ParserFactory::class)) {
-            throw new \RuntimeException('nikic/php-parser is not installed in this environment.');
-        }
-
         $kind = strtolower(trim((string) ($options['kind'] ?? '')));
         if ('' !== $kind && !in_array($kind, self::VALID_PHP_KINDS, true)) {
             throw new \InvalidArgumentException('PHP AST kind must be one of: '.implode(', ', self::VALID_PHP_KINDS).'.');
@@ -184,6 +179,11 @@ final class AstQuery
                         $fnName = null !== $node->namespacedName ? ltrim($node->namespacedName->toString(), '\\') : $node->name->toString();
                         $this->methodStack[] = $fnName;
                         $this->inspectCallable($node, 'function', $fnName, $node->name->toString());
+                        return null;
+                    }
+
+                    if ('attribute' === $this->kind) {
+                        $this->inspectMemberAttributes($node);
                         return null;
                     }
 
@@ -332,6 +332,37 @@ final class AstQuery
                         'traits' => $traits,
                         'attributes' => array_map(static fn (array $a): string => $a['name'], $attrs),
                     ]);
+                }
+
+                private function inspectMemberAttributes(Node $node): void
+                {
+                    if ($node instanceof Node\Stmt\Const_) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->consts as $constant) {
+                            $this->emitAttributeMatches($attrs, $constant->namespacedName->toString());
+                        }
+                        return;
+                    }
+
+                    $owner = end($this->classStack);
+                    if (!$owner) {
+                        return;
+                    }
+                    if ($node instanceof Node\Stmt\ClassConst) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->consts as $constant) {
+                            $this->emitAttributeMatches($attrs, $owner.'::'.$constant->name);
+                        }
+                    } elseif ($node instanceof Node\Stmt\EnumCase) {
+                        $this->emitAttributeMatches(self::extractAttributes($node->attrGroups), $owner.'::'.$node->name);
+                    } elseif ($node instanceof Node\Stmt\Property) {
+                        $attrs = self::extractAttributes($node->attrGroups);
+                        foreach ($node->props as $property) {
+                            $this->emitAttributeMatches($attrs, $owner.'::$'.$property->name);
+                        }
+                    } elseif ($node instanceof Node\Param && $node->isPromoted() && $node->var instanceof Node\Expr\Variable) {
+                        $this->emitAttributeMatches(self::extractAttributes($node->attrGroups), $owner.'::$'.$node->var->name);
+                    }
                 }
 
                 private function inspectCallable(Node\Stmt\ClassMethod|Node\Stmt\Function_ $node, string $declKind, string $symbol, string $shortName): void
@@ -566,20 +597,6 @@ final class AstQuery
      */
     private function queryTwig(string $root, array $options): array
     {
-        if (!class_exists(TwigEnvironment::class)) {
-            return [
-                'status' => 'completed',
-                'summary' => 'Twig is not installed in this Symfony application.',
-                'language' => 'twig',
-                'complete' => true,
-                'files_scanned' => 0,
-                'incomplete_files' => [],
-                'total' => 0,
-                'truncated' => false,
-                'matches' => [],
-            ];
-        }
-
         $kind = strtolower(trim((string) ($options['kind'] ?? '')));
         if ('' !== $kind && !in_array($kind, self::VALID_TWIG_KINDS, true)) {
             throw new \InvalidArgumentException('Twig AST kind must be one of: '.implode(', ', self::VALID_TWIG_KINDS).'.');
@@ -670,8 +687,7 @@ final class AstQuery
             }
         } elseif ($node instanceof FunctionExpression) {
             $fnName = (string) $node->getAttribute('name');
-            $args = $node->hasNode('arguments') ? iterator_to_array($node->getNode('arguments')) : [];
-            $arg = 'component' === $fnName ? ($args['name'] ?? $args[0] ?? null) : (array_values($args)[0] ?? null);
+            $arg = TemplateParser::targetArgument($node);
             $firstArg = $arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) ? $arg->getAttribute('value') : null;
             if ('component' === $fnName) {
                 foreach (TemplateParser::extractStrings($arg)['literals'] as $name) {
@@ -680,17 +696,8 @@ final class AstQuery
             }
             $emit('function', $fnName, $node->getTemplateLine(), null !== $firstArg ? ['first_arg' => $firstArg] : []);
         } elseif ($node instanceof FilterExpression) {
-            $filterName = $node->hasAttribute('name') ? (string) $node->getAttribute('name') : null;
-            if (null === $filterName && $node->hasNode('filter')) {
-                $f = $node->getNode('filter');
-                if ($f instanceof ConstantExpression && is_string($f->getAttribute('value'))) {
-                    $filterName = $f->getAttribute('value');
-                }
-            }
-            if (null !== $filterName && '' !== $filterName) {
-                $emit('filter', $filterName, $node->getTemplateLine());
-            }
-        } elseif ($node instanceof NameExpression) {
+            $emit('filter', $node->getAttribute('name'), $node->getTemplateLine());
+        } elseif ($node instanceof ContextVariable) {
             $emit('variable', (string) $node->getAttribute('name'), $node->getTemplateLine());
         } elseif ($node instanceof ComponentNode) {
             foreach (TemplateParser::extractStrings($node->target())['literals'] as $name) {
@@ -735,7 +742,7 @@ final class AstQuery
                 continue;
             }
             try {
-                $parsed = Yaml::parse($content);
+                $parsed = Yaml::parse($content, Yaml::PARSE_DATETIME_AS_STRING);
             } catch (\Throwable $e) {
                 $incompleteFiles[] = ['file' => $rel, 'kind' => 'yaml', 'reason' => $e->getMessage()];
                 continue;

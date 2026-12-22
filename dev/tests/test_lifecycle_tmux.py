@@ -124,6 +124,7 @@ class LifecycleHarnessTest(unittest.TestCase):
         record = {"checkout": str(self.checkout), "revision": self.revision, "story": story,
                   "target_version": target, "timeout_seconds": timeout, "started": time.time()}
         (run / "run.json").write_text(json.dumps(record))
+        (run / "events.jsonl").touch(mode=0o600)
         return run
 
     def evidence(self, run):
@@ -217,7 +218,8 @@ class LifecycleHarnessTest(unittest.TestCase):
         self.cli("wait", run, code=125)
         result = json.loads((run / "result.json").read_text())
         self.assertEqual(("interrupted", 125), (result["state"], result["exit_code"]))
-        self.assertEqual([], self.evidence(run)["timeline"], "existing runs without events remain inspectable")
+        self.assertEqual([], self.evidence(run)["timeline"])
+        self.assertNotIn("telemetry_error", result)
 
     def test_delayed_observation_of_a_lost_worker_reports_only_proven_duration(self):
         run = self.worker("lifecycle", "dev-candidate")

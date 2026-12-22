@@ -33,11 +33,6 @@ final class InstalledPackages
         }
     }
 
-    public function versions(): array
-    {
-        return array_column($this->records, 'version', 'name');
-    }
-
     public function version(string $name): ?string
     {
         return $this->records[$name]['version'] ?? null;

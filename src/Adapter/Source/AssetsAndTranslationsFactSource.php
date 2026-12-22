@@ -212,7 +212,7 @@ final class AssetsAndTranslationsFactSource implements FactSource
     private function extractTranslations(string $rel, string $raw, Plane $plane, array &$nodes, array &$blindSpots): bool
     {
         try {
-            $parsed = Yaml::parse($raw);
+            $parsed = Yaml::parse($raw, Yaml::PARSE_DATETIME_AS_STRING);
         } catch (\Throwable $e) {
             $blindSpots[] = new BlindSpot($this->name(), $plane, 'parse_incomplete', 'Translation YAML parse error: '.$e->getMessage(), $rel);
 

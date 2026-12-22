@@ -85,7 +85,7 @@ def _number(value) -> bool:
     return type(value) in (float, int) and math.isfinite(value)
 
 
-def progress(path: Path, *, finished: float | None = None, finished_monotonic: float | None = None,
+def progress(path: Path, *, finished_monotonic: float | None = None,
              terminal_state: str | None = None, timeline: bool = False) -> dict:
     """Project a readable prefix in sequence order, also while the writer is appending its next line."""
     rows = {}
@@ -102,7 +102,7 @@ def progress(path: Path, *, finished: float | None = None, finished_monotonic: f
                 if len(line) > 4096:
                     raise ValueError("oversized record")
                 if not line.endswith(b"\n"):
-                    if finished is not None or terminal_state not in (None, "running"):
+                    if terminal_state not in (None, "running"):
                         raise ValueError("truncated final record")
                     break
                 data = json.loads(line)
@@ -134,8 +134,6 @@ def progress(path: Path, *, finished: float | None = None, finished_monotonic: f
                     raise ValueError("unknown event")
                 seq += 1
                 previous_clock = clock
-    except FileNotFoundError:
-        pass  # Receipts from before operation telemetry remain readable.
     except OSError:
         error = "Cannot read the operation journal."
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
@@ -153,11 +151,11 @@ def progress(path: Path, *, finished: float | None = None, finished_monotonic: f
             row.update(state="incomplete" if missing_end else "interrupted", elapsed_seconds=None, elapsed_basis="last_event",
                        elapsed_at_least_seconds=previous_clock - start_clock)
             continue
-        if finished is None:
+        if finished_monotonic is None:
             elapsed = now - start_clock
         else:
             row.update(state="interrupted", elapsed_basis="run_end")
-            elapsed = finished_monotonic - start_clock if finished_monotonic is not None else finished - row["started_at"]
+            elapsed = finished_monotonic - start_clock
         row["elapsed_seconds"] = max(0.0, elapsed)
     result = {"current_operation": rows[active[-1]] if active else None,
               "active_operations": [rows[operation_id] for operation_id in active],

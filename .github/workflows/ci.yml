@@ -30,8 +30,8 @@ jobs:
         env:
             ACTIONLINT_VERSION: '1.7.12'
             ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-            SHELLCHECK_VERSION: '0.11.0'
-            SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+            SHELLCHECK_VERSION: '0.12.0'
+            SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -53,7 +53,7 @@ jobs:
 
             - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
-                  php-version: '8.4'
+                  php-version: '8.6'
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none
@@ -126,6 +126,68 @@ jobs:
                       --branch=main \
                       --check-links
 
+            - name: Read the AnTT revision for full verification
+              id: proof
+              if: steps.classify.outputs.classification == 'full'
+              run: |
+                  python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+                  from dev.conf_graph import load_config_graph
+                  revision = load_config_graph().data("conf.deps.pins")["tool_versions"]["antt"]["revision"]
+                  print(f"revision={revision}")
+                  PYTHON
+
+            - name: Restore AnTT binaries
+              if: steps.proof.outputs.revision != ''
+              id: binaries
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/antt-bin
+                  key: antt-dev-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.proof.outputs.revision }}
+
+            - name: Fetch the pinned AnTT workspace
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  repository: anthropics/rattle
+                  ref: ${{ steps.proof.outputs.revision }}
+                  path: out/rattle
+                  persist-credentials: false
+                  sparse-checkout-cone-mode: false
+                  sparse-checkout: |
+                      /antt/
+                      !/antt/mathlib/
+
+            - name: Build both checkers with overflow checks
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              working-directory: out/rattle/antt
+              env:
+                  ANTT_REV: ${{ steps.proof.outputs.revision }}
+                  CARGO_PROFILE_DEV_DEBUG: '0'
+                  CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'true'
+                  CARGO_INCREMENTAL: '0'
+              run: |
+                  test "$(git rev-parse HEAD)" = "$ANTT_REV"
+                  cargo build --locked -p antt -p antt-core
+                  mkdir -p "$RUNNER_TEMP/antt-bin"
+                  cp target/debug/{antt,antt-core} "$RUNNER_TEMP/antt-bin/"
+
+            - name: Cache the pinned build before running the experiment
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/antt-bin
+                  key: ${{ steps.binaries.outputs.cache-primary-key }}
+
+            - name: Check the AnTT specification
+              if: steps.proof.outputs.revision != ''
+              working-directory: dev/antt
+              run: |
+                  export PATH="$RUNNER_TEMP/antt-bin:$PATH"
+                  ANTT_CACHE_DIR=$(mktemp -d)
+                  export ANTT_CACHE_DIR
+                  antt report src
+                  antt-core --kernel both --show symple.Calibration.catch_sound "$ANTT_CACHE_DIR"
+
             - name: Verify lowest supported Composer dependencies
               if: steps.classify.outputs.classification == 'full'
               run: python3 tools/verify.py lowest
@@ -143,7 +205,7 @@ jobs:
 
             - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
               with:
-                  php-version: '8.4'
+                  php-version: '8.6'
                   extensions: intl, mbstring, pdo_sqlite, zip
                   tools: composer:v2
                   coverage: none

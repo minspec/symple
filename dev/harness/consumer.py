@@ -25,7 +25,7 @@ from harness.runtime import (
     CONSUMER_SKILL_NAMES,
     FIXTURE,
     FIXTURE_PAGES,
-    LEGACY_MATE_PACKAGES,
+    MATE_PACKAGES,
     MATE_TOOLS,
     NON_FLEX_DEBUG_PACKAGES,
     PACKAGE_NAME,
@@ -40,17 +40,16 @@ from harness.runtime import (
     extract_inline_code_spans,
     instruction_sections,
     is_lower_hex,
-    operation,
     operation_result,
     php_bin,
     remove_dev_profiler_policy_yaml,
     run_cmd,
     snapshot,
-    strip_atx_heading_prefix,
     symple_op,
 )
+from lifecycle_events import operation
 
-SCENARIOS = ("core", "fresh", "paths", "flex", "mate-upgrade")
+_SYMFONY_MINOR = "8.3"
 _REL_VENDOR = "dependencies/php"
 _REL_BIN = "tools/commands"
 
@@ -83,21 +82,36 @@ def create_consumer_fixture(application: Path, revision: str) -> dict:
             dest.chmod(0o755)
     (application / ".env.local").write_text("APP_SECRET=" + secrets.token_hex(32) + "\n")
     manifest = json.loads((application / "composer.json").read_text())
-    if manifest.get("minimum-stability") != "beta" or manifest.get("prefer-stable") is not True:
-        raise RuntimeError("Archive consumer must accept beta releases and prefer stable versions")
+    if manifest.get("minimum-stability") != "dev" or manifest.get("prefer-stable") is not True:
+        raise RuntimeError("Archive consumer must allow the Symfony development branch and prefer stable releases")
     if set(manifest["require-dev"]) != {PACKAGE_NAME}:
         raise RuntimeError("Fresh archive consumer must get dev tools from its single symple requirement")
     return manifest
 
 
-def _check_mate_versions(application: Path, *, baseline: bool = False) -> None:
-    installed = json.loads((application / "vendor/composer/installed.json").read_text())["packages"]
+def _check_consumer_versions(application: Path, *, vendor: str = "vendor", production: bool = False) -> dict[str, str]:
+    """Verify the packages Composer actually installed, including relocated and cold production installs."""
+    installed = json.loads((application / vendor / "composer/installed.json").read_text())["packages"]
     versions = {p["name"]: p["version"].removeprefix("v") for p in installed}
-    expected = LEGACY_MATE_PACKAGES if baseline else (*LEGACY_MATE_PACKAGES, "symfony/ai-monolog-mate-extension")
-    for name in expected:
+    components = {"symfony/console", "symfony/dotenv", "symfony/framework-bundle",
+                  "symfony/http-kernel", "symfony/runtime", "symfony/yaml"}
+    if "symfony/twig-bundle" in versions:
+        components.add("symfony/twig-bundle")
+    if not production or "symfony/twig-bundle" in versions:
+        version = versions.get("twig/twig", "")
+        if not version.startswith("4."):
+            raise RuntimeError(f"Expected 4.x twig/twig, installed {version!r}")
+    if not production:
+        components.add("symfony/process")
+        for name in MATE_PACKAGES:
+            version = versions.get(name, "")
+            if not version.startswith("1."):
+                raise RuntimeError(f"Expected 1.x {name}, installed {version!r}")
+    for name in sorted(components):
         version = versions.get(name, "")
-        if not (version == "0.14.0" if baseline else version.startswith("1.")):
-            raise RuntimeError(f"Expected {'baseline 0.14.0' if baseline else '1.x'} {name}, installed {version!r}")
+        if not version.startswith(_SYMFONY_MINOR + "."):
+            raise RuntimeError(f"Expected {_SYMFONY_MINOR}.x {name}, installed {version!r}")
+    return versions
 
 
 def _write_consumer_skills(application: Path) -> dict[str, bytes]:
@@ -113,7 +127,7 @@ def _write_consumer_skills(application: Path) -> dict[str, bytes]:
     return sources
 
 
-def _check_skills(application: Path, php: str, consumer_sources: dict[str, bytes], marker: str | None = None) -> None:
+def _check_skills(application: Path, php: str, consumer_sources: dict[str, bytes], marker: str) -> None:
     listed = json.loads(execute("mate.skills-list", [php, "vendor/bin/mate", "skills:list", "--format=json"], application, capture=True))
     expected = {("_custom", n) for n in consumer_sources} | {(PACKAGE_NAME, f"symple-{n}") for n in CONSUMER_SKILL_NAMES}
     skills = [s for s in listed["skills"] if s["package"] in ("_custom", PACKAGE_NAME)]
@@ -130,7 +144,7 @@ def _check_skills(application: Path, php: str, consumer_sources: dict[str, bytes
                 raise RuntimeError(f"Mate modified application's {name} source")
         else:
             source = (application / "vendor" / PACKAGE_NAME / "skills" / name / "SKILL.md").read_bytes()
-            if marker is not None and marker.encode() not in source:
+            if marker.encode() not in source:
                 raise RuntimeError(f"Packaged {name} has wrong archive version")
         content = source.replace(f"\nname: {name}\n".encode(), f"\nname: {installed}\n".encode(), 1)
         for target in (".agents/skills", ".claude/skills"):
@@ -147,7 +161,7 @@ def _check_mate_application(application: Path, mate: list[str], vendor: str, bin
         execute("mate.inspect", [*mate, "tools:call", "symple_project", "--format=json"], application, capture=True),
         "inspect",
     )
-    if not result or result["status"] != "completed":
+    if result["status"] != "completed":
         raise RuntimeError(f"Mate could not inspect application: {result}")
     data = result["data"]
     if (data["root"], data["vendor_directory"], data["bin_directory"]) != (str(application), vendor, binaries):
@@ -156,10 +170,8 @@ def _check_mate_application(application: Path, mate: list[str], vendor: str, bin
 
 def _check_mate_tools(application: Path, mate: list[str]) -> None:
     def call(name: str, op: str, *args: str) -> dict:
-        res = operation_result(execute(f"mate.{name}", [*mate, "tools:call", name, *args, "--format=json"], application, capture=True), op)
-        if res is None:
-            raise RuntimeError(f"Mate returned no {op} result for {name}")
-        return res
+        payload = execute(f"mate.{name}", [*mate, "tools:call", name, *args, "--format=json"], application, capture=True)
+        return operation_result(payload, op)
 
     tools = json.loads(execute("mate.tools-list", [*mate, "tools:list", "--format=json"], application, capture=True))["tools"]
     owned = sorted(name for name, tool in tools.items() if tool.get("extension") == PACKAGE_NAME)
@@ -319,6 +331,7 @@ def _check_manual_setup(application: Path, manifest: dict, php: str) -> None:
     before = snapshot(application)
     install = [*composer_command(), "install", *COMPOSER_OPTS]
     execute("composer.install-manual", install, application)
+    _check_consumer_versions(application)
     after = snapshot(application)
     del after["composer.lock"]
     if after != before or any(os.path.lexists(application / p) for p in (".symple", "mate", "mago.toml")):
@@ -371,7 +384,7 @@ def _check_setup_and_repeat(root: Path, php: str) -> None:
         raise RuntimeError("Setup activated enrichment before prepare")
     if not (root / "AGENTS.md").read_bytes().startswith(instructions) or (root / ".mcp.json").exists():
         raise RuntimeError("Setup altered AGENTS.md or wrote unselected client")
-    packages = {i["name"]: i["version"].removeprefix("v") for i in json.loads((root / "vendor/composer/installed.json").read_text())["packages"]}
+    packages = _check_consumer_versions(root)
     if "symfony/flex" in packages or ((NON_FLEX_DEBUG_PACKAGES | {"symfony/maker-bundle"}) - packages.keys()):
         raise RuntimeError("Unexpected non-Flex dev dependency state")
     if [i["package"] for i in installed["data"]["dependencies"] if not i["compatible"]]:
@@ -587,7 +600,7 @@ def _check_detached_tools(root: Path, php: str) -> None:
 
 
 @operation("consumer-lifecycle")
-def run_core_scenario(archive: Path, temporary: Path, revision: str, *, providers: bool = False) -> None:
+def run_core_scenario(archive: Path, temporary: Path, revision: str) -> None:
     application = temporary / "consumer"
     manifest = create_consumer_fixture(application, revision)
     manifest_path = application / "composer.json"
@@ -619,7 +632,7 @@ def run_core_scenario(archive: Path, temporary: Path, revision: str, *, provider
     if installed.is_symlink() or not installed.is_dir():
         raise RuntimeError("Consumer must install archive, not symlink")
     _check_automatic_setup(application, php)
-    _check_mate_versions(application)
+    _check_consumer_versions(application)
     execute("mago.help", ["vendor/bin/symple-mago", "--help"], application)
     mate = [php, "vendor/bin/mate"]
     _, managed, _ = instruction_sections(instructions_path.read_text())
@@ -637,29 +650,36 @@ def run_core_scenario(archive: Path, temporary: Path, revision: str, *, provider
 
     # Archive update 0.0.0 -> 0.0.1
     with operation("consumer.update"):
-        custom_parts = consumer_instruction_parts(instructions_path.read_text())
+        execute("mate.override-skill", [*mate, "skills:override", "system-information", "--no-interaction"], application)
+        override = application / "mate/skills/system-information/SKILL.md"
+        custom_skill = override.read_bytes() + b"\nUse this application's system checks.\n"
+        override.write_bytes(custom_skill)
+        roots = {instructions_path: "AI_MATE_INSTRUCTIONS", application / "CLAUDE.md": "AI_MATE_AGENTS_IMPORT"}
+        custom_parts = {path: consumer_instruction_parts(path.read_text(), block) for path, block in roots.items()}
         panel = application / "templates/panel.html.twig"
         panel_bytes = panel.read_bytes()
         m = json.loads(manifest_path.read_text())
         m["repositories"][0] = archive_repository(second_archive)
         manifest_path.write_text(json.dumps(m, indent=4) + "\n")
         _check_automatic_hooks("composer.update", ["update", PACKAGE_NAME], application)
-        _check_mate_versions(application)
+        _check_consumer_versions(application)
         _check_skills(application, php, consumer_sources, new_marker)
         guidance = (application / "mate/AGENT_INSTRUCTIONS.md").read_text()
-        if new_marker not in guidance or old_marker in guidance or consumer_instruction_parts(instructions_path.read_text()) != custom_parts or panel.read_bytes() != panel_bytes:
-            raise RuntimeError("Archive update failed to refresh guidance or mutated owned files")
+        if new_marker not in guidance or old_marker in guidance:
+            raise RuntimeError("Archive update failed to refresh guidance")
+        for path, block in roots.items():
+            if consumer_instruction_parts(path.read_text(), block) != custom_parts[path]:
+                raise RuntimeError(f"Archive update altered application instructions in {path.name}")
+        if override.read_bytes() != custom_skill or panel.read_bytes() != panel_bytes:
+            raise RuntimeError("Archive update altered the application skill override or panel")
         _render_pages(application, php, "dev", PANEL_PAGE)
 
     _exercise_live_profiler_and_prepare(application, php)
-    if providers:
-        execute("provider.check", [sys.executable, str(ROOT / "dev/check-mago.py"),
-                                   "--application", str(application), "--launcher", str(application / "vendor/bin/symple-mago")], ROOT)
 
     with operation("consumer.production"):
         execute("composer.install-no-dev", [*composer_command(), "install", "--no-dev", *COMPOSER_OPTS], application)
-        prod_pkgs = {i["name"] for i in json.loads((application / "vendor/composer/installed.json").read_text())["packages"]}
-        if ((NON_FLEX_DEBUG_PACKAGES | {PACKAGE_NAME}) & prod_pkgs) or installed.exists():
+        prod_pkgs = _check_consumer_versions(application, production=True).keys()
+        if ((NON_FLEX_DEBUG_PACKAGES | {PACKAGE_NAME, *MATE_PACKAGES}) & prod_pkgs) or installed.exists():
             raise RuntimeError("Dev tools remain after --no-dev")
         execute("symfony.clear-prod-cache", [php, "bin/console", "cache:clear", "--env=prod", "--no-debug", "--no-interaction"], application)
         _render_pages(application, php, "prod", FIXTURE_PAGES | PANEL_PAGE)
@@ -706,6 +726,7 @@ def run_providers_only_scenario(archive: Path, temporary: Path, revision: str, t
     (application / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
     php = php_bin()
     execute("composer.install-providers", [*composer_command(), "install", *COMPOSER_OPTS], application)
+    _check_consumer_versions(application)
     symple_op(application, php, "setup", "--apply", allowed=(0, 2))
     run_cmd("symfony.warm-dev-cache", [php, "bin/console", "cache:warmup", "--env=dev", "--no-interaction"], application)
     execute(
@@ -721,36 +742,44 @@ def _check_production_clone(root: Path, php: str, composer: list[str], excluded:
     shutil.copytree(root, prod, ignore=shutil.ignore_patterns("vendor", "var"))
     run_cmd("composer.install-no-dev", [*composer, "install", "--no-dev", *COMPOSER_OPTS], prod, timeout=600,
             env={**os.environ, "APP_ENV": "prod", "APP_DEBUG": "0"})
-    installed = {p["name"] for p in json.loads((prod / "vendor/composer/installed.json").read_text())["packages"]}
+    installed = _check_consumer_versions(prod, production=True).keys()
     if unexpected := excluded & installed:
         raise RuntimeError("Cold production install kept dev tools: " + ", ".join(sorted(unexpected)))
     run_cmd("symfony.prod-about", [php, "bin/console", "about", "--env=prod", "--no-debug", "--no-interaction"], prod)
     return prod
 
 
+def _create_flex_project(root: Path, composer: list[str], candidate: dict) -> dict:
+    # Bootstrap Flex first so its Symfony version filter also applies to transitive components.
+    run_cmd("composer.create-skeleton", [*composer, "create-project", f"symfony/skeleton:{_SYMFONY_MINOR}.*@dev",
+                                         root.name, *COMPOSER_OPTS], root.parent, timeout=600)
+    project = json.loads((root / "composer.json").read_text())
+    project["repositories"] = [candidate]
+    return project
+
+
 @operation("consumer.fresh-install")
 def run_fresh_scenario(root: Path, candidate: dict, revision: str) -> None:
     php, composer = php_bin(), composer_command()
     site = json.loads(execute("git.install-guide", ["git", "show", f"{revision}:website/site.json"], ROOT, capture=True))
-    run_cmd("composer.create-skeleton", [*composer, "create-project", "symfony/skeleton:7.4.*", root.name,
-                                         "--no-interaction", "--no-progress"], root.parent, timeout=600)
+    project = _create_flex_project(root, composer, candidate)
     manifest = root / "composer.json"
-    project = json.loads(manifest.read_text())
-    project["repositories"] = [candidate]
     manifest.write_text(json.dumps(project, indent=4) + "\n")
     pkg = candidate["package"]
     for step in site["install"]["command"].split(" && "):
         args = shlex.split(step)
-        if pkg["version"] == "dev-candidate":
-            args = [f"{pkg['name']}:dev-candidate" if a.startswith(pkg["name"] + ":") else a for a in args]
+        args = [f"{pkg['name']}:{pkg['version']}" if arg == pkg["name"] else arg for arg in args]
         run_cmd("composer.fresh-" + args[1], [*composer, "--no-interaction", *args[1:]], root, timeout=600)
-    if json.loads(manifest.read_text()).get("minimum-stability", "stable") != "stable":
-        raise RuntimeError("Fresh install lowered stability")
+    installed = json.loads(manifest.read_text())
+    for key in ("minimum-stability", "prefer-stable"):
+        if installed.get(key) != project.get(key):
+            raise RuntimeError(f"Fresh install changed the skeleton's {key} setting")
     lock = json.loads((root / "composer.lock").read_text())
     dev = {r["name"]: r for r in lock["packages-dev"]}
     if dev.get(pkg["name"], {}).get("dist", {}).get("url") != pkg["dist"]["url"]:
         raise RuntimeError("Fresh install did not lock candidate archive")
     _check_automatic_setup(root, php)
+    _check_consumer_versions(root)
     prod = _check_production_clone(root, php, composer, set(dev), "production")
     for task in (["cache:warmup"], ["lint:container"], ["lint:twig", "templates"]):
         run_cmd("symfony.prod-" + task[0], [php, "bin/console", *task, "--env=prod", "--no-debug"], prod)
@@ -759,7 +788,7 @@ def run_fresh_scenario(root: Path, candidate: dict, revision: str) -> None:
 
 
 @operation("consumer.custom-composer-paths")
-def run_paths_scenario(parent: Path, candidate: dict) -> None:
+def run_paths_scenario(parent: Path, candidate: dict, revision: str) -> None:
     """Relocated vendor-dir/bin-dir + occupied commands (6-way symlink matrix covered in ComposerPluginTest)."""
     parent.mkdir()
     php, composer = php_bin(), composer_command()
@@ -767,8 +796,10 @@ def run_paths_scenario(parent: Path, candidate: dict) -> None:
     config = {"vendor-dir": _REL_VENDOR, "bin-dir": _REL_BIN, "allow-plugins": {
         PACKAGE_NAME: True, "carthage-software/mago": True, "symfony/ai-mate-composer-plugin": True, "symfony/runtime": True,
     }}
-    manifest = {"name": "consumer/custom-paths", "type": "project", "config": config,
-                "repositories": [candidate], "minimum-stability": "beta", "prefer-stable": True}
+    fixture = f"{revision}:{FIXTURE.relative_to(ROOT).as_posix()}/composer.json"
+    runtime = json.loads(execute("git.fixture-manifest", ["git", "show", fixture], ROOT, capture=True))["require"]
+    manifest = {"name": "consumer/custom-paths", "type": "project", "config": config, "require": runtime,
+                "repositories": [candidate], "minimum-stability": "dev", "prefer-stable": True}
 
     # 1. Explicit opt-out creates neither vendor link nor Symple/Mate files.
     manual = parent / "manual"
@@ -776,6 +807,7 @@ def run_paths_scenario(parent: Path, candidate: dict) -> None:
     (manual / "composer.json").write_text(json.dumps(manifest | {"extra": {"symple": {"auto-setup": False}}}, indent=4) + "\n")
     (manual / "AGENTS.md").write_text("# Owned\n")
     run_cmd("composer.require-manual", [*composer, "require", "--dev", pkg_spec, *COMPOSER_OPTS], manual, timeout=600)
+    _check_consumer_versions(manual, vendor=_REL_VENDOR)
     if any(os.path.lexists(manual / f) for f in ("vendor", ".symple", "mate", "mago.toml")):
         raise RuntimeError("auto-setup: false created files on relocated install")
 
@@ -798,6 +830,7 @@ def run_paths_scenario(parent: Path, candidate: dict) -> None:
     alias = root / "vendor"
     if not alias.is_symlink() or not alias.samefile(root / _REL_VENDOR):
         raise RuntimeError("Relocated install did not create compatibility vendor link")
+    _check_consumer_versions(root, vendor=_REL_VENDOR)
     _check_mate_application(root.resolve(), [php, _REL_BIN + "/symple", "mate"], _REL_VENDOR, _REL_BIN)
     if _REL_BIN + "/symple mate tools:list" not in (root / "mate/AGENT_INSTRUCTIONS.md").read_text():
         raise RuntimeError("Relocated guide points to wrong executable")
@@ -816,29 +849,21 @@ def run_paths_scenario(parent: Path, candidate: dict) -> None:
 
 @operation("consumer.flex-debug-pack")
 def run_flex_scenario(root: Path, candidate: dict) -> None:
-    root.mkdir()
     php, composer = php_bin(), composer_command()
-    manifest = {
-        "name": "consumer/flex-debug", "type": "project",
-        "require": {"php": ">=8.4", "symfony/flex": "^2", "symfony/console": "8.2.*",
-                    "symfony/dotenv": "8.2.*", "symfony/framework-bundle": "8.2.*",
-                    "symfony/runtime": "8.2.*", "symfony/yaml": "8.2.*"},
-        "minimum-stability": "beta", "prefer-stable": True,
-        "repositories": [candidate], "autoload": {"psr-4": {"App\\": "src/"}},
-        "config": {"allow-plugins": {"symfony/flex": True, "symfony/runtime": True,
-                                     "carthage-software/mago": True, "symfony/ai-mate-composer-plugin": True, PACKAGE_NAME: True}},
-        "extra": {"symfony": {"require": "8.2.*"}, "symple": {"auto-setup": True}},
-        "scripts": {"auto-scripts": {}, "post-install-cmd": ["@auto-scripts"], "post-update-cmd": ["@auto-scripts"]},
-    }
+    manifest = _create_flex_project(root, composer, candidate)
+    manifest["config"]["allow-plugins"].update({
+        "carthage-software/mago": True, "symfony/ai-mate-composer-plugin": True, PACKAGE_NAME: True,
+    })
+    manifest["extra"]["symple"] = {"auto-setup": True}
     (root / "composer.json").write_text(json.dumps(manifest, indent=4) + "\n")
-    run_cmd("composer.install-flex", [*composer, "install", *COMPOSER_OPTS], root, timeout=600)
     owned = root / "config/packages/twig.yaml"
     owned_bytes = b"parameters:\n    app.consumer_policy: 'owned'\n"
     owned.write_bytes(owned_bytes)
     run_cmd("composer.require-symple", [*composer, "require", "--dev", f"{PACKAGE_NAME}:{candidate['package']['version']}", *COMPOSER_OPTS], root, timeout=600)
 
+    _check_consumer_versions(root)
     call = run_cmd("mate.first-inspect", [php, "vendor/bin/mate", "tools:call", "symple_project", "--format=json"], root)
-    if (operation_result(call.stdout, "inspect") or {}).get("status") != "completed":
+    if operation_result(call.stdout, "inspect").get("status") != "completed":
         raise RuntimeError("Flex install did not expose symple_project via Mate")
 
     # Pack manifest alignment check against live resolved packs.
@@ -852,8 +877,7 @@ def run_flex_scenario(root: Path, candidate: dict) -> None:
                 raise RuntimeError(f"Bundled {pack_name} differs from resolved {res_pkg['version']} in {field}")
 
     tools = {"symfony/debug-bundle", "symfony/monolog-bundle", "symfony/web-profiler-bundle", "symfony/stopwatch",
-             PACKAGE_NAME, "symfony/ai-monolog-mate-extension", "symfony/maker-bundle", "symfony/ai-mate",
-             "symfony/ai-mate-composer-plugin", "symfony/ai-symfony-mate-extension",
+             PACKAGE_NAME, "symfony/maker-bundle", *MATE_PACKAGES,
              "carthage-software/mago", "byte-kitsune/mago-symfony-wiring"}
     discard(_check_production_clone(root, php, composer, tools, "production"))
 
@@ -891,56 +915,3 @@ def run_flex_scenario(root: Path, candidate: dict) -> None:
     if not owned.is_file() or owned.read_bytes() != owned_bytes:
         raise RuntimeError("Flex removal altered consumer-owned config/packages/twig.yaml")
     print("Flex consumer: packs, live probe, dump+monolog capture, Monolog promotion & clean removal passed.")
-
-
-@operation("existing-mate")
-def run_mate_upgrade_scenario(candidate: dict, application: Path) -> None:
-    application.mkdir()
-    php, composer = php_bin(), composer_command()
-    manifest = {
-        "name": "example/mate-upgrade", "type": "project",
-        "require-dev": dict.fromkeys(LEGACY_MATE_PACKAGES, "0.14.0"),
-        "repositories": [candidate],
-        "config": {"allow-plugins": {"symfony/ai-mate-composer-plugin": True}},
-        "minimum-stability": "stable", "prefer-stable": True,
-    }
-    manifest_path = application / "composer.json"
-    manifest_path.write_text(json.dumps(manifest, indent=4) + "\n")
-    roots = {"AGENTS.md": "AI_MATE_INSTRUCTIONS", "CLAUDE.md": "AI_MATE_AGENTS_IMPORT"}
-    for name in roots:
-        (application / name).write_text(f"# Project rules for {name}\n")
-    mate = [php, "vendor/bin/mate"]
-    execute("composer.install", [*composer, "install", *COMPOSER_OPTS], application)
-    _check_mate_versions(application, baseline=True)
-    execute("mate.init", [*mate, "init", "--no-interaction"], application)
-    execute("composer.dump-autoload", [*composer, "dump-autoload", "--no-interaction"], application)
-    execute("mate.discover", [*mate, "discover", "--no-interaction"], application)
-    execute("mate.override-skill", [*mate, "skills:override", "system-information", "--no-interaction"], application)
-    override = application / "mate/skills/system-information/SKILL.md"
-    marker = b"\nUse this application's system checks.\n"
-    override.write_bytes(override.read_bytes() + marker)
-    execute("mate.discover", [*mate, "discover", "--no-interaction"], application)
-    owned = {name: consumer_instruction_parts((application / name).read_text(), block) for name, block in roots.items()}
-
-    m = json.loads(manifest_path.read_text())
-    target = candidate["package"]["version"]
-    m["minimum-stability"] = "beta"
-    m["prefer-stable"] = True
-    m["config"]["allow-plugins"][PACKAGE_NAME] = True
-    m["config"]["allow-plugins"]["carthage-software/mago"] = True
-    for name in LEGACY_MATE_PACKAGES:
-        if name in m["require-dev"]:
-            m["require-dev"][name] = candidate["package"]["require"][name]
-    manifest_path.write_text(json.dumps(m, indent=4) + "\n")
-    execute("composer.require", [*composer, "require", "--dev", f"{PACKAGE_NAME}:{target}", "--with-all-dependencies", *COMPOSER_OPTS], application)
-    _check_mate_versions(application)
-    _check_skills(application, php, {})
-    for name, block in roots.items():
-        if consumer_instruction_parts((application / name).read_text(), block) != owned[name]:
-            raise RuntimeError(f"Mate upgrade altered owned {name}")
-    if marker not in override.read_bytes():
-        raise RuntimeError("Mate upgrade lost skill override")
-    source = (application / "vendor" / PACKAGE_NAME / "INSTRUCTIONS.md").read_text().strip()
-    if strip_atx_heading_prefix(source) not in strip_atx_heading_prefix((application / "mate/AGENT_INSTRUCTIONS.md").read_text()):
-        raise RuntimeError("Upgraded Mate did not publish symple guidance")
-    print("Existing Mate 0.14 upgrade: preserved instructions and skill override cleanly.")

@@ -15,7 +15,6 @@ use Minspec\Symple\Contract\NodeId;
 use Minspec\Symple\Contract\Observation;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
-use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\ProjectInspector;
 
 /**
@@ -95,7 +94,6 @@ final class RuntimeBrowserFactSource implements FactSource
             );
         }
 
-        $routePathIndex = $this->loadRoutePathIndex($context);
         $nodes = [];
         $facts = [];
 
@@ -104,7 +102,6 @@ final class RuntimeBrowserFactSource implements FactSource
                 continue;
             }
             $url = (string) ($resp['url'] ?? '');
-            $path = (string) (parse_url($url, PHP_URL_PATH) ?: '');
             $status = (int) ($resp['status'] ?? 0);
             $method = strtoupper((string) ($resp['method'] ?? 'GET'));
             $token = is_string($resp['token'] ?? null) ? $resp['token'] : null;
@@ -115,10 +112,9 @@ final class RuntimeBrowserFactSource implements FactSource
                 continue;
             }
 
-            $matchedRouteId = is_string($resp['semanticNode'] ?? null) && '' !== $resp['semanticNode']
-                ? NodeId::normalize($resp['semanticNode'])
-                : $this->matchRouteId($path, $method, $routePathIndex);
-            if (null !== $matchedRouteId) {
+            if (is_string($resp['semanticNode'] ?? null) && '' !== $resp['semanticNode']) {
+                $path = $resp['requestPath'];
+                $matchedRouteId = NodeId::normalize($resp['semanticNode']);
                 $parsed = NodeId::parse($matchedRouteId);
                 $nodes[$matchedRouteId] = [
                     'id' => $matchedRouteId,
@@ -156,55 +152,5 @@ final class RuntimeBrowserFactSource implements FactSource
             facts: $facts,
             meta: ['capture_present' => true, 'responses_count' => count((array) ($diag['responses'] ?? []))],
         );
-    }
-
-    /** @return array<string, list<array{id: string, methods: list<string>}>> routePath => candidates */
-    private function loadRoutePathIndex(WorkspaceContext $context): array
-    {
-        $paths = PreparationSnapshot::pathsFor($context->stateDir);
-        if (!$context->fileStore->isFile($paths['graph'])) {
-            return [];
-        }
-        try {
-            $data = json_decode($context->fileStore->read($paths['graph']), true, 128, JSON_THROW_ON_ERROR);
-        } catch (\Throwable) {
-            return [];
-        }
-        $index = [];
-        foreach ((array) ($data['nodes'] ?? []) as $id => $node) {
-            if (is_array($node) && ($node['kind'] ?? null) === 'route' && is_string($node['path'] ?? null)) {
-                $methods = array_values(array_map(
-                    static fn (mixed $m): string => strtoupper((string) $m),
-                    array_filter((array) ($node['methods'] ?? []), 'is_string'),
-                ));
-                $index[$node['path']][] = [
-                    'id' => NodeId::normalize((string) ($node['id'] ?? $id)),
-                    'methods' => $methods,
-                ];
-            }
-        }
-
-        return $index;
-    }
-
-    /** @param array<string, list<array{id: string, methods: list<string>}>> $routePathIndex */
-    private function matchRouteId(string $path, string $method, array $routePathIndex): ?string
-    {
-        if ('' === $path) {
-            return null;
-        }
-        $candidates = $routePathIndex[$path] ?? null;
-        if (null === $candidates) {
-            $trimmed = '/' === $path ? '/' : rtrim($path, '/');
-            $candidates = $routePathIndex[$trimmed] ?? [];
-        }
-        $reqMethod = strtoupper($method);
-        foreach ($candidates as $candidate) {
-            if ([] === $candidate['methods'] || in_array($reqMethod, $candidate['methods'], true)) {
-                return $candidate['id'];
-            }
-        }
-
-        return null;
     }
 }

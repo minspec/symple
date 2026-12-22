@@ -1,14 +1,45 @@
 # Contributing to `minspec/symple`
 
-Thank you for contributing to `minspec/symple`. This guide explains the repository layout,
-local setup, verification commands, attribution policy, and release workflow.
+## Who we build for
+
+Symple helps developers start new Symfony projects. During pre-1.0 development, move quickly to
+new PHP and Symfony releases. Use prereleases when they simplify a workflow or let us test an
+upcoming framework change early. Drop the previous target and remove its workarounds in the same
+change. If an older path still serves a current project, explain the use case in the pull request.
+
+Breaking changes are welcome. Describe what users need to change and test the new path from a
+clean install. Keep project files, user choices, and execution permissions safe across updates
+and removal.
+
+Check prereleases with `composer show --all <package>` when reviewing dependencies.
+`composer outdated` can miss a new major version while it is in beta.
+Read the upstream release notes and migration guides. Look for
+new syntax Symple should understand, APIs that replace workarounds, and changed defaults
+that affect applications. Test the behavior with a small example and explain any pins that
+have to stay behind. Run the lowest dependency check to catch a missing version floor.
+
+## Current Symfony target
+
+Target **Symfony 8.3.x only**. Composer resolves `8.3.*@dev` to the development branch until
+8.3 tags become available. The constraint also accepts future 8.3 releases. The application
+controls Composer stability. The Symfony 8.3 Flex skeleton allows development versions, prefers
+stable packages and limits framework components to `8.3.*`.
+
+Use Twig 4 starting with Beta 3. Keep Twig in the fixture's runtime requirements alongside
+TwigBundle so the application uses the same parser in development and production.
+
+When advancing the target, update the package, consumer fixture and website manifests and locks
+together. Check the actual framework and kernel versions. Flex controls the release line in a Flex
+app. For non-Flex lock updates, use Composer's `--with` option for transitive framework components
+that would otherwise resolve to older stable tags. Keep independently versioned packages such as
+Mate, MakerBundle and the polyfills on their own release lines.
 
 ## Setup
 
 Requirements:
 
-- PHP `>= 8.4` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
-- Composer `>= 2.8.2`
+- PHP `>= 8.6.1` with `intl`, `mbstring`, `pdo_sqlite`, and `zip` extensions
+- Composer `^2.11.4`
 - Python `>= 3.12` (for unified verification CLI, harness, archive, and attribution checks)
 - `tmux` (optional, only for local `tools/verify.py consumer --tmux` sessions)
 - Docker (only needed for container provider and `dev/run.py` consumer image checks)
@@ -40,9 +71,16 @@ Keep the package usable on its own in a Symfony application. Put application fix
 `dev/`. The GitHub language chart excludes the development harness, tests, CI and release tools, and website.
 Shipped provider scripts under `resources/` still count.
 
+### Application boundaries
+
+Keep managed paths, modules and provider settings configurable through `extra.symple`.
+Honor `auto-setup: false` before any automatic setup or discovery. Manual writes require
+`setup --apply` and running application PHP through a provider requires `--trust-project-code`.
+The [operations guide](OPERATIONS.md) covers the commands and permissions.
+
 ## Exact provider pins
 
-`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.2`)
+`composer.json` pins `carthage-software/mago` (`1.68.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.2`)
 to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
 configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
 `composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,
@@ -89,10 +127,14 @@ python3 tools/verify.py inventory --markdown
 python3 tools/verify.py calibrate
 ```
 
-See [dev/README.md](dev/README.md) and [dev/AGENTS.md](dev/AGENTS.md) for the standalone consumer stack.
+Run the fast suite again after committing so the archive and attribution checks inspect the
+proposed commit. Report failures and skipped checks in the pull request. See the
+[development guide](dev/README.md) for the standalone consumer stack.
 
 ## Commits and pull requests
 
+- Use an isolated worktree on shared machines. Leave other checkouts and running servers alone.
+- Keep credentials, local dependencies and generated runtime files out of commits.
 - Use feature branches named `type/short-topic` (lower-kebab-case) targeting `main`.
 - Commit messages and PR titles follow `type(scope): verb and outcome` (optional scope, at most 72 characters).
 - Keep scripts and workflows compatible with both 40-character SHA-1 and 64-character SHA-256 Git commit hashes.

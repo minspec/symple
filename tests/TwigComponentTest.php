@@ -287,6 +287,64 @@ TWIG,
         self::assertTrue($alert[0]->evidence['self_closing']);
     }
 
+    public function testFilteredLoopsAndNestedEmbedsPreserveNamedTargetsAndDynamicFallbacks(): void
+    {
+        $this->fixture->writeFiles([
+            'templates/orders.html.twig' => <<<'TWIG'
+{% for item in items if item.visible %}
+    {{ render_sandboxed(context: {title: item.title}, name: 'panel.html.twig', output_strategy: 'html') }}
+    {{ include_only(variables: {item}, template: ['row.html.twig', 'fallback.html.twig']) }}
+    {{ source(name: 'details.html.twig') }}
+    {{ component(name: item.widget ?? 'Card') }}
+    {{ path(parameters: {id: item.id}, name: 'order_show') }}
+    {{ 'filter.named'|trans({}, locale: 'es', domain: 'orders') }}
+    {{ 'filter.positional'|trans({}, 'orders') }}
+    {{ 'filter.default'|trans({}, locale: 'fr') }}
+    {{ trans(locale: 'es', message: 'function.named', domain: 'orders') }}
+    {{ trans('function.positional', {}, 'orders') }}
+    {{ trans('function.default', {}, locale: 'fr') }}
+{% else %}
+    {% component EmptyState %}No orders{% endcomponent %}
+{% endfor %}
+{% component Panel %}
+    {% embed 'frame.html.twig' %}
+        {% block heading %}
+            {% embed extra ?: 'nav.html.twig' %}
+                {% block menu %}{{ path('home') }}{% endblock %}
+            {% endembed %}
+        {% endblock %}
+    {% endembed %}
+{% endcomponent %}
+TWIG,
+        ]);
+        $model = WorkspaceModel::compose(new WorkspaceContext(
+            root: $this->workspace->root,
+            stateDir: '.symple',
+            fileStore: new LocalFileSystemStore($this->workspace->root),
+            budget: new Budget(maxSteps: 100),
+        ), [new TwigFactSource()]);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, []);
+        self::assertSame([], $graph['incomplete_files']);
+        $source = 'template:orders.html.twig';
+        foreach ([
+            'includes' => ['template:details.html.twig', 'template:fallback.html.twig', 'template:panel.html.twig', 'template:row.html.twig'],
+            'embeds' => ['template:frame.html.twig', 'template:nav.html.twig'],
+            'extends' => [],
+            'uses_component' => ['component:Card', 'component:EmptyState', 'component:Panel'],
+            'references_route' => ['route:home', 'route:order_show'],
+            'uses_translation' => [
+                'translation:orders:filter.named', 'translation:orders:filter.positional', 'translation:messages:filter.default',
+                'translation:orders:function.named', 'translation:orders:function.positional', 'translation:messages:function.default',
+            ],
+        ] as $relation => $expected) {
+            $edges = array_filter($graph['edges'], static fn (array $edge): bool => $source === $edge['from'] && $relation === $edge['kind']);
+            self::assertEqualsCanonicalizing($expected, array_column($edges, 'to'), $relation);
+            self::assertEqualsCanonicalizing($expected, array_column($model->facts(Plane::Disk, $source, $relation), 'object'), $relation);
+        }
+        self::assertEqualsCanonicalizing(['uses_component', 'embeds'], array_column($graph['dynamic_edges'], 'kind'));
+        self::assertSame(['dynamic_reference', 'dynamic_reference'], array_column($model->blindSpots(), 'kind'));
+    }
+
     public function testTwigComponentTargetsAgreeAcrossGraphAstAndFacts(): void
     {
         $this->fixture->writeFiles([
