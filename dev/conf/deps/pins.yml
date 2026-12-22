@@ -112,6 +112,8 @@ npm_exact_pins:
     version: "1.66.1"
 
 tool_versions:
+  antt:
+    revision: "3237c1496bb7566637d2bacf51c67d8c984d4e56"
   symfony_lsp:
     version: "0.24.2"
     dockerfile: resources/mago/serena/Dockerfile
@@ -132,6 +134,9 @@ github_actions:
   actions/cache:
     version: v6.1.0
     sha: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+  actions/upload-artifact:
+    version: v7.0.2
+    sha: cf430e030ddbb5b0abf93d22962f4752f3646cd9
   actions/upload-pages-artifact:
     version: v5.0.1
     sha: 184611a949513b20f61dfa428290541c8711cfdf

@@ -126,6 +126,76 @@ jobs:
                       --branch=main \
                       --check-links
 
+            - name: Read the AnTT revision for full verification
+              id: proof
+              if: steps.classify.outputs.classification == 'full'
+              run: |
+                  python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+                  from dev.conf_graph import load_config_graph
+                  revision = load_config_graph().data("conf.deps.pins")["tool_versions"]["antt"]["revision"]
+                  print(f"revision={revision}")
+                  PYTHON
+
+            - name: Restore AnTT binaries
+              if: steps.proof.outputs.revision != ''
+              id: binaries
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/antt-bin
+                  key: antt-dev-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.proof.outputs.revision }}
+
+            - name: Fetch the pinned AnTT workspace
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  repository: anthropics/rattle
+                  ref: ${{ steps.proof.outputs.revision }}
+                  path: out/rattle
+                  persist-credentials: false
+                  sparse-checkout-cone-mode: false
+                  sparse-checkout: |
+                      /antt/
+                      !/antt/mathlib/
+
+            - name: Build both checkers with overflow checks
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              working-directory: out/rattle/antt
+              env:
+                  ANTT_REV: ${{ steps.proof.outputs.revision }}
+                  CARGO_PROFILE_DEV_DEBUG: '0'
+                  CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'true'
+                  CARGO_INCREMENTAL: '0'
+              run: |
+                  test "$(git rev-parse HEAD)" = "$ANTT_REV"
+                  cargo build --locked -p antt -p antt-core
+                  mkdir -p "$RUNNER_TEMP/antt-bin"
+                  cp target/debug/{antt,antt-core} "$RUNNER_TEMP/antt-bin/"
+
+            - name: Cache the pinned build before running the experiment
+              if: steps.proof.outputs.revision != '' && steps.binaries.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/antt-bin
+                  key: ${{ steps.binaries.outputs.cache-primary-key }}
+
+            - name: Qualify test evidence with AnTT
+              if: steps.proof.outputs.revision != ''
+              env:
+                  SYMPLE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+              run: |
+                  export PATH="$RUNNER_TEMP/antt-bin:$PATH"
+                  antt check --no-cache dev/antt/src
+                  python3 tools/verify.py antt
+
+            - name: Retain observations and checker reports
+              if: always() && steps.proof.outputs.revision != '' && hashFiles('out/antt/**/calibration.json') != ''
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: antt-evidence
+                  path: out/antt/
+                  if-no-files-found: error
+                  retention-days: 14
+
             - name: Verify lowest supported Composer dependencies
               if: steps.classify.outputs.classification == 'full'
               run: python3 tools/verify.py lowest

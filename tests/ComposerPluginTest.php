@@ -68,6 +68,9 @@ final class ComposerPluginTest extends TestCase
         }
         $this->workspace->writeFiles([
             'vendor/minspec/symple/.keep' => '',
+            // The isolated Mate process enters through Composer's ClassLoader.
+            // Leave a visible receipt if invoked, even in this minimal vendor tree.
+            'vendor/composer/ClassLoader.php' => '<?php file_put_contents('.var_export($this->workspace->path('mate-invoked'), true).', "invoked"); exit(0);',
             'vendor/symfony/ai-mate/bin/mate' => "#!/usr/bin/env php\n<?php exit(0);\n",
             'vendor/bin/mate' => "#!/usr/bin/env php\n<?php exit(0);\n",
         ]);

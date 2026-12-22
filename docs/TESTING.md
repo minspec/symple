@@ -24,7 +24,8 @@ CI workflows and local contributors invoke the exact same commands:
 | `python3 tools/verify.py select --event pull_request --paths ...` | Inspect fail-closed CI lane selection |
 | `python3 tools/verify.py inventory [--markdown]` | Generate automated AST + CI workflow inventory (JSON or Markdown) |
 | `python3 tools/verify.py bloat-check` | Enforce zero-regex AST guards, file/assertion budgets, fixture discipline, and CI workflow slot limits |
-| `python3 tools/verify.py calibrate` | Run real planted-defect mutations and negative controls against the live PHP/Python suites |
+| `python3 tools/verify.py calibrate` | Measure planted defects and harmless controls against the root PHPUnit and repository Python suites |
+| `python3 tools/verify.py antt` | Run paired calibration, check observed recovery and verdicts, and replay accepted proofs with both AnTT kernels |
 
 ## Configuration Graph (`dev/conf/`)
 
@@ -68,4 +69,42 @@ Every reusable PHP test capability has one single responsibility:
   - oversized test files or combinatorial assertion explosions;
   - workflow count / runner-slot bloat or `mago-providers.yml` trigger drift from `dev/conf/ci/lanes.yml`;
   - redundant dev dependencies (such as `symfony/filesystem`).
-- **`dev/testkit/calibrate.py`** copies a checkout into an isolated workspace (with its own PSR-4 autoload map so PHP always loads the mutated workspace's `src/`), verifies the unmutated baseline passes first, and injects real production defects plus harmless negative controls to prove tests catch genuine regressions without false positives.
+- **`dev/testkit/calibrate.py`** uses an isolated copy with its own Composer autoload map. Each fault names a test and an assertion. Credit requires a clean baseline, a unique changed target, the same executed tests and a matching assertion failure. Missing evidence, execution errors, changed populations and failures with no matching witness are inconclusive and fail the run. Additional failures are recorded separately from credited witnesses. Negative controls must pass.
+
+## Checking the tests with AnTT
+
+The experiment asks two questions. Can a recovery routine write and restore a file without an endpoint check noticing? Can an unrelated failure get credit for catching a fault?
+
+The ordinary fast suite still runs without Rust. Full CI runs the experiment in the existing verification job. The dependency is confined to development. [AnTT](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt) is a research preview. Use Linux, the root Composer install, Python, Git, rustup and a C compiler. From the repository root, build the pinned checkers once in a new directory.
+
+```bash
+rev=$(python3 -c 'from dev.conf_graph import load_config_graph; print(load_config_graph().data("conf.deps.pins")["tool_versions"]["antt"]["revision"])')
+work=$(mktemp -d)
+git -C "$work" init
+git -C "$work" sparse-checkout init --no-cone
+git -C "$work" sparse-checkout set --no-cone '/antt/' '!/antt/mathlib/'
+git -C "$work" remote add origin https://github.com/anthropics/rattle.git
+git -C "$work" fetch --depth=1 --filter=blob:none origin "$rev"
+git -C "$work" checkout --detach FETCH_HEAD
+(cd "$work/antt" && CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true CARGO_INCREMENTAL=0 cargo build --locked -p antt -p antt-core)
+export PATH="$work/antt/target/debug:$PATH"
+python3 tools/verify.py antt
+```
+
+To collect only the empirical evidence, run `python3 tools/verify.py calibrate --compare-recovery --json-out out/calibration.json`. To iterate on the model alone, run `antt check --no-cache dev/antt/src`.
+
+### Reading a run
+
+Each invocation creates a new directory under `out/antt/`. CI retains it as `antt-evidence` for 14 days. A failed run can have partial evidence.
+
+- `calibration.json` records test populations, timing, observed failures, credited witnesses, mutation hashes and the three recovery matrices. `comparison` pairs the same M15 mutation with and without the new recovery method. Each arm must pass its own clean baseline. The older arm can pass M15 or catch it at its registered witness. Any other failure requires inspection.
+- `green/src/Observed.antt` contains closed equations. `trial_00` scores the comparison arm. The remaining trials follow the order of `results` in the JSON. For each, AnTT checks the reported verdict and the required result independently. The 32 `decision` cases compare the Python and AnTT classifiers over their entire input domain.
+- `RecoveryTraceTest` varies the second write and both move endpoints independently, with one applied companion write. The resulting 27 cases include 19 conflicts, seven rollbacks and one journal cleanup. The recorder observes the real filesystem adapter. `Recovery.antt` predicts the receipt, disk state and ordered mutation calls, including the content of writes. The positive equations cover the clean run, harmless control and eight unaffected M15 cases.
+- `endpoint` checks all 27 M15 observations with only the operation histories hidden. In `red/src/Observed.antt`, the complete observations for the same 19 conflicts must each fail by type mismatch. A twentieth claim tries to credit a runner error. Every signature must be admitted and every body rejected for the expected reason. A syntax error or crash fails the experiment.
+- `result.json` records the tested Git revision, checker hashes, expected upstream revision, versions, elapsed time and verdicts. Inspect `green/checker.json`, `green/kernels.txt` and `red/checker.json` for the underlying evidence. CI pins the source and caches only the executables. Local runs use the binaries on PATH. Each check has a fresh proof cache and the accepted project is replayed with `antt-core --kernel both`.
+
+### Limits and extension
+
+The proofs cover the verdict rules and finite observations. The fixture, recorder, runner and conversion of their output to closed terms remain trusted. The experiment cannot observe operations outside the decorated store, arbitrary crashes, all journal configurations or all possible software defects. A test with no matching seeded fault has unknown sensitivity. The development and website suites run separately in fast verification.
+
+To add a fault, register its unique before/after edit and specific witness in `dev/testkit/calibrate.py`. Check that the unchanged test runs, that the planted defect reaches the intended assertion and that reverting it restores the baseline. Keep application-specific predictions in `dev/antt/src/`. Encode observations with the closed vocabulary in `dev/testkit/obligations.py` and add a deliberately false claim for the new property.

@@ -1,0 +1,96 @@
+-- Abstract one pending journal with two writes and one move. The first
+-- write has landed. We observe calls to the store, including attempted calls.
+pub data Entry : Type 0 where
+  absent old_a new_a old_b new_b template external journal : Entry
+
+pub data PathId : Type 0 where
+  first second source destination log_file : PathId
+
+pub data Paths : Type 0 where
+  none : Paths
+  add : PathId → Paths → Paths
+
+pub data Ops : Type 0 where
+  stop : Ops
+  write : PathId → Entry → Ops → Ops
+  remove : PathId → Ops → Ops
+  rename : PathId → PathId → Ops → Ops
+
+pub data Bit : Type 0 where
+  off on : Bit
+
+pub data Status : Type 0 where
+  recovered rollback_failed : Status
+
+pub data State : Type 0 where
+  disk : Entry → Entry → Entry → Entry → Entry → State
+
+pub data Observation : Type 0 where
+  -- status, applied, pending, journal path present, restored, failed, disk, effects
+  saw : Status → Bit → Bit → Bit → Paths → Paths → State → Ops → Observation
+
+abbrev pub flag : Entry → PathId → Paths → Paths
+flag external p ps = add p ps
+flag x p ps = ps
+
+abbrev pub conflicts : Entry → Entry → Entry → Paths
+conflicts b s d = flag s source (flag d destination (flag b second none))
+
+abbrev pub restored : Entry → Entry → Paths
+restored new_b absent = add source (add second (add first none))
+restored b absent = add source (add first none)
+restored new_b s = add second (add first none)
+restored b s = add first none
+
+abbrev pub writes : Entry → Ops
+writes new_b = write second old_b (write first old_a (remove log_file stop))
+writes b = write first old_a (remove log_file stop)
+
+abbrev pub rollback : Entry → Entry → Entry → Ops
+rollback b absent absent = write source template (writes b)
+rollback b absent template = rename destination source (writes b)
+rollback b template template = remove destination (writes b)
+rollback b s d = writes b
+
+abbrev pub plan : Entry → Entry → Entry → Paths → Observation
+plan b s d (add p ps) =
+  saw rollback_failed off on on none (add p ps) (disk new_a b s d journal) stop
+plan new_b absent template none =
+  saw recovered off off off none none (disk new_a new_b absent template absent)
+    (remove log_file stop)
+plan b s d none =
+  saw recovered off off off (restored b s) none (disk old_a old_b template absent absent)
+    (rollback b s d)
+
+abbrev pub expect : Entry → Entry → Entry → Observation
+expect b s d = plan b s d (conflicts b s d)
+
+-- For any nonempty conflict list the preflight preserves the exact state,
+-- leaves the journal pending, reports every conflict and has no effects.
+pub preflight : (b s d : Entry) (p : PathId) (ps : Paths)
+  → Id Observation (plan b s d (add p ps))
+      (saw rollback_failed off on on none (add p ps) (disk new_a b s d journal) stop)
+preflight b s d p ps = refl
+
+-- Connect the preflight to conflict discovery, before inspecting either
+-- the destination or the second write.
+pub external_source : (b d : Entry)
+  → Id Observation (expect b external d)
+      (saw rollback_failed off on on none (add source (flag d destination (flag b second none)))
+        (disk new_a b external d journal) stop)
+external_source b d = refl
+
+-- Compare exactly the same receipts and bytes with only the operation
+-- history hidden. This projection is used on both sides of each equation.
+abbrev pub endpoint : Observation → Observation
+endpoint (saw status a p j rs fs state ops) = saw status a p j rs fs state stop
+
+-- Even a perfect final-byte comparison cannot detect this two-write fault.
+-- Project the first file through the write-only fragment of the trace.
+abbrev finish : Entry → Ops → Entry
+finish b (write first x tail) = finish x tail
+finish b tail = b
+
+same_endpoint : (x y : Entry)
+  → Id Entry (finish x (write first y (write first x stop))) (finish x stop)
+same_endpoint x y = refl
