@@ -1761,9 +1761,19 @@ final class ApplicationIntelligence
 
         $allFindings = [];
         $assessments = [];
+        $completeness = $model->completeness();
+        // Observers may forward the same upstream blind spots as well as their own.
+        $blindSpots = [];
+        foreach ($model->blindSpots() as $spot) {
+            $blindSpots[spl_object_id($spot)] = $spot;
+        }
         foreach ($observers as $observer) {
             $assessment = $observer->analyze($model, $budget);
             $assessments[$observer->name()] = $assessment->toArray();
+            $completeness = Completeness::worst($completeness, $assessment->completeness);
+            foreach ($assessment->blindSpots as $spot) {
+                $blindSpots[spl_object_id($spot)] = $spot;
+            }
             foreach ($assessment->findings as $finding) {
                 $allFindings[] = $finding->toArray();
             }
@@ -1787,19 +1797,19 @@ final class ApplicationIntelligence
                 count($planes),
                 count($buffers),
                 count($allFindings),
-                count($model->blindSpots()),
-                $model->completeness()->value,
+                count($blindSpots),
+                $completeness->value,
             ),
             'action' => 'overlay',
-            'complete' => Completeness::Complete === $model->completeness(),
-            'completeness' => $model->completeness()->value,
+            'complete' => Completeness::Complete === $completeness,
+            'completeness' => $completeness->value,
             'planes' => $planes,
             'buffered_files' => array_keys($buffers),
             'plane_node_counts' => [] === $planeNodeCounts ? new \stdClass() : $planeNodeCounts,
             'effective_nodes_count' => count($model->effectiveNodes()),
             'findings_count' => count($allFindings),
             'findings' => $allFindings,
-            'blind_spots' => array_map(static fn (BlindSpot $b): array => $b->toArray(), $model->blindSpots()),
+            'blind_spots' => array_map(static fn (BlindSpot $b): array => $b->toArray(), array_values($blindSpots)),
             'assessments' => $assessments,
             'budget' => $budget->toArray(),
         ];

@@ -15,8 +15,12 @@ use Twig\TokenStream;
  */
 final class ComponentMarkup
 {
-    /** @var list<array{name: string, target: ?string, line: int, has_children: bool, slots: list<string>}> */
+    /** Internal tag, never accepted as an identifier by the Twig lexer. */
+    public const SLOT = '#slot';
+
+    /** @var list<array{name: string, target: ?string, line: int, scope: int, has_children: bool, slots: list<string>}> */
     private array $stack = [];
+    private int $scope = 0;
     /** @var list<ComponentNode> */
     private array $components = [];
     private ?string $tag = null;
@@ -50,6 +54,9 @@ final class ComponentMarkup
                     $this->tag .= "\0";
                 } else {
                     $this->markContent();
+                    if ($token->test(Token::BLOCK_START_TYPE)) {
+                        $this->scanBlock($stream, $tokens);
+                    }
                 }
             }
         }
@@ -60,6 +67,23 @@ final class ComponentMarkup
         }
 
         return [new TokenStream($tokens, $source), $this->components];
+    }
+
+    /** @param list<Token> $tokens */
+    private function scanBlock(TokenStream $stream, array &$tokens): void
+    {
+        // A native block belongs to the nearest component or embed.
+        if ($stream->test(['component', 'embed'])) {
+            ++$this->scope;
+        } elseif ($stream->test(['endcomponent', 'endembed'])) {
+            --$this->scope;
+        } elseif ([] !== $this->stack && $stream->test('block') && $stream->look()->test(Token::NAME_TYPE)) {
+            $index = array_key_last($this->stack);
+            if ($this->scope === $this->stack[$index]['scope']) {
+                $this->stack[$index]['slots'][] = $stream->look()->getValue();
+                $tokens[] = new Token(Token::NAME_TYPE, self::SLOT, $stream->next()->getLine());
+            }
+        }
     }
 
     /** Twig emits the contents of verbatim regions as a single text token. */
@@ -136,22 +160,13 @@ final class ComponentMarkup
         if ('' === $name || strspn($name, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:@.-') !== strlen($name)) {
             throw new SyntaxError('Invalid Twig component name.', $line);
         }
-        if ('block' === $name) {
-            if (!$closing && [] !== $this->stack) {
-                $this->markContent();
-                $slot = $this->literalAttribute(substr($inside, strlen($name)), 'name');
-                if (null !== $slot) {
-                    $this->stack[array_key_last($this->stack)]['slots'][] = $slot;
-                }
-            }
-
-            return;
-        }
-
         if ($closing) {
             $open = array_pop($this->stack);
             if (null === $open || $open['name'] !== $name) {
                 throw new SyntaxError(sprintf('Unexpected closing tag "</twig:%s>".', $name), $line);
+            }
+            if ('block' === $name) {
+                return;
             }
             $line = $open['line'];
             $target = $open['target'];
@@ -160,9 +175,19 @@ final class ComponentMarkup
             $hasChildren = $open['has_children'];
         } else {
             $this->markContent();
+            // Slots must balance like components, but never create their own usage.
+            if ('block' === $name) {
+                $slot = $this->literalAttribute(substr($inside, strlen($name)), 'name');
+                if (null === $slot || $selfClosing) {
+                    throw new SyntaxError('Expected a paired Twig block with a name.', $line);
+                }
+                if ([] !== $this->stack) {
+                    $this->stack[array_key_last($this->stack)]['slots'][] = $slot;
+                }
+            }
             $target = 'component' === strtolower($name) ? $this->literalAttribute(substr($inside, strlen($name)), 'is') : $name;
             if (!$selfClosing) {
-                $this->stack[] = ['name' => $name, 'target' => $target, 'line' => $line, 'has_children' => false, 'slots' => []];
+                $this->stack[] = ['name' => $name, 'target' => $target, 'line' => $line, 'scope' => $this->scope, 'has_children' => false, 'slots' => []];
 
                 return;
             }

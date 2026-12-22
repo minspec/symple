@@ -91,7 +91,7 @@ final class OperationCommand extends Command
         }
         if ('ast' === $this->operation) {
             $this->addArgument('language', InputArgument::OPTIONAL, 'php, twig, or yaml', 'php')
-                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable)', '')
+                ->addOption('kind', null, InputOption::VALUE_REQUIRED, 'AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, prop, variable)', '')
                 ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Symbol, callee, block, function, or YAML key substring filter', '')
                 ->addOption('attribute', null, InputOption::VALUE_REQUIRED, 'PHP attribute FQCN or short name filter', '')
                 ->addOption('extends', null, InputOption::VALUE_REQUIRED, 'PHP parent class/interface filter', '')

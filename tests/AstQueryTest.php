@@ -120,6 +120,31 @@ YAML);
         self::assertSame(['upper'], array_column($filters['matches'], 'name'));
     }
 
+    public function testScopedTwigQueriesFindComponentUsagesAndDeclaredProps(): void
+    {
+        $ast = new AstQuery();
+        $path = 'templates/table.html.twig';
+        file_put_contents($this->root.'/'.$path, <<<'TWIG'
+{% props rows,
+    label = 'default title' %}
+{% if rows is readable_by_user %}
+    <twig:DataTable {{ ...attrs }}><twig:block name="cell_edit">Edit</twig:block></twig:DataTable>
+{% endif %}
+TWIG);
+
+        $components = $ast->query($this->root, 'twig', ['kind' => 'component', 'path' => $path]);
+        self::assertTrue($components['complete']);
+        self::assertSame(['DataTable'], array_column($components['matches'], 'name'));
+        self::assertSame(4, $components['matches'][0]['line']);
+        self::assertSame(['cell_edit'], $components['matches'][0]['slots']);
+        $props = $ast->query($this->root, 'twig', ['kind' => 'prop', 'path' => $path]);
+        self::assertTrue($props['complete']);
+        self::assertSame([
+            ['file' => $path, 'line' => 1, 'kind' => 'prop', 'name' => 'rows'],
+            ['file' => $path, 'line' => 2, 'kind' => 'prop', 'name' => 'label'],
+        ], $props['matches']);
+    }
+
     public function testYamlAstQueriesSupportWildcardDotPathsAndExcludeSecrets(): void
     {
         $ast = new AstQuery();

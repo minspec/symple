@@ -175,20 +175,23 @@ final class TwigFactSource implements FactSource
         $sourceName = $this->name();
 
         $useComponent = static function (?TwigNode $name, int $line, array $evidence) use ($templateId, $rel, $plane, $sourceName, &$nodes, &$facts, &$blindSpots): void {
-            if (!$name instanceof ConstantExpression || !is_string($name->getAttribute('value')) || '' === $name->getAttribute('value')) {
-                $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', 'Dynamic Twig component name.', $rel.':'.$line);
-
-                return;
+            $targets = TemplateParser::extractStrings($name);
+            foreach ($targets['literals'] as $value) {
+                $id = NodeId::canonical('component', $value);
+                $nodes[$id] ??= ['id' => $id, 'kind' => 'component', 'name' => $value];
+                $facts[] = new Fact($templateId, 'uses_component', $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line] + $evidence);
             }
-            $value = $name->getAttribute('value');
-            $id = NodeId::canonical('component', $value);
-            $nodes[$id] ??= ['id' => $id, 'kind' => 'component', 'name' => $value];
-            $facts[] = new Fact($templateId, 'uses_component', $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line] + $evidence);
+            if ($targets['dynamic'] || [] === $targets['literals']) {
+                $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', 'Dynamic Twig component name.', $rel.':'.$line);
+            }
         };
 
-        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, &$blindSpots, $useComponent): void {
+        $props = [];
+        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, &$blindSpots, $useComponent, &$props): void {
             if ($node instanceof ComponentNode) {
                 $useComponent($node->target(), $node->getTemplateLine(), $node->evidence);
+            } elseif ($node->hasAttribute('declared_props')) {
+                $props += $node->getAttribute('declared_props');
             } elseif ($node instanceof ModuleNode) {
                 if ($node->hasNode('parent')) {
                     $parent = $node->getNode('parent');
@@ -248,6 +251,12 @@ final class TwigFactSource implements FactSource
             }
         };
         $walk($ast);
+        if ([] !== $props) {
+            $nodes[$templateId]['props'] = array_keys($props);
+            if (null !== $component) {
+                $nodes[NodeId::canonical('component', $component)]['props'] = array_keys($props);
+            }
+        }
 
         // Scan HTML opening tags across the entire template while skipping Twig comments/expressions so
         // attributes following `{{ ... }}` (e.g. `<form action="{{ path(...) }}" data-turbo-confirm="...">`) are never dropped.

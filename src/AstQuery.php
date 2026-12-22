@@ -51,7 +51,7 @@ final class AstQuery
         'attribute', 'method_call', 'static_call', 'new', 'class_const', 'string_literal',
     ];
     private const VALID_TWIG_KINDS = [
-        'block', 'function', 'filter', 'extends', 'include', 'import', 'use', 'form_theme', 'component', 'variable',
+        'block', 'function', 'filter', 'extends', 'include', 'import', 'use', 'form_theme', 'component', 'prop', 'variable',
     ];
 
     public function __construct(private readonly ProjectInspector $inspector = new ProjectInspector())
@@ -670,9 +670,13 @@ final class AstQuery
             }
         } elseif ($node instanceof FunctionExpression) {
             $fnName = (string) $node->getAttribute('name');
-            $firstArg = $this->firstTwigStringArg($node);
-            if ('component' === $fnName && null !== $firstArg) {
-                $emit('component', $firstArg, $node->getTemplateLine());
+            $args = $node->hasNode('arguments') ? iterator_to_array($node->getNode('arguments')) : [];
+            $arg = 'component' === $fnName ? ($args['name'] ?? $args[0] ?? null) : (array_values($args)[0] ?? null);
+            $firstArg = $arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) ? $arg->getAttribute('value') : null;
+            if ('component' === $fnName) {
+                foreach (TemplateParser::extractStrings($arg)['literals'] as $name) {
+                    $emit('component', $name, $node->getTemplateLine());
+                }
             }
             $emit('function', $fnName, $node->getTemplateLine(), null !== $firstArg ? ['first_arg' => $firstArg] : []);
         } elseif ($node instanceof FilterExpression) {
@@ -689,9 +693,12 @@ final class AstQuery
         } elseif ($node instanceof NameExpression) {
             $emit('variable', (string) $node->getAttribute('name'), $node->getTemplateLine());
         } elseif ($node instanceof ComponentNode) {
-            $name = $node->target();
-            if ($name instanceof ConstantExpression && is_string($name->getAttribute('value'))) {
-                $emit('component', $name->getAttribute('value'), $node->getTemplateLine(), $node->evidence);
+            foreach (TemplateParser::extractStrings($node->target())['literals'] as $name) {
+                $emit('component', $name, $node->getTemplateLine(), $node->evidence);
+            }
+        } elseif ($node->hasAttribute('declared_props')) {
+            foreach ($node->getAttribute('declared_props') as $name => $line) {
+                $emit('prop', $name, $line);
             }
         } elseif ($node->hasAttribute('form_themes')) {
             foreach ($node->getAttribute('form_themes') as $tpl) {
@@ -704,21 +711,6 @@ final class AstQuery
                 $this->walkTwigNode($child, $file, $kindFilter, $nameFilter, $matches);
             }
         }
-    }
-
-    private function firstTwigStringArg(FunctionExpression $node): ?string
-    {
-        if (!$node->hasNode('arguments')) {
-            return null;
-        }
-        $args = $node->getNode('arguments');
-        if ('component' === $node->getAttribute('name') && $args->hasNode('name')) {
-            $arg = $args->getNode('name');
-        } else {
-            $arg = iterator_to_array($args, false)[0] ?? null;
-        }
-
-        return $arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) ? $arg->getAttribute('value') : null;
     }
 
     /**

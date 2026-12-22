@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Twig;
 
+use Twig\Node\BlockNode;
+use Twig\Node\Expression\ConstantExpression;
+use Twig\Node\Expression\NameExpression;
 use Twig\Node\Node;
 use Twig\Node\Nodes;
 use Twig\Token;
@@ -28,10 +31,25 @@ final class SymfonyTagParser extends AbstractTokenParser
         if ('component' === $this->tag) {
             return $this->component($line);
         }
+        if (ComponentMarkup::SLOT === $this->tag) {
+            // Keep the body traversable without registering its name on the outer template.
+            $name = $stream->expect(Token::NAME_TYPE)->getValue();
+            if ($stream->nextIf(Token::BLOCK_END_TYPE)) {
+                $body = $this->parser->subparse(static fn (Token $t): bool => $t->test('endblock'), true);
+                $stream->nextIf(Token::NAME_TYPE, $name);
+            } else {
+                $body = $this->parser->parseExpression();
+            }
+            $stream->expect(Token::BLOCK_END_TYPE);
+
+            return new BlockNode($name, $body, $line);
+        }
         if ('props' === $this->tag) {
+            $props = [];
             $defaults = [];
             while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                $stream->expect(Token::NAME_TYPE);
+                $name = $stream->expect(Token::NAME_TYPE);
+                $props[$name->getValue()] = $name->getLine();
                 if ($stream->nextIf(Token::OPERATOR_TYPE, '=')) {
                     $defaults[] = $this->parser->parseExpression();
                 }
@@ -41,7 +59,11 @@ final class SymfonyTagParser extends AbstractTokenParser
             }
             $stream->expect(Token::BLOCK_END_TYPE);
 
-            return new Nodes($defaults, $line);
+            // Keep default expressions traversable, but never export their values.
+            $node = new Nodes($defaults, $line);
+            $node->setAttribute('declared_props', $props);
+
+            return $node;
         }
 
         $themes = [];
@@ -74,6 +96,10 @@ final class SymfonyTagParser extends AbstractTokenParser
     {
         $stream = $this->parser->getStream();
         $name = $this->parser->parseExpression();
+        // UX interprets a bare identifier as a component name and (name) as a variable.
+        if ($name instanceof NameExpression && !$name->hasExplicitParentheses()) {
+            $name = new ConstantExpression($name->getAttribute('name'), $name->getTemplateLine());
+        }
         $children = [];
         if ($stream->nextIf('with')) {
             $children['props'] = $this->parser->parseExpression();

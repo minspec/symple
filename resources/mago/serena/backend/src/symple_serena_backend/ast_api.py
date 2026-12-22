@@ -88,8 +88,8 @@ class AstApi(FacadeApi):
         """
         Query parsed Twig AST nodes (zero matches inside `{# comments #}`).
 
-        :param kind: block, function, filter, extends, include, import, use, form_theme, component, or variable.
-        :param name: substring filter on block, function, filter, template, component, or variable name.
+        :param kind: block, function, filter, extends, include, import, use, form_theme, component, prop, or variable.
+        :param name: substring filter on block, function, filter, template, component, prop, or variable name.
         :param path: optional project-relative template file or directory scope (default `templates`).
         :param limit: maximum matches returned (1-200).
         """

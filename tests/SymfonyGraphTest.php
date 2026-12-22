@@ -341,6 +341,8 @@ TWIG,
 
         $graph = (new SymfonyGraphBuilder())->build($this->root, []);
         self::assertSame([], $graph['incomplete_files']);
+        self::assertSame(['link', 'title'], $graph['nodes']['component:Dialog']['props']);
+        self::assertSame(['link', 'title'], $graph['nodes']['template:components/Dialog.html.twig']['props']);
         $uses = array_filter($graph['edges'], static fn (array $edge): bool => 'uses_component' === $edge['kind']);
         $evidence = array_column($uses, 'meta', 'to');
         self::assertSame(['component:Button', 'component:Card', 'component:Dialog', 'component:Dialog:Panel', 'component:ux:icon'], array_keys($evidence));
@@ -348,6 +350,7 @@ TWIG,
             'file' => 'templates/compose.html.twig',
             'has_children' => true,
             'line' => 3,
+            'position' => 0,
             'self_closing' => false,
             'slots' => ['footer', 'title'],
         ], $evidence['component:Dialog']);
@@ -363,6 +366,48 @@ TWIG,
         }
     }
 
+    public function testComponentTemplateChangesReachEachUsageAndItsParentTemplate(): void
+    {
+        $graph = (new PreparedWorkspaceFixture($this->root))->writeBaseSkeleton()->writeFiles([
+            'templates/customer/index.html.twig' => "{% include 'customer/_table.html.twig' %}",
+            'templates/customer/_table.html.twig' => '<twig:DataTable /><twig:DataTable />',
+            'templates/components/DataTable.html.twig' => '{% props rows = [] %}{% if rows is readable_by_user %}Rows{% endif %}',
+        ])->publishPrepared();
+        self::assertSame([], $graph['incomplete_files']);
+        $uses = array_filter($graph['edges'], static fn (array $e): bool => 'uses_component' === $e['kind']);
+        self::assertSame([0, 1], array_column(array_column($uses, 'meta'), 'position'));
+
+        $result = $this->operations->run('intel', [
+            'project_root' => $this->root,
+            'action' => 'simulate',
+            'query' => 'templates/components/DataTable.html.twig',
+        ]);
+        self::assertTrue($result['data']['complete']);
+        self::assertContains('component:DataTable', $result['data']['seed_nodes']);
+        self::assertContains('template:customer/_table.html.twig', $result['data']['impacted_by_layer']['template']);
+        self::assertContains('template:customer/index.html.twig', $result['data']['impacted_by_layer']['template']);
+    }
+
+    public function testNativeBlockNamesCanBeReusedAcrossMarkupComponents(): void
+    {
+        (new PreparedWorkspaceFixture($this->root))->writeFiles([
+            'templates/blocks.html.twig' => <<<'TWIG'
+{% block page %}
+    <twig:Card>{% block footer %}{{ path('show') }}{% endblock footer %}</twig:Card>
+    <twig:Modal>{% block footer %}{% component Button %}{% block label %}Save{% endblock %}{% endcomponent %}{% endblock %}</twig:Modal>
+{% endblock %}
+TWIG,
+        ]);
+        $graph = (new SymfonyGraphBuilder())->build($this->root, []);
+        self::assertSame([], $graph['incomplete_files']);
+        self::assertSame(['page'], $graph['nodes']['template:blocks.html.twig']['blocks']);
+        self::assertArrayHasKey('route:show', $graph['nodes']);
+        $evidence = array_column($graph['edges'], 'meta', 'to');
+        self::assertSame(['footer'], $evidence['component:Card']['slots']);
+        self::assertSame(['footer'], $evidence['component:Modal']['slots']);
+        self::assertSame(['label'], $evidence['component:Button']['slots']);
+    }
+
     public function testComponentParsingKeepsRealFailuresAndClassMappings(): void
     {
         (new PreparedWorkspaceFixture($this->root))->writeFiles([
@@ -374,18 +419,27 @@ use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 final class Widget {}
 PHP,
             'templates/components/Widget.html.twig' => 'Different layout',
-            'templates/components/custom.html.twig' => 'Widget',
+            'templates/components/custom.html.twig' => '{% props label %}{{ label }}',
             'templates/broken.html.twig' => '{% props foo = %}',
             'templates/malformed.html.twig' => '<twig:Widget></twig:Other>',
+            'templates/missing-name.html.twig' => '<twig:Widget><twig:block>Hi</twig:block></twig:Widget>',
+            'templates/missing-slot-end.html.twig' => '<twig:Widget><twig:block name="footer">Hi</twig:Widget>',
             'templates/spread.html.twig' => '<twig:Widget />{{ ...attrs }}',
             'templates/valid.html.twig' => '<twig:Widget />',
         ]);
 
         $graph = (new SymfonyGraphBuilder())->build($this->root, []);
         self::assertFalse($graph['graph_complete']);
-        self::assertSame(['templates/broken.html.twig', 'templates/malformed.html.twig', 'templates/spread.html.twig'], array_column($graph['incomplete_files'], 'file'));
+        self::assertSame([
+            'templates/broken.html.twig',
+            'templates/malformed.html.twig',
+            'templates/missing-name.html.twig',
+            'templates/missing-slot-end.html.twig',
+            'templates/spread.html.twig',
+        ], array_column($graph['incomplete_files'], 'file'));
         self::assertTrue($graph['nodes']['template:broken.html.twig']['parse_incomplete']);
         self::assertTrue($graph['nodes']['component:Widget']['live']);
+        self::assertSame(['label'], $graph['nodes']['component:Widget']['props']);
         self::assertSame('src/Twig/Components/Widget.php', $graph['nodes']['component:Widget']['file']);
         self::assertArrayNotHasKey('component:custom', $graph['nodes']);
         $renders = array_filter($graph['edges'], static fn (array $edge): bool => 'component:Widget' === $edge['from'] && 'renders' === $edge['kind']);

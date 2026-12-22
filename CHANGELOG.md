@@ -10,9 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Prepared graphs now trace Symfony UX component tags to their callers and conventional
-  templates. Twig analysis understands `props`, component blocks and spread attributes.
+  templates. Twig analysis understands `props`, component blocks, spread attributes
+  and custom tests. Use `ast twig --kind=prop` to find declared props.
 - `intel simulate` reports incomplete results for unresolved targets and returns unknown
-  risk when it cannot establish an impact or would otherwise report low risk.
+  risk when it cannot establish an impact or would otherwise report low risk. It
+  honors positional CLI arguments and Mate queries when `targets` is empty.
+- `intel drift` and `intel overlay` flag uncertainty when a YAML resource import
+  could explain a route found only in Symfony's compiled router.
 
 ## [0.2.1] - 2026-12-15
 

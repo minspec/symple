@@ -184,7 +184,7 @@ final class Capabilities
 
     /**
      * @param string $language     Target AST language: php, twig, or yaml.
-     * @param string $kind         AST node kind filter (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable).
+     * @param string $kind         AST node kind filter (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, prop, variable).
      * @param string $name         Symbol, callee, block, function, or YAML key substring filter.
      * @param string $attribute    PHP attribute FQCN or short name filter.
      * @param string $extends      PHP parent class/interface filter.
