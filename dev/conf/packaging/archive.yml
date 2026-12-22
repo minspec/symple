@@ -9,9 +9,10 @@ upstream: https://github.com/minspec/symple.git
 browser_diagnostics_module: resources/browser/diagnostics.mjs
 package_instructions_heading: Symfony development tooling
 
-legacy_mate_packages:
+mate_packages:
   - symfony/ai-mate
   - symfony/ai-mate-composer-plugin
+  - symfony/ai-monolog-mate-extension
   - symfony/ai-symfony-mate-extension
 
 consumer_skills:
@@ -117,4 +118,3 @@ fixture:
     - symfony/profiler-pack
     - symfony/web-profiler-bundle
     - symfony/stopwatch
-    - symfony/ai-monolog-mate-extension

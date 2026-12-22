@@ -4,15 +4,17 @@
     "type": "project",
     "license": "MIT",
     "require": {
-        "php": ">=8.4",
+        "php": ">=8.6.1",
         "ext-ctype": "*",
         "ext-iconv": "*",
-        "symfony/console": "8.2.*",
-        "symfony/dotenv": "8.2.*",
-        "symfony/framework-bundle": "8.2.*",
-        "symfony/runtime": "8.2.*",
-        "symfony/twig-bundle": "8.2.*",
-        "symfony/yaml": "8.2.*"
+        "symfony/console": "8.3.*",
+        "symfony/dotenv": "8.3.*",
+        "symfony/framework-bundle": "8.3.*",
+        "symfony/http-kernel": "8.3.*",
+        "symfony/runtime": "8.3.*",
+        "symfony/twig-bundle": "8.3.*",
+        "symfony/yaml": "8.3.*",
+        "twig/twig": "^4.0.0-BETA3"
     },
     "require-dev": {
         "minspec/symple": "dev-main"
@@ -50,7 +52,7 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "platform": {
-            "php": "8.4.1"
+            "php": "8.6.1"
         }
     },
     "extra": {
@@ -64,6 +66,6 @@
             ]
         }
     },
-    "minimum-stability": "beta",
+    "minimum-stability": "dev",
     "prefer-stable": true
 }

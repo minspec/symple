@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Minspec\Website\Tests;
 
 use Minspec\Website\DocMarkup;
+use Minspec\Website\InlineMarkdownExtension;
 use Minspec\Website\Website;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Twig\Environment;
+use Twig\Loader\ArrayLoader;
 
 final class WebsiteTest extends TestCase
 {
@@ -21,6 +25,33 @@ final class WebsiteTest extends TestCase
     protected function tearDown(): void
     {
         (new Filesystem())->remove($this->outputDir);
+    }
+
+    public static function invalidSiteUrls(): iterable
+    {
+        foreach (['https:/docs', 'file:///docs', 'https://user:pass@example.org', 'https://example.org:99999', 'https://example.org/?', 'https://example.org/#'] as $url) {
+            yield [$url];
+        }
+    }
+
+    #[DataProvider('invalidSiteUrls')]
+    public function testRejectsInvalidPublicUrls(string $url): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new Website(dirname(__DIR__, 2), '', $url);
+    }
+
+    public function testInlineMarkdownEscapesInputAndCanOmitLinks(): void
+    {
+        $twig = new Environment(new ArrayLoader([
+            'card.html.twig' => '{{ text|inline_markdown }} / {{ text|inline_markdown(false) }}',
+        ]));
+        $twig->addExtension(new InlineMarkdownExtension());
+
+        self::assertSame(
+            '<code>&lt;tag&gt;</code> <a href="https://example.org/">A &amp; B</a> / <code>&lt;tag&gt;</code> A &amp; B',
+            $twig->render('card.html.twig', ['text' => '`<tag>` [A & B](https://example.org/)']),
+        );
     }
 
     public function testBuildsCompleteSeoAndAeoStaticSite(): void

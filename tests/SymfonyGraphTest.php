@@ -26,6 +26,36 @@ final class SymfonyGraphTest extends TestCase
         $this->workspace->cleanup();
     }
 
+    public function testPartialApplicationsPreserveArgumentPositionsInSymfonyCalls(): void
+    {
+        $this->workspace->write('src/Controller/OrderController.php', <<<'PHP'
+<?php
+namespace App\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+final class OrderController extends AbstractController
+{
+    public function prepare(TranslatorInterface $translator, EventDispatcherInterface $events): void
+    {
+        $translate = $translator->trans('confirmed', ?, 'orders');
+        $notify = $events->dispatch(?, 'order.confirmed');
+        $url = ['id' => 7] |> $this->generateUrl('order_show', ?);
+        $form = $this->createForm(?, 'initial data');
+        $render = $this->render(...);
+    }
+}
+PHP);
+        $graph = (new SymfonyGraphBuilder())->build($this->workspace->root, $this->sampleContainerReference());
+        self::assertTrue($graph['graph_complete']);
+        $targets = array_column($graph['edges'], 'to');
+        self::assertContains('translation:orders:confirmed', $targets);
+        self::assertNotContains('translation:messages:confirmed', $targets);
+        self::assertContains('event:order.confirmed', $targets);
+        self::assertContains('route:order_show', $targets);
+        self::assertNotContains('form:initial data', $targets);
+    }
+
     public function testBuilderExtractsMultiLayerGraphAndSupportsNonHttpApps(): void
     {
         $this->writeApplicationSources();
@@ -160,7 +190,6 @@ final class SymfonyGraphTest extends TestCase
         $fixture = new PreparedWorkspaceFixture($this->workspace->root);
         $fixture->publishPrepared(
             container: $this->sampleContainerReference(),
-            publishGraph: true,
             routes: $this->sampleRoutes(),
             events: $this->sampleEvents(),
             messenger: $this->sampleMessenger(),
@@ -190,6 +219,45 @@ final class SymfonyGraphTest extends TestCase
         $browser = $this->driver->run('browser-diagnostics')['data']['responses'][0];
         self::assertSame('route:app_home', $browser['semanticNode']);
         self::assertSame('symbol:App\\Controller\\HomeController::index', $browser['handlerSymbol']);
+    }
+
+    public function testBrowserPathsFollowBrowserUrlRulesAndRequireHttp(): void
+    {
+        $this->writePreparedGraphProject();
+        $urls = ['https://example.org', 'https://example.org/cart/%2e%2e/?q=1', 'file:///', 'https://host:99999/', 'https:/example.org'];
+        $capture = [];
+        foreach ($urls as $id => $url) {
+            $capture[] = ['requestId' => $id, 'method' => 'GET', 'url' => $url, 'turboFrame' => null, 'token' => 'abc'.$id, 'status' => 200];
+        }
+        (new PreparedWorkspaceFixture($this->workspace->root))->writeBrowserDiagnostics($capture);
+        $responses = $this->driver->run('browser-diagnostics')['data']['responses'];
+
+        self::assertSame($urls, array_column($responses, 'url'));
+        self::assertSame(['/', '/'], array_column($responses, 'requestPath'));
+        self::assertSame(['route:app_home', 'route:app_home'], array_column($responses, 'semanticNode'));
+    }
+
+    public function testGraphAndIntelligenceRejectMissingOrInconsistentCompletenessMetadata(): void
+    {
+        $fixture = new PreparedWorkspaceFixture($this->workspace->root);
+        $graph = $fixture->writeBaseSkeleton()->publishPrepared();
+        foreach (['graph_complete', 'incomplete_files', 'dynamic_edges', 'sources'] as $field) {
+            $incomplete = $graph;
+            unset($incomplete[$field]);
+            $fixture->publishPrepared(explicitGraphData: $incomplete);
+            self::assertSame('incomplete', $this->driver->run('graph')['status'], $field);
+            self::assertSame('incomplete', $this->driver->run('intel')['status'], $field);
+        }
+
+        $graph['incomplete_files'][] = ['file' => 'src/Broken.php', 'kind' => 'php_ast', 'reason' => 'Syntax error'];
+        $fixture->publishPrepared(explicitGraphData: $graph);
+        self::assertSame('incomplete', $this->driver->run('graph')['status']);
+        $graph['graph_complete'] = false;
+        $fixture->publishPrepared(explicitGraphData: $graph);
+        $partial = $this->driver->run('graph');
+        self::assertSame('completed', $partial['status']);
+        self::assertFalse($partial['data']['graph_complete']);
+        self::assertSame($graph['incomplete_files'], $partial['data']['incomplete_files']);
     }
 
     public function testGraphFailsClosedOnStaleTemplateInvalidArgumentsAndTruncatesConsistently(): void
@@ -306,7 +374,6 @@ PHP,
         $this->writeApplicationSources();
         (new PreparedWorkspaceFixture($this->workspace->root))->publishPrepared(
             container: $this->sampleContainerReference(),
-            publishGraph: true,
             routes: $this->sampleRoutes(),
             events: $this->sampleEvents(),
             messenger: $this->sampleMessenger(),

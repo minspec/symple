@@ -9,6 +9,8 @@ use Minspec\Symple\Operations;
 use Minspec\Symple\Tests\Support\SurfaceDriver;
 use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Completion\CompletionInput;
+use Symfony\Component\Console\Completion\CompletionSuggestions;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -24,7 +26,7 @@ final class OperationsTest extends TestCase
         $this->workspace = TempWorkspace::create('sf-dev-ops');
         $this->directory = $this->workspace->base;
         $this->workspace->writeJson('composer.json', [
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['symfony/maker-bundle' => '^1.68'],
             'extra' => ['symple' => ['browser-output' => 'var/custom/browser-diagnostics.json']],
         ]);
@@ -35,6 +37,26 @@ final class OperationsTest extends TestCase
     protected function tearDown(): void
     {
         $this->workspace->cleanup();
+    }
+
+    public function testShellCompletionDistinguishesDirectoriesFromFilePaths(): void
+    {
+        $app = new Application($this->operations);
+        foreach ([
+            ['inspect', '--project-root=', 'directories'],
+            ['setup', '--host-project-root=', 'directories'],
+            ['setup', '--mcp-file=', 'paths'],
+            ['ast', '--path=', 'paths'],
+            ['docs', '--path=', 'paths'],
+            ['browser-diagnostics', 'var/', 'paths'],
+            ['docs', '--heading=', null],
+        ] as [$name, $token, $expected]) {
+            $command = $app->get($name);
+            $input = CompletionInput::fromTokens([$name, $token], 1);
+            $input->bind($command->getDefinition());
+            $command->complete($input, $suggestions = new CompletionSuggestions());
+            self::assertSame($expected, $suggestions->getPathSuggestion(), $name.' '.$token);
+        }
     }
 
     public function testInspectionDistinguishesDeclaredInstalledAndLockedFacts(): void
@@ -57,6 +79,12 @@ final class OperationsTest extends TestCase
         $result = $this->operations->run('inspect', ['project_root' => $this->directory.'/app']);
         self::assertTrue($result['data']['installed_metadata_available']);
         self::assertSame('v1.68.0', $result['data']['packages']['symfony/maker-bundle']['installed_version']);
+
+        file_put_contents($this->directory.'/app/vendor/composer/installed.json', json_encode([
+            ['name' => 'symfony/maker-bundle', 'version' => 'v1.68.0'],
+        ], JSON_THROW_ON_ERROR));
+        $result = $this->operations->run('inspect', ['project_root' => $this->directory.'/app']);
+        self::assertSame('invalid_input', $result['error']['type']);
     }
 
     public function testInvalidRootAndMalformedProjectAreStructuredCliErrors(): void

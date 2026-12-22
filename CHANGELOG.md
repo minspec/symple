@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Symple now targets Symfony 8.3.x and requires PHP 8.6.1+ and Composer 2.11.4+. Use the 8.3
+  development skeleton or configure your Flex application to allow 8.3 development
+  builds. See the [installation guide](README.md#install).
+- Twig 4 Beta 3 or newer is required. Install it alongside TwigBundle in the application.
+  Analysis follows nested embeds, named arguments, `include_only()` and `render_sandboxed()`.
+  Renames use Twig's byte offsets to preserve the surrounding template.
+- Mago 1.68 reports active analyzer plugins through `symple-mago --trust-project-code extension list --json`.
+  Rebuild the provider images and rerun preparation after updating. Serena runs headless on Python 3.14.
+- Attribute queries now include constants, enum cases and properties. Graph analysis and
+  refactoring understand partial function application in PHP 8.6.
+- YAML searches preserve unquoted date strings. Browser captures use the same URL parsing
+  rules as Playwright when matching HTTP requests to routes.
+
+### Removed
+
+- Use `docs section` and `ast yaml`. The `read-section` action and the `yml` and
+  `config` language names are gone. YAML queries still read `.yml` files.
+- Route analysis and renames recognize `Symfony\Component\Routing\Attribute\Route`
+  only. Refactoring uses the same Twig parser as graph and AST analysis.
+- Preparation requires a hashed graph with completeness metadata. For a trusted
+  application, rerun `vendor/bin/symple prepare --trust-project-code` to rebuild
+  older preparations. Evolution history skips unversioned snapshots.
+- Setup and detach reject incomplete ownership records. Finish pending refactor
+  recovery before upgrading. Journals without an explicit state, original file
+  modes or post-write hashes block new commits and cannot authorize a restore.
+- Removed the Mate 0.14 upgrade scenario, obsolete verification commands, PHP
+  forwarding methods and Serena package-level re-exports. Use Composer 2
+  installed metadata and import provider APIs from their defining modules.
+
 ### Fixed
 
 - Prepared graphs now trace Symfony UX component tags to their callers and conventional

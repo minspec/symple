@@ -141,7 +141,7 @@ vendor/bin/symple-mago version
 vendor/bin/symple-mago version serena
 ```
 
-The CLI provider uses the official digest-pinned Mago 1.61.0 binary in PHP 8.6.1. The Serena provider builds language-server and extension support from Mago 1.61.0 and pins upstream Serena at `46f5dca7`. Both recipes and Serena's dependency lock ship in the package. `SYMPLE_MAGO_IMAGE` selects a compatible custom image for both providers. See [the Serena Dockerfile](resources/mago/serena/Dockerfile).
+The CLI provider uses the official digest-pinned Mago 1.68.0 binary in PHP 8.6.1. The Serena provider builds language-server and extension support from Mago 1.68.0 and pins upstream Serena at `d7cb7a7b`. Both recipes and Serena's dependency lock ship in the package. `SYMPLE_MAGO_IMAGE` selects a compatible custom image for both providers. See [the Serena Dockerfile](resources/mago/serena/Dockerfile).
 
 ### Verify a PHP method in the project provider
 
@@ -177,10 +177,24 @@ An existing connection that resolves the same method can keep running.
 
 ## Inspect and change source
 
+Use `vendor/bin/symple ast php --kind=attribute --attribute=Override` to find overrides on
+methods, properties and class constants. Route and template analysis tracks arguments bound
+in partial applications. A placeholder keeps its position during a rename.
+
+Use `vendor/bin/symple ast twig --kind=variable` to find context variables. Template
+analysis follows nested embeds and Twig 4 calls such as `include_only()` and
+`render_sandboxed()`. When renaming a template, review warnings for computed names.
+
+Use `vendor/bin/symple ast yaml --value=2026-12` to find unquoted dates by their spelling in
+the file. With Symfony shell completion installed, the shell suggests directories for
+`--project-root` and files or directories for `--path`.
+
 `vendor/bin/symple-mago` mounts the checkout writable for formatting, fixing, analysis and Serena editing. Application commands require `--trust-project-code`. Pass `--config FILE` (or set `SYMPLE_MAGO_CONFIG`) when using a non-default Mago configuration path.
 
 ```sh
 vendor/bin/symple-mago --trust-project-code check
+vendor/bin/symple-mago --trust-project-code extension list --json
+vendor/bin/symple-mago --trust-project-code extension validate
 vendor/bin/symple-mago --trust-project-code symfony-check --format=json
 vendor/bin/symple-mago --trust-project-code analyze --reporting-format json
 vendor/bin/symple-mago --trust-project-code lint --reporting-format json src/
@@ -190,6 +204,9 @@ vendor/bin/symple-mago --trust-project-code fix src/
 vendor/bin/symple-mago --trust-project-code twig:fmt templates/
 vendor/bin/symple-mago --trust-project-code serena
 ```
+
+After preparation, check `analyzer-plugins` in the extension list. The `byte-kitsune/symfony-wiring`
+plugin should report `"enabled": true`. Run `extension validate` to diagnose a worker startup failure.
 
 Inside a Serena REPL session, `s.lsp.*` exposes Mago PHP AST/symbol navigation, edits, combined file diagnostics (`s.lsp.get_diagnostics_for_file`), and freshness-gated PHP dependency graph edges (`s.lsp.get_symbol_references`). `s.symfony.*` exposes graph-first Symfony navigation (`graph_summary`, `search_nodes`, `node`, `neighbors`, `impact`, `resolve_service`) over compiled services, symbols, routes, templates, events, commands, and messages, plus completeness-preserving diagnostics (`get_file_diagnostics`, `diagnose_project`) across PHP, Twig, YAML, and XML.
 
@@ -204,7 +221,7 @@ vendor/bin/symple resolve-service 'App\Service\ExampleInterface' --format=json
 vendor/bin/symple graph impact 'route:app_home' --format=json
 ```
 
-Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.61.0` and `byte-kitsune/mago-symfony-wiring:1.3.2`.
+Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.68.0` and `byte-kitsune/mago-symfony-wiring:1.3.2`.
 
 Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks cover application source, tests, configuration, Composer autoload paths and metadata, SDK and wiring source, and the root Mago config. New files in those source directories count even before Git tracks them. The checks exclude `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
 

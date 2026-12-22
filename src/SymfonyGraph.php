@@ -116,20 +116,15 @@ final class SymfonyGraph
         $generation = $before['generation'];
         try {
             $raw = $this->snapshot->readFile($root, $paths['graph'], PreparationSnapshot::MAX_OUTPUT_BYTES);
-            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
+            $data = PreparationSnapshot::decodeGraph($raw);
+        } catch (\UnexpectedValueException $error) {
+            return $this->incomplete($action, $normalizedQuery, $error->getMessage());
         } catch (\Throwable) {
             return $this->incomplete(
                 $action,
                 $normalizedQuery,
                 'Prepared Symfony semantic graph is missing or unreadable. Run symple prepare --trust-project-code.',
             );
-        }
-
-        if (!is_array($data)
-            || '1' !== ($data['schema_version'] ?? null)
-            || !is_array($data['nodes'] ?? null)
-            || !is_array($data['edges'] ?? null)) {
-            return $this->incomplete($action, $normalizedQuery, 'Prepared Symfony semantic graph has an unsupported schema.');
         }
 
         $after = $this->snapshot->readiness($root);
@@ -145,12 +140,12 @@ final class SymfonyGraph
         $nodes = $data['nodes'];
         /** @var list<array<string, mixed>> $edges */
         $edges = $data['edges'];
-        $sources = is_array($data['sources'] ?? null) ? $data['sources'] : [];
+        $sources = $data['sources'];
         /** @var list<array<string, mixed>> $incompleteFiles */
-        $incompleteFiles = is_array($data['incomplete_files'] ?? null) ? array_values($data['incomplete_files']) : [];
+        $incompleteFiles = $data['incomplete_files'];
         /** @var list<array<string, mixed>> $dynamicEdges */
-        $dynamicEdges = is_array($data['dynamic_edges'] ?? null) ? array_values($data['dynamic_edges']) : [];
-        $graphComplete = is_bool($data['graph_complete'] ?? null) ? $data['graph_complete'] : [] === $incompleteFiles;
+        $dynamicEdges = $data['dynamic_edges'];
+        $graphComplete = $data['graph_complete'];
 
         return match ($action) {
             'summary' => $this->summaryResult($nodes, $edges, $sources, $generation, $graphComplete, $incompleteFiles, $dynamicEdges),

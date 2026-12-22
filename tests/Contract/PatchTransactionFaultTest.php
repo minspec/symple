@@ -259,6 +259,62 @@ final class PatchTransactionFaultTest extends TestCase
         $this->assertCommittedState($store);
     }
 
+    public function testIncompleteJournalsBlockCommitsAndRecoveryWithoutTouchingFiles(): void
+    {
+        $store = FaultInjectingFileStore::forRoot($this->workspace->root);
+        $store->failWriteOnCall(5)->failRemoveOnCall(1);
+        $tx = new PatchTransaction($store);
+        $plan = $this->buildThreeWriteOneMovePlan();
+        $result = $tx->commit($plan);
+        self::assertSame(TransactionResult::STATUS_COMMIT_UNFINALIZED, $result->status);
+        self::assertNotNull($result->journalPath);
+        $path = $result->journalPath;
+        $journal = json_decode($store->read($path), true, 64, JSON_THROW_ON_ERROR);
+        $store->clearFaults();
+
+        $followUp = new PatchPlan(
+            new EditIntent('rename-route', 'a', 'b'),
+            [new FileWrite('src/A_First.php', 'php', $store->sha256('src/A_First.php'), "<?php\n// follow-up\n")],
+        );
+        $missingState = $missingHash = $missingMode = $badHash = $badBackup = $journal;
+        unset($missingState['state'], $missingHash['writes'][2]['after_sha256'], $missingMode['moves'][0]['original_mode']);
+        $badHash['writes'][2]['after_sha256'] = str_repeat('z', 64);
+        $badBackup['writes'][2]['original_b64'] = base64_encode('wrong contents');
+
+        foreach ([
+            'missing state' => $missingState,
+            'unknown state' => ['state' => 'unknown'] + $journal,
+            'unscrubbed committed journal' => ['state' => 'committed'] + $journal,
+            'missing write hash' => $missingHash,
+            'missing original mode' => $missingMode,
+            'non-hex write hash' => $badHash,
+            'mismatched snapshot' => $badBackup,
+            'missing rollback hash' => ['state' => 'rolling_back'] + $missingHash,
+        ] as $case => $invalid) {
+            $target = $plan->writes[2];
+            $this->workspace->write($target->path, 'rolling_back' === ($invalid['state'] ?? null)
+                ? "<?php\n// subsequent developer edit\n"
+                : $target->afterContent);
+            $this->workspace->writeJson($path, $invalid);
+            $before = $this->workspace->snapshot();
+            $blocked = $tx->commit($followUp);
+            self::assertSame(TransactionResult::STATUS_REFUSED, $blocked->status, $case);
+            self::assertTrue($blocked->recoveryPending, $case);
+            $recovery = $tx->recover($path);
+            self::assertSame(TransactionResult::STATUS_ROLLBACK_FAILED, $recovery->status, $case);
+            self::assertTrue($recovery->recoveryPending, $case);
+            self::assertStringStartsWith('Malformed', $recovery->errors[0], $case);
+            self::assertSame([], $recovery->rolledBack, $case);
+            self::assertSame($before, $this->workspace->snapshot(), $case);
+        }
+
+        // A valid pending journal whose changes all landed only needs cleanup.
+        $this->workspace->write($plan->writes[2]->path, $plan->writes[2]->afterContent);
+        $this->workspace->writeJson($path, $journal);
+        self::assertSame(TransactionResult::STATUS_COMMITTED, $tx->commit($followUp)->status);
+        self::assertSame([], $tx->pendingJournals());
+    }
+
     public function testRecoveryPreservesExternalEditsToUnreachedTouchedAndHardCrashFiles(): void
     {
         // Case A: external edit on unreached C while touched A rolls back.
@@ -308,8 +364,8 @@ final class PatchTransactionFaultTest extends TestCase
             'state' => 'pending',
             'created_at' => '2026-12-20T00:00:00+00:00',
             'writes' => [
-                ['path' => 'src/A_First.php', 'original_sha256' => $this->initialHashes['src/A_First.php'], 'after_sha256' => hash('sha256', $afterA), 'original_b64' => base64_encode($this->initialContents['src/A_First.php'])],
-                ['path' => 'src/C_Third.php', 'original_sha256' => $this->initialHashes['src/C_Third.php'], 'after_sha256' => hash('sha256', $afterC), 'original_b64' => base64_encode($this->initialContents['src/C_Third.php'])],
+                ['path' => 'src/A_First.php', 'original_sha256' => $this->initialHashes['src/A_First.php'], 'after_sha256' => hash('sha256', $afterA), 'original_mode' => 0644, 'original_b64' => base64_encode($this->initialContents['src/A_First.php'])],
+                ['path' => 'src/C_Third.php', 'original_sha256' => $this->initialHashes['src/C_Third.php'], 'after_sha256' => hash('sha256', $afterC), 'original_mode' => 0644, 'original_b64' => base64_encode($this->initialContents['src/C_Third.php'])],
             ],
             'moves' => [],
         ], JSON_THROW_ON_ERROR)."\n");
@@ -330,12 +386,13 @@ final class PatchTransactionFaultTest extends TestCase
             'state' => 'pending',
             'created_at' => '2026-12-20T00:00:00+00:00',
             'writes' => [
-                ['path' => 'src/A_First.php', 'original_sha256' => $this->initialHashes['src/A_First.php'], 'after_sha256' => hash('sha256', $afterA), 'original_b64' => base64_encode($this->initialContents['src/A_First.php'])],
+                ['path' => 'src/A_First.php', 'original_sha256' => $this->initialHashes['src/A_First.php'], 'after_sha256' => hash('sha256', $afterA), 'original_mode' => 0644, 'original_b64' => base64_encode($this->initialContents['src/A_First.php'])],
             ],
             'moves' => [[
                 'from' => 'templates/old.html.twig',
                 'to' => 'templates/new.html.twig',
                 'original_sha256' => $this->initialHashes['templates/old.html.twig'],
+                'original_mode' => 0644,
                 'original_b64' => base64_encode($this->initialContents['templates/old.html.twig']),
             ]],
         ], JSON_THROW_ON_ERROR)."\n");

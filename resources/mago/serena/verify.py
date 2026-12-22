@@ -103,24 +103,24 @@ async def lookup(client, checks, path, method):
 
 async def verify(checks, host, config, path, method):
     # Imported only inside the pinned provider image, never from the mounted application.
-    sys.path.insert(0, "/opt/provider")
-    import start
+    from symple_php_domain.container import configured_state_dir
+    from symple_php_domain.freshness import PROJECT, preparation_generation
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     checks["installation"] = "available"
-    root = start.PROJECT
+    root = PROJECT
     project_file(root, config)
     project_file(root, path)
     if not re.fullmatch(r"[^\W\d]\w*/[^\W\d]\w*", method):
         return
-    state = start.configured_state_dir(root)
+    state = configured_state_dir(root)
     checks["configuration"] = "present"
     if not check_binding(root, state, host, config):
         return
     checks["binding"] = "matched"
     checks["symfony_wiring"] = "stale_or_unavailable"
-    generation = start.preparation_generation(trust_project_code=True)
+    generation = preparation_generation(root, trust_project_code=True)
     if not generation:
         checks["symfony_wiring"] = "unprepared"
         return
@@ -137,7 +137,7 @@ async def verify(checks, host, config, path, method):
     finally:
         # A concurrent save or another preparation invalidates even a successful lookup.
         checks["symfony_wiring"] = "stale_or_unavailable"
-        if start.preparation_generation(trust_project_code=True) == generation:
+        if preparation_generation(root, trust_project_code=True) == generation:
             checks["symfony_wiring"] = "fresh"
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DEV_DIR = ROOT / "dev"
 if str(DEV_DIR) not in sys.path:
     sys.path.insert(0, str(DEV_DIR))
+
+from harness import SCENARIOS  # noqa: E402
 
 
 def _php() -> str:
@@ -227,42 +228,6 @@ def cmd_browser(args: argparse.Namespace) -> int:
     return subprocess.run(cmd, cwd=ROOT).returncode
 
 
-def cmd_buildx_prewarm(args: argparse.Namespace) -> int:
-    """Build and load a local Docker image with GitHub Actions BuildKit cache."""
-    if args.target == "dev-php":
-        dockerfile = ROOT / "dev/images/php/Dockerfile"
-        tag_hash = hashlib.sha256(dockerfile.read_bytes()).hexdigest()[:16]
-        tag = f"symple-php:{tag_hash}-{os.getuid()}-{os.getgid()}"
-        cmd = [
-            "docker", "buildx", "build", "--load",
-            "--file", str(dockerfile),
-            "--build-arg", f"UID={os.getuid()}", "--build-arg", f"GID={os.getgid()}",
-            "--cache-from", "type=gha,scope=dev-php",
-            "--cache-to", "type=gha,mode=max,scope=dev-php",
-            "--tag", tag, str(ROOT / "dev/images/php"),
-        ]
-    elif args.target == "mago":
-        dockerfile = ROOT / "resources/mago/Dockerfile"
-        tag = args.tag or "symple-mago:ci"
-        scope = f"mago-{args.platform.replace('/', '-')}" if args.platform else "mago"
-        cmd = ["docker", "buildx", "build", "--load", "--file", str(dockerfile),
-               "--cache-from", f"type=gha,scope={scope}", "--cache-to", f"type=gha,mode=max,scope={scope}",
-               "--tag", tag, str(ROOT / "resources/mago")]
-        if args.platform:
-            cmd.extend(["--platform", args.platform])
-    else:
-        dockerfile = ROOT / "resources/browser/Dockerfile"
-        tag = args.tag or "symple-browser:ci"
-        cmd = [
-            "docker", "buildx", "build", "--load",
-            "--file", str(dockerfile),
-            "--cache-from", "type=gha,scope=browser",
-            "--cache-to", "type=gha,mode=max,scope=browser",
-            "--tag", tag, str(ROOT / "resources/browser"),
-        ]
-    return _run_step(f"buildx:{args.target}", cmd)["exit_code"]
-
-
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "select":
@@ -289,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--head", default="")
 
     p_con = sub.add_parser("consumer", help="Run exported Composer archive consumer acceptance scenarios")
-    p_con.add_argument("--scenario", choices=["all", "core", "fresh", "paths", "flex", "mate-upgrade"], default="all")
+    p_con.add_argument("--scenario", choices=["all", *SCENARIOS], default="all")
     p_con.add_argument("--tmux", action="store_true", help="Run inside attachable local tmux session with live JSONL telemetry")
     p_con.add_argument("--timeout", type=int, default=900)
     p_con.add_argument("--revision", default=None)
@@ -315,11 +280,6 @@ def main(argv: list[str] | None = None) -> int:
     p_cal.add_argument("--repo", type=Path, default=ROOT)
     p_cal.add_argument("--vendor", type=Path, default=None)
     p_cal.add_argument("--json-out", type=Path, default=None)
-
-    p_bx = sub.add_parser("buildx-prewarm", help="Build and cache a Docker image with GitHub Actions BuildKit cache")
-    p_bx.add_argument("--target", choices=["dev-php", "mago", "browser"], required=True)
-    p_bx.add_argument("--tag", default=None)
-    p_bx.add_argument("--platform", default=None)
 
     args = parser.parse_args(argv)
     if args.command == "fast":
@@ -347,8 +307,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.json_out:
             cmd.extend(["--json-out", str(args.json_out)])
         return subprocess.run(cmd, cwd=ROOT).returncode
-    if args.command == "buildx-prewarm":
-        return cmd_buildx_prewarm(args)
     return 1
 
 

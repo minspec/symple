@@ -19,7 +19,6 @@ use Minspec\Symple\EnvironmentSetup;
 use Minspec\Symple\Preparation\ProjectPath;
 use Minspec\Symple\ProjectInspector;
 use Minspec\Symple\SetupOwnership;
-use Minspec\Symple\SymfonyPreparation;
 use Symfony\AI\Mate\ComposerPlugin\MatePlugin;
 use Symfony\Component\Process\Process;
 
@@ -118,7 +117,7 @@ final class Plugin implements PluginInterface, EventSubscriberInterface
         $ownership = new SetupOwnership(new ApplicationFiles($inspector));
         if (!$ownership->hasRecordedSetup($root, $cfg)) {
             // The CLI response's InstalledVersions lookup can load the application's installed.php.
-            $setup = new EnvironmentSetup($inspector, new SymfonyPreparation($inspector));
+            $setup = new EnvironmentSetup($inspector);
             $result = $setup->setup($root, apply: true);
             if ('failed' === $result['status']) {
                 throw new \RuntimeException($result['summary']);

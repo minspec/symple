@@ -19,8 +19,8 @@ running PHP service **before** installing Symple.
 docker compose exec -T php composer config --json extra.symple.auto-setup false
 ```
 
-Follow the [installation guide](../README.md#install). Review the runtime bundles, scoped Mate
-beta requirements and both Composer plugin decisions with the application owner. Flex can still
+Follow the [installation guide](../README.md#install). Review the Symfony development branch,
+runtime bundles and both Composer plugin decisions with the application owner. Flex can still
 update configuration. Check the clean production install.
 
 With automatic setup, skip manual initialization. Call
@@ -70,7 +70,7 @@ docker compose exec -T php composer config --json extra.ai-mate \
 
 Create `mate/config.php` **before** running `init`. The Composer include makes Mate load this service
 override on the first invocation. Set the command an agent runs from the host and the application's
-PHP major.minor (here 8.5). Keep `mate.root_dir` pointing at the application. Only the writer of
+PHP major.minor (here 8.6). Keep `mate.root_dir` pointing at the application. Only the writer of
 generated instructions gets a different directory. For native PHP use `vendor/bin/mate` as the
 invocation.
 
@@ -83,7 +83,7 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 return static function (ContainerConfigurator $container): void {
     $container->parameters()
         ->set('mate.invocation', 'docker compose exec -T php vendor/bin/mate')
-        ->set('mate.php_version', '8.5');
+        ->set('mate.php_version', '8.6');
 
     $container->services()->get(AgentInstructionsMaterializer::class)
         ->arg('$rootDir', '%mate.root_dir%/mate/generated');

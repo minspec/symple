@@ -6,12 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 from serena.repl.facade import FacadeApi, facade_method
 
-from symple_php_domain.ast_query import (
-    config_outline,
-    query_php_ast,
-    query_twig_ast,
-    query_yaml_ast,
-)
+from symple_php_domain.ast_query import query_php_ast, query_twig_ast
+from symple_php_domain.config_ast import config_outline, query_yaml_ast
 from symple_php_domain.freshness import is_project_code_authorized
 
 if TYPE_CHECKING:

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Preparation\PreparationSnapshot;
+
 /** Installed Composer evidence shared by development setup and environment inspection. */
 final class DevelopmentDependencies
 {
@@ -15,14 +17,8 @@ final class DevelopmentDependencies
         'monolog' => ['symfony/ai-monolog-mate-extension'],
     ];
 
-    public static function evaluate(array $project): array
+    public static function evaluate(Config $config, InstalledPackages $packages): array
     {
-        $config = $project['config'] ?? new Config();
-        $packages = $project['installedPackages'] ?? new InstalledPackages(array_map(
-            static fn (string $name, string $version): array => ['name' => $name, 'version' => $version],
-            array_keys($project['packages']),
-            $project['packages'],
-        ));
         $manifest = json_decode((string) file_get_contents(dirname(__DIR__).'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
         $profiler = self::pack('profiler-pack', '*', $packages, false);
         $dependencies = [$profiler];
@@ -33,7 +29,7 @@ final class DevelopmentDependencies
             $requested = self::isRequested($package, $config);
             $dependencies[] = 'symfony/debug-pack' === $package
                 ? self::pack('debug-pack', $constraint, $packages, $requested, $profiler)
-                : self::package($packages, $package, $constraint, isset(SymfonyPreparation::REQUIREMENTS[$package])) + ['install_requested' => $requested];
+                : self::package($packages, $package, $constraint, isset(PreparationSnapshot::REQUIREMENTS[$package])) + ['install_requested' => $requested];
         }
 
         return $dependencies;

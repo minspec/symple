@@ -110,6 +110,25 @@ final class MultiPlaneDriftContractTest extends TestCase
         self::assertSame('broken_reference', $assessment->findings[0]->category);
     }
 
+    public function testStaleGraphCannotSupplyCompiledOrRuntimeRouteFacts(): void
+    {
+        $fixture = new PreparedWorkspaceFixture($this->workspace->root);
+        $fixture->publishOrderOverlayApp();
+        $fixture->markStale();
+        $context = new WorkspaceContext(
+            root: $this->workspace->root,
+            stateDir: '.symple',
+            fileStore: new LocalFileSystemStore($this->workspace->root),
+            budget: new Budget(maxSteps: 100),
+        );
+
+        self::assertSame(Completeness::Unavailable, (new CompiledContainerFactSource())->observe($context)->completeness);
+        $runtime = (new RuntimeBrowserFactSource())->observe($context);
+        self::assertTrue($runtime->meta['capture_present']);
+        self::assertSame([], $runtime->facts);
+        self::assertSame([], $runtime->nodes);
+    }
+
     public function testRuntimeBrowserSourceHandlesGet200Post405MissingAndCorruptArtifacts(): void
     {
         $fixture = new PreparedWorkspaceFixture($this->workspace->root);

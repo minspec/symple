@@ -1,0 +1,10 @@
+--- a/src/language_server/workspace/loading.rs
++++ b/src/language_server/workspace/loading.rs
+@@ -96,6 +96,7 @@
+         && let Some(external) = start_external_analyzer(
+             &configuration.extension_hosts,
+             configuration.php_version,
++            configuration.analyzer.strict_arithmetic,
+             configuration.threads,
+             &configuration.analyzer.plugins,
+             configuration.analyzer.disable_default_plugins,

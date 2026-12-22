@@ -68,8 +68,7 @@ final class CompiledContainerFactSource implements FactSource
         }
 
         try {
-            $raw = $context->fileStore->read($paths['graph']);
-            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
+            $data = PreparationSnapshot::decodeGraph($context->fileStore->read($paths['graph']));
         } catch (\Throwable $e) {
             return new Observation(
                 source: $this->name(),
@@ -83,7 +82,7 @@ final class CompiledContainerFactSource implements FactSource
         }
 
         $nodes = [];
-        foreach ((array) ($data['nodes'] ?? []) as $rawId => $node) {
+        foreach ($data['nodes'] as $rawId => $node) {
             if (!is_array($node)) {
                 continue;
             }
@@ -93,7 +92,7 @@ final class CompiledContainerFactSource implements FactSource
         }
 
         $facts = [];
-        foreach ((array) ($data['edges'] ?? []) as $edge) {
+        foreach ($data['edges'] as $edge) {
             if (!is_array($edge)) {
                 continue;
             }
@@ -115,7 +114,7 @@ final class CompiledContainerFactSource implements FactSource
         }
 
         $blindSpots = [];
-        foreach ((array) ($data['incomplete_files'] ?? []) as $inc) {
+        foreach ($data['incomplete_files'] as $inc) {
             if (!is_array($inc)) {
                 continue;
             }
@@ -127,7 +126,7 @@ final class CompiledContainerFactSource implements FactSource
                 location: (string) ($inc['file'] ?? ''),
             );
         }
-        foreach ((array) ($data['dynamic_edges'] ?? []) as $dyn) {
+        foreach ($data['dynamic_edges'] as $dyn) {
             if (!is_array($dyn)) {
                 continue;
             }
@@ -141,13 +140,13 @@ final class CompiledContainerFactSource implements FactSource
             );
         }
 
-        $completeness = (true === ($data['graph_complete'] ?? true)) ? Completeness::Complete : Completeness::Partial;
+        $completeness = $data['graph_complete'] ? Completeness::Complete : Completeness::Partial;
 
         return new Observation(
             source: $this->name(),
             plane: Plane::Compiled,
             completeness: $completeness,
-            freshnessToken: (string) ($readiness['generation'] ?? hash('sha256', $raw)),
+            freshnessToken: $readiness['generation'],
             nodes: $nodes,
             facts: $facts,
             blindSpots: $blindSpots,

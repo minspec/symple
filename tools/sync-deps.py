@@ -135,16 +135,18 @@ def _sync_docker_images(repo: Path, docker_images: dict[str, Any], apply: bool) 
             for idx, line in enumerate(new_lines):
                 stripped = line.strip()
                 ending = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
-                if kind == "arg":
-                    arg_prefix = f"ARG {target['name']}="
-                    if stripped.startswith(arg_prefix):
+                if kind in ("arg", "syntax"):
+                    if kind == "syntax" and idx != 0:
+                        break  # Keep the parser directive on the first line.
+                    prefix = "# syntax=" if kind == "syntax" else f"ARG {target['name']}="
+                    if stripped.startswith(prefix):
                         matched = True
-                        actual_ref = stripped[len(arg_prefix):]
+                        actual_ref = stripped[len(prefix):]
                         if actual_ref != expected_ref:
-                            drifts.append(f"{rel}: {arg_prefix}{actual_ref} != expected {expected_ref}")
+                            drifts.append(f"{rel}: {prefix}{actual_ref} != expected {expected_ref}")
                             if apply:
                                 indent = line[:len(line) - len(line.lstrip(" "))]
-                                new_lines[idx] = f"{indent}{arg_prefix}{expected_ref}{ending}"
+                                new_lines[idx] = f"{indent}{prefix}{expected_ref}{ending}"
                         break
                 elif kind == "from":
                     if not stripped.upper().startswith("FROM "):

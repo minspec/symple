@@ -23,8 +23,7 @@ from symple_php_domain.freshness import is_project_code_authorized
 from symple_php_domain.models import Diagnostic, DiagnosticsObservation, FileDiagnosticsReport, Position, Range
 from symple_php_domain.symfony import SymfonyDiagnosticsProvider
 
-
-COMPOSITE_SERVER_KEY = "symple-php"
+from . import COMPOSITE_SERVER_KEY
 
 
 def _ls_diagnostic_to_domain(relative_path: str, raw: ls_types.Diagnostic) -> Diagnostic:

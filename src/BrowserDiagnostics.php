@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Minspec\Symple;
 
 use Minspec\Symple\Preparation\PreparationSnapshot;
+use Uri\WhatWg\Url;
 
 /** Reads project-local evidence recorded by symple-browser or the Playwright fixture. */
 final class BrowserDiagnostics
@@ -42,8 +43,14 @@ final class BrowserDiagnostics
         $responses = $this->rows($document, 'responses', self::REQUEST_FIELDS + ['token' => 'token', 'status' => 'status']);
         foreach ($responses as &$response) {
             $response['profileUri'] = 'symfony-profiler://profile/'.$response['token'];
-            $matched = $this->correlateRoute($response['url'], $response['method'], $routeCorrelation);
+            // Use the same URL semantics as Playwright. Keep the original capture as evidence.
+            $url = Url::parse($response['url'], errors: $errors);
+            if (!$url || $errors || !in_array($url->getScheme(), ['http', 'https'], true)) {
+                continue;
+            }
+            $matched = $this->correlateRoute($url->getPath(), $response['method'], $routeCorrelation);
             if (null !== $matched) {
+                $response['requestPath'] = $url->getPath();
                 $response['semanticNode'] = $matched['route_node'];
                 if (null !== $matched['handler_symbol']) {
                     $response['handlerSymbol'] = $matched['handler_symbol'];
@@ -176,10 +183,7 @@ final class BrowserDiagnostics
             $layout = $snapshot->layout($root);
             $paths = PreparationSnapshot::pathsFor($layout['state_dir']);
             $raw = $snapshot->readFile($root, $paths['graph'], PreparationSnapshot::MAX_OUTPUT_BYTES);
-            $data = json_decode($raw, true, 128, JSON_THROW_ON_ERROR);
-            if (!is_array($data) || !is_array($data['nodes'] ?? null) || !is_array($data['edges'] ?? null)) {
-                return [];
-            }
+            $data = PreparationSnapshot::decodeGraph($raw);
             $handlers = [];
             foreach ($data['edges'] as $edge) {
                 if (is_array($edge) && 'handled_by' === ($edge['kind'] ?? null)
@@ -213,24 +217,20 @@ final class BrowserDiagnostics
     }
 
     /**
-     * Match an HTTP request URL and method against compiled route templates using
+     * Match an HTTP request path and method against compiled route templates using
      * exact segment matching (literal segments preferred over `{param}` placeholders).
      *
      * @param list<array{route_node: string, path: string, methods: list<string>, handler_symbol: ?string}> $routes
      *
      * @return array{route_node: string, handler_symbol: ?string}|null
      */
-    private function correlateRoute(string $url, string $method, array $routes): ?array
+    private function correlateRoute(string $path, string $method, array $routes): ?array
     {
         if ([] === $routes) {
             return null;
         }
-        $parsedPath = parse_url($url, PHP_URL_PATH);
-        if (!is_string($parsedPath) || '' === $parsedPath) {
-            return null;
-        }
         $reqMethod = strtoupper($method);
-        $reqSegs = $this->splitUrlSegments($parsedPath);
+        $reqSegs = $this->splitUrlSegments($path);
         $best = null;
         $bestScore = -1;
 

@@ -128,7 +128,7 @@ final class YamlConfigFactSource implements FactSource
         array &$routeImports,
     ): bool {
         try {
-            $parsed = Yaml::parse($raw);
+            $parsed = Yaml::parse($raw, Yaml::PARSE_DATETIME_AS_STRING);
         } catch (\Throwable $e) {
             $blindSpots[] = new BlindSpot($this->name(), $plane, 'parse_incomplete', 'YAML parse error: '.$e->getMessage(), $rel);
 

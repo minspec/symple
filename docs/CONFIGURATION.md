@@ -5,26 +5,31 @@
 **To opt out of automatic setup**, run `composer config --json extra.symple.auto-setup false` in the application before installing or upgrading.
 Otherwise development installs and updates can create Symple configuration and initialize Mate. Discovery can change skills and project instructions.
 
-Follow the [installation guide](../README.md#install) for the runtime bundles, plugin decisions and scoped Mate beta requirements.
+Follow the [installation guide](../README.md#install) for Symfony development builds, runtime bundles and plugin decisions.
 Install Symple as a development dependency. A clean `composer install --no-dev` must still load every bundle enabled in production.
 
 | Direct requirement | Constraint |
 | --- | --- |
-| `php` | `>=8.4` |
+| `php` | `>=8.6.1` |
+| `ext-uri` | `*` |
 | `byte-kitsune/mago-symfony-wiring` | `1.3.2` |
-| `carthage-software/mago` | `1.61.0` |
-| `composer` | `^2.8.2` |
-| `composer-plugin-api` | `^2.1` |
+| `carthage-software/mago` | `1.68.0` |
+| `composer` | `^2.11.4` |
+| `composer-plugin-api` | `^2.11` |
 | `composer/composer` | `^2.11.4` |
+| `nikic/php-parser` | `^5.10` |
 | `symfony/ai-mate` | `^1.0.0-BETA1` |
 | `symfony/ai-mate-composer-plugin` | `^1.0.0-BETA1` |
 | `symfony/ai-monolog-mate-extension` | `^1.0.0-BETA1` |
 | `symfony/ai-symfony-mate-extension` | `^1.0.0-BETA1` |
-| `symfony/console` | `^7.4 \|\| ^8.0` |
+| `symfony/console` | `8.3.*@dev` |
 | `symfony/debug-pack` | `^1.1` |
+| `symfony/framework-bundle` | `8.3.*@dev` |
+| `symfony/http-kernel` | `8.3.*@dev` |
 | `symfony/maker-bundle` | `^1.68` |
-| `symfony/process` | `^7.4 \|\| ^8.0` |
-| `symfony/yaml` | `^7.4 \|\| ^8.0` |
+| `symfony/process` | `8.3.*@dev` |
+| `symfony/yaml` | `8.3.*@dev` |
+| `twig/twig` | `^4.0.0-BETA3` |
 
 `minspec/symple` declares the executables `symple`, `symple-mago`, `symple-browser`. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 
@@ -92,8 +97,8 @@ The launcher uses these local image tags by default. Set `SYMPLE_MAGO_IMAGE` on 
 
 | Provider | Default image |
 | --- | --- |
-| Mago CLI | `symple-mago-cli:1.61.0-php8.6.1` |
-| Serena | `symple-mago-serena:1.61.0-46f5dca-16` |
+| Mago CLI | `symple-mago-cli:1.68.0-php8.6.1` |
+| Serena | `symple-mago-serena:1.68.0-d7cb7a7-18` |
 
 Run `vendor/bin/symple-mago image cli` or `vendor/bin/symple-mago image serena` to see the selection on your host.
 See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.

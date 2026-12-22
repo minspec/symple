@@ -21,14 +21,14 @@ final class ProjectInspector
 
     public function inspect(string $directory): array
     {
-        $root = $this->root($directory);
-        $project = (new ApplicationFiles($this))->project($root);
+        $files = new ApplicationFiles($this);
+        $project = $files->project($directory);
+        $root = $project['root'];
         $composer = $project['composer'];
         $config = $project['config'];
-        $installedPath = $root.'/'.$project['vendor'].'/composer/installed.json';
-        $installed = is_file($installedPath) ? $this->readJson($installedPath) : null;
-        $installedPackages = is_array($installed['packages'] ?? null) ? $installed['packages'] : [];
-        $locked = is_file($root.'/composer.lock') ? $this->readJson($root.'/composer.lock') : [];
+        $lock = $files->path($root, 'composer.lock');
+        $locked = is_file($lock) ? $files->json($lock) : [];
+        $lockedPackages = new InstalledPackages(array_merge($locked['packages'] ?? [], $locked['packages-dev'] ?? []));
 
         $packages = [];
         foreach (self::PACKAGES as $name) {
@@ -36,8 +36,8 @@ final class ProjectInspector
             $packages[$name] = [
                 'declared_in' => $placement,
                 'constraint' => null === $placement ? null : $composer[$placement][$name],
-                'installed_version' => $this->version($installedPackages, $name),
-                'locked_version' => $this->version(array_merge($locked['packages'] ?? [], $locked['packages-dev'] ?? []), $name),
+                'installed_version' => $project['installedPackages']->version($name),
+                'locked_version' => $lockedPackages->version($name),
             ];
         }
 
@@ -66,7 +66,7 @@ final class ProjectInspector
             'bin_directory' => $project['bin'],
             'config' => $config->toArray(),
             'packages' => $packages,
-            'installed_metadata_available' => null !== $installed,
+            'installed_metadata_available' => $project['installed_metadata_available'],
             'configuration' => $configuration,
             'limitations' => [
                 'No application code was booted.',
@@ -84,33 +84,5 @@ final class ProjectInspector
         }
 
         return $root;
-    }
-
-    private function readJson(string $file): array
-    {
-        if (!is_readable($file) || filesize($file) > 16 * 1024 * 1024) {
-            throw new \RuntimeException('Project JSON file is unreadable or exceeds 16 MiB: '.$file);
-        }
-        try {
-            $value = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
-            throw new \RuntimeException('Invalid project JSON: '.$file, 0, $e);
-        }
-        if (!is_array($value)) {
-            throw new \RuntimeException('Expected JSON object or package list: '.$file);
-        }
-
-        return $value;
-    }
-
-    private function version(array $packages, string $name): ?string
-    {
-        foreach ($packages as $package) {
-            if (is_array($package) && ($package['name'] ?? null) === $name) {
-                return isset($package['version']) ? (string) $package['version'] : null;
-            }
-        }
-
-        return null;
     }
 }

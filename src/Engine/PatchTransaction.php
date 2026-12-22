@@ -48,10 +48,7 @@ final class PatchTransaction
         $blockingPending = [];
         foreach ($pending as $pendingPath) {
             $decoded = $this->readDecodedJournal($pendingPath);
-            $state = is_array($decoded) && is_string($decoded['state'] ?? null) ? $decoded['state'] : 'pending';
-            $alreadyCommitted = 'committed' === $state
-                || ('pending' === $state && is_array($decoded) && $this->isAlreadyCommittedOnDisk($decoded));
-            if ($alreadyCommitted) {
+            if (null !== $decoded && $this->isCommitted($decoded)) {
                 try {
                     $this->fileStore->remove($pendingPath);
                     continue;
@@ -242,7 +239,7 @@ final class PatchTransaction
                 $changes[] = $move->to;
             }
         } catch (\Throwable $primaryError) {
-            return $this->rollbackAfterFailure($journalPath, $appliedWrites, $appliedMoves, $primaryError->getMessage(), $plan);
+            return $this->rollbackAfterFailure($journalPath, $journalPayload, $appliedWrites, $appliedMoves, $primaryError->getMessage(), $plan);
         }
 
         // All writes & moves succeeded. Atomically mark journal committed (scrubbing backups)
@@ -305,36 +302,18 @@ final class PatchTransaction
             );
         }
 
-        try {
-            $journal = json_decode($this->fileStore->read($journalPath), true, 64, JSON_THROW_ON_ERROR);
-        } catch (\Throwable $e) {
+        $journal = $this->readDecodedJournal($journalPath);
+        if (null === $journal) {
             return new TransactionResult(
                 status: TransactionResult::STATUS_ROLLBACK_FAILED,
                 applied: false,
                 recoveryPending: true,
                 journalPath: $journalPath,
-                errors: ['Corrupt recovery journal: '.$e->getMessage()],
+                errors: ['Malformed or unreadable recovery journal: '.$journalPath],
             );
         }
 
-        if (!is_array($journal)
-            || 1 !== ($journal['schema_version'] ?? null)
-            || !is_array($journal['writes'] ?? null)
-            || !is_array($journal['moves'] ?? null)) {
-            return new TransactionResult(
-                status: TransactionResult::STATUS_ROLLBACK_FAILED,
-                applied: false,
-                recoveryPending: true,
-                journalPath: $journalPath,
-                errors: ['Malformed recovery journal schema: '.$journalPath],
-            );
-        }
-
-        // A journal marked `committed` — or a `pending` journal whose planned targets are ALL
-        // already in their exact post-commit state on disk (post-commit finalization double-failure) —
-        // is cleanup-only and MUST NEVER undo committed work.
-        $state = is_string($journal['state'] ?? null) ? $journal['state'] : 'pending';
-        if ('committed' === $state || ('pending' === $state && $this->isAlreadyCommittedOnDisk($journal))) {
+        if ($this->isCommitted($journal)) {
             try {
                 $this->fileStore->remove($journalPath);
             } catch (\Throwable $e) {
@@ -361,19 +340,17 @@ final class PatchTransaction
         $failedRestores = [];
         $errors = [];
 
-        /** @var list<array{from: string, to: string, original_sha256: string, original_b64: string}> $moves */
         $moves = $journal['moves'];
-        /** @var list<array{path: string, original_sha256: string, after_sha256?: string, original_b64: string}> $writes */
-        $writes = is_array($journal['writes'] ?? null) ? $journal['writes'] : [];
+        $writes = $journal['writes'];
 
         // Pre-flight external-modification scan BEFORE mutating ANY file on disk.
         // If any journaled write or move was modified externally after commit/failure,
         // stop atomically with zero mutations so an unfinalized commit or crash journal
         // never gets half-rolled-back while leaving another file externally edited.
         foreach ($moves as $move) {
-            $from = (string) ($move['from'] ?? '');
-            $to = (string) ($move['to'] ?? '');
-            $origSha = (string) ($move['original_sha256'] ?? '');
+            $from = $move['from'];
+            $to = $move['to'];
+            $origSha = $move['original_sha256'];
             try {
                 $fromExists = $this->fileStore->exists($from);
                 $toExists = $this->fileStore->exists($to);
@@ -393,13 +370,13 @@ final class PatchTransaction
             }
         }
         foreach ($writes as $write) {
-            $path = (string) ($write['path'] ?? '');
-            $origSha = (string) ($write['original_sha256'] ?? '');
-            $afterSha = is_string($write['after_sha256'] ?? null) ? $write['after_sha256'] : null;
+            $path = $write['path'];
+            $origSha = $write['original_sha256'];
+            $afterSha = $write['after_sha256'];
             try {
                 if ($this->fileStore->exists($path)) {
                     $currentSha = $this->fileStore->sha256($path);
-                    if (!hash_equals($origSha, $currentSha) && (null !== $afterSha && !hash_equals($afterSha, $currentSha))) {
+                    if (!hash_equals($origSha, $currentSha) && !hash_equals($afterSha, $currentSha)) {
                         $msg = 'File was externally modified after transaction failure; refusing to overwrite external edits: '.$path;
                         $failedRestores[] = ['path' => $path, 'reason' => $msg];
                         $errors[] = $msg;
@@ -423,14 +400,10 @@ final class PatchTransaction
         }
 
         foreach (array_reverse($moves) as $move) {
-            $from = (string) ($move['from'] ?? '');
-            $to = (string) ($move['to'] ?? '');
-            $origSha = (string) ($move['original_sha256'] ?? '');
-            $origBytes = base64_decode((string) ($move['original_b64'] ?? ''), true);
-            if (false === $origBytes) {
-                $failedRestores[] = ['path' => $from, 'reason' => 'Invalid base64 snapshot in journal.'];
-                continue;
-            }
+            $from = $move['from'];
+            $to = $move['to'];
+            $origSha = $move['original_sha256'];
+            $origBytes = $move['original_bytes'];
             try {
                 $fromExists = $this->fileStore->exists($from);
                 $toExists = $this->fileStore->exists($to);
@@ -458,7 +431,7 @@ final class PatchTransaction
                         $this->fileStore->remove($to);
                     }
                 } else {
-                    $origMode = is_int($move['original_mode'] ?? null) ? ($move['original_mode'] & 07777) : null;
+                    $origMode = null === $move['original_mode'] ? null : $move['original_mode'] & 07777;
                     $this->fileStore->writeAtomic($from, $origBytes, $origMode);
                     $rolledBack[] = $from;
                 }
@@ -469,15 +442,11 @@ final class PatchTransaction
         }
 
         foreach (array_reverse($writes) as $write) {
-            $path = (string) ($write['path'] ?? '');
-            $origSha = (string) ($write['original_sha256'] ?? '');
-            $afterSha = is_string($write['after_sha256'] ?? null) ? $write['after_sha256'] : null;
-            $origMode = is_int($write['original_mode'] ?? null) ? ($write['original_mode'] & 07777) : null;
-            $origBytes = base64_decode((string) ($write['original_b64'] ?? ''), true);
-            if (false === $origBytes) {
-                $failedRestores[] = ['path' => $path, 'reason' => 'Invalid base64 snapshot in journal.'];
-                continue;
-            }
+            $path = $write['path'];
+            $origSha = $write['original_sha256'];
+            $afterSha = $write['after_sha256'];
+            $origMode = null === $write['original_mode'] ? null : $write['original_mode'] & 07777;
+            $origBytes = $write['original_bytes'];
             try {
                 if (!$this->fileStore->exists($path)) {
                     $this->fileStore->writeAtomic($path, $origBytes, $origMode);
@@ -486,7 +455,7 @@ final class PatchTransaction
                     $currentSha = $this->fileStore->sha256($path);
                     if (hash_equals($origSha, $currentSha)) {
                         // Already matches pre-transaction state; leave untouched.
-                    } elseif (null === $afterSha || hash_equals($afterSha, $currentSha)) {
+                    } elseif (hash_equals($afterSha, $currentSha)) {
                         $this->fileStore->writeAtomic($path, $origBytes, $origMode);
                         $rolledBack[] = $path;
                     } else {
@@ -504,8 +473,8 @@ final class PatchTransaction
         // Verify EVERY journal entry now matches its pre-transaction SHA-256 before removing journal!
         if ([] === $failedRestores) {
             foreach ($writes as $write) {
-                $path = (string) ($write['path'] ?? '');
-                $origSha = (string) ($write['original_sha256'] ?? '');
+                $path = $write['path'];
+                $origSha = $write['original_sha256'];
                 try {
                     if (!$this->fileStore->exists($path) || !hash_equals($origSha, $this->fileStore->sha256($path))) {
                         $failedRestores[] = ['path' => $path, 'reason' => 'Post-recovery SHA-256 verification failed.'];
@@ -516,9 +485,9 @@ final class PatchTransaction
                 }
             }
             foreach ($moves as $move) {
-                $from = (string) ($move['from'] ?? '');
-                $to = (string) ($move['to'] ?? '');
-                $origSha = (string) ($move['original_sha256'] ?? '');
+                $from = $move['from'];
+                $to = $move['to'];
+                $origSha = $move['original_sha256'];
                 try {
                     if (!$this->fileStore->exists($from) || !hash_equals($origSha, $this->fileStore->sha256($from)) || $this->fileStore->exists($to)) {
                         $failedRestores[] = ['path' => $from, 'reason' => 'Post-recovery move verification failed.'];
@@ -566,11 +535,13 @@ final class PatchTransaction
     }
 
     /**
-     * @param list<array{path: string, original_sha256: string, original_b64: string, original_bytes: string}>             $appliedWrites
-     * @param list<array{from: string, to: string, original_sha256: string, original_b64: string, original_bytes: string}> $appliedMoves
+     * @param array<string, mixed>                                                   $journal
+     * @param list<array{path: string, original_mode: ?int, original_bytes: string}> $appliedWrites
+     * @param list<array{from: string, to: string}>                                 $appliedMoves
      */
     private function rollbackAfterFailure(
         string $journalPath,
+        array $journal,
         array $appliedWrites,
         array $appliedMoves,
         string $primaryMessage,
@@ -606,30 +577,12 @@ final class PatchTransaction
             // writes/moves so subsequent recovery never touches unreached files or mistakes a failed
             // rollback for a committed transaction.
             try {
-                $existing = $this->readDecodedJournal($journalPath);
-                $rollingBackPayload = [
-                    'schema_version' => 1,
-                    'tx_id' => is_array($existing) ? ($existing['tx_id'] ?? '') : '',
-                    'state' => 'rolling_back',
-                    'created_at' => is_array($existing) ? ($existing['created_at'] ?? gmdate('c')) : gmdate('c'),
-                    'writes' => array_map(static fn (array $s): array => [
-                        'path' => $s['path'],
-                        'original_sha256' => $s['original_sha256'],
-                        'after_sha256' => $s['after_sha256'],
-                        'original_mode' => $s['original_mode'],
-                        'original_b64' => $s['original_b64'],
-                    ], $appliedWrites),
-                    'moves' => array_map(static fn (array $s): array => [
-                        'from' => $s['from'],
-                        'to' => $s['to'],
-                        'original_sha256' => $s['original_sha256'],
-                        'original_mode' => $s['original_mode'],
-                        'original_b64' => $s['original_b64'],
-                    ], $appliedMoves),
-                ];
+                $journal['state'] = 'rolling_back';
+                $journal['writes'] = array_slice($journal['writes'], 0, count($appliedWrites));
+                $journal['moves'] = array_slice($journal['moves'], 0, count($appliedMoves));
                 $this->fileStore->writeAtomic(
                     $journalPath,
-                    json_encode($rollingBackPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
+                    json_encode($journal, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n",
                 );
             } catch (\Throwable) {
                 // Keep original pre-commit journal intact if narrowing fails.
@@ -673,48 +626,85 @@ final class PatchTransaction
         );
     }
 
-    /** @return array<string, mixed>|null */
+    /**
+     * Validate every snapshot before allowing either cleanup or recovery.
+     *
+     * @return array{
+     *     state: 'pending'|'rolling_back'|'committed',
+     *     writes: list<array{path: string, original_sha256: string, after_sha256: string, original_bytes: string, original_mode: ?int}>,
+     *     moves: list<array{from: string, to: string, original_sha256: string, original_bytes: string, original_mode: ?int}>
+     * }|null
+     */
     private function readDecodedJournal(string $journalPath): ?array
     {
         try {
-            $decoded = json_decode($this->fileStore->read($journalPath), true, 64, JSON_THROW_ON_ERROR);
-            if (is_array($decoded)
-                && 1 === ($decoded['schema_version'] ?? null)
-                && is_array($decoded['writes'] ?? null)
-                && is_array($decoded['moves'] ?? null)) {
-                return $decoded;
-            }
+            $journal = json_decode($this->fileStore->read($journalPath), true, 64, JSON_THROW_ON_ERROR);
         } catch (\Throwable) {
+            return null;
+        }
+        if (!is_array($journal)
+            || 1 !== ($journal['schema_version'] ?? null)
+            || !in_array($journal['state'] ?? null, ['pending', 'rolling_back', 'committed'], true)
+            || !is_array($journal['writes'] ?? null) || !array_is_list($journal['writes'])
+            || !is_array($journal['moves'] ?? null) || !array_is_list($journal['moves'])) {
+            return null;
         }
 
-        return null;
+        // Only the committed marker has its backups scrubbed.
+        $empty = [] === $journal['writes'] && [] === $journal['moves'];
+        if (('committed' === $journal['state']) !== $empty) {
+            return null;
+        }
+
+        foreach ($journal['writes'] as $write) {
+            $afterSha = $write['after_sha256'] ?? null;
+            if (!is_string($write['path'] ?? null) || '' === $write['path']
+                || !is_string($afterSha) || 64 !== strlen($afterSha) || 64 !== strspn($afterSha, '0123456789abcdef')) {
+                return null;
+            }
+        }
+        foreach ($journal['moves'] as $move) {
+            if (!is_string($move['from'] ?? null) || '' === $move['from']
+                || !is_string($move['to'] ?? null) || '' === $move['to']) {
+                return null;
+            }
+        }
+        foreach (['writes', 'moves'] as $group) {
+            foreach ($journal[$group] as $index => $entry) {
+                if (!is_string($entry['original_b64'] ?? null) || !is_string($entry['original_sha256'] ?? null)
+                    || !array_key_exists('original_mode', $entry)
+                    || (null !== $entry['original_mode'] && !is_int($entry['original_mode']))) {
+                    return null;
+                }
+                $bytes = base64_decode($entry['original_b64'], true);
+                if (false === $bytes || !hash_equals($entry['original_sha256'], hash('sha256', $bytes))) {
+                    return null;
+                }
+                $journal[$group][$index]['original_bytes'] = $bytes;
+                unset($journal[$group][$index]['original_b64']);
+            }
+        }
+
+        return $journal;
     }
 
     /**
-     * True iff every planned write and move in a `pending` journal is ALREADY in its exact
-     * post-commit state on disk (indicating all mutations committed and only journal finalization
-     * or removal failed).
+     * A pending journal can remain after finalization fails. Only clean it up
+     * when every planned change is already on disk.
      *
      * @param array<string, mixed> $journal
      */
-    private function isAlreadyCommittedOnDisk(array $journal): bool
+    private function isCommitted(array $journal): bool
     {
-        /** @var list<array<string, mixed>> $writes */
-        $writes = is_array($journal['writes'] ?? null) ? $journal['writes'] : [];
-        /** @var list<array<string, mixed>> $moves */
-        $moves = is_array($journal['moves'] ?? null) ? $journal['moves'] : [];
-        if ([] === $writes && [] === $moves) {
-            return false;
+        if ('pending' !== $journal['state']) {
+            return 'committed' === $journal['state'];
         }
 
         $hasMutatingEntry = false;
-        foreach ($writes as $write) {
-            $path = (string) ($write['path'] ?? '');
-            $origSha = (string) ($write['original_sha256'] ?? '');
-            $afterSha = $write['after_sha256'] ?? null;
-            if ('' === $path || !is_string($afterSha) || '' === $afterSha) {
-                return false;
-            }
+        foreach ($journal['writes'] as $write) {
+            $path = $write['path'];
+            $origSha = $write['original_sha256'];
+            $afterSha = $write['after_sha256'];
             if ($origSha !== $afterSha) {
                 $hasMutatingEntry = true;
             }
@@ -727,13 +717,10 @@ final class PatchTransaction
             }
         }
 
-        foreach ($moves as $move) {
-            $from = (string) ($move['from'] ?? '');
-            $to = (string) ($move['to'] ?? '');
-            $origSha = (string) ($move['original_sha256'] ?? '');
-            if ('' === $from || '' === $to || '' === $origSha) {
-                return false;
-            }
+        foreach ($journal['moves'] as $move) {
+            $from = $move['from'];
+            $to = $move['to'];
+            $origSha = $move['original_sha256'];
             $hasMutatingEntry = true;
             try {
                 if ($this->fileStore->exists($from)

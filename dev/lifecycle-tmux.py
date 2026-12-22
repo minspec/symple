@@ -35,7 +35,7 @@ def finish(run: Path, state: str, code: int) -> None:
         result["observed_at"] = time.time()
     else:
         result.update(finished=time.time(), finished_monotonic=time.monotonic())
-    result.update(progress(run / "events.jsonl", terminal_state=state, finished=result["finished"],
+    result.update(progress(run / "events.jsonl", terminal_state=state,
                            finished_monotonic=result.get("finished_monotonic"), timeline=True))
     temporary = run / "result.tmp"
     temporary.write_text(json.dumps(result) + "\n")
@@ -187,7 +187,7 @@ def status(run: Path) -> dict:
 
 
 def print_summary(result: dict) -> None:
-    timeline = result.get("timeline", [])
+    timeline = result["timeline"]
     if timeline:
         parts = [f"{len(timeline)} lifecycle operations recorded"]
         last = result["last_successful_operation"]
@@ -227,7 +227,7 @@ def main() -> int:
                                      metavar="{start,attach,watch,wait,status,stop,collect,repeat}")
     first = commands.add_parser("start", help="Start detached and print the evidence directory")
     first.add_argument("--story", choices=["lifecycle", "providers"], default="lifecycle",
-                       help="Run the consumer lifecycle (default) or include Docker Mago/Serena providers")
+                       help="Run the consumer lifecycle (default) or Docker Mago/Serena provider checks")
     first.add_argument("--target-version", metavar="X.Y.Z", help="Override the current candidate version")
     first.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, metavar="SECONDS", help=f"Maximum suite duration (default {DEFAULT_TIMEOUT})")
     for name, description in (
@@ -265,9 +265,8 @@ def main() -> int:
             return wait(run)
         return result["exit_code"]
     journal = run / "events.jsonl"
-    if "timeline" not in result:  # Running now, or a receipt written by an earlier harness.
-        result.update(progress(journal, terminal_state=result["state"], finished=result.get("finished"),
-                               finished_monotonic=result.get("finished_monotonic"), timeline=args.command == "collect"))
+    if result["state"] == "running":
+        result.update(progress(journal, timeline=args.command == "collect"))
     if args.command == "collect":
         result = {**record, **result, "directory": str(run), "log": str(run / "output.log"),
                   "events": str(journal) if journal.exists() else None}

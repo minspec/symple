@@ -1,9 +1,9 @@
-# syntax=docker/dockerfile:1.7
-ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
-ARG PHP_IMAGE=php:8.6.1-cli-trixie@sha256:e07e7ea88a64660705bd6e63c6d2386d56fa8bc969e3d3be1eb2702e287c7903
-ARG PYTHON_IMAGE=python:3.12.16-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+ARG RUST_IMAGE=rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+ARG PHP_IMAGE=php:8.6.1-cli-trixie@sha256:a0db6ef9e38b73a8f87ea30c1797bbb7425f4213488c98d43a25d989916b0a50
+ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f
-ARG COMPOSER_IMAGE=composer:2.11.4@sha256:d301f89c4b4af25be5c735b80cac42e3caaa06c638006b10fa81ab39c4d92646
+ARG COMPOSER_IMAGE=composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e
 
 FROM ${RUST_IMAGE} AS poc-source
 WORKDIR /poc
@@ -24,26 +24,25 @@ FROM ${RUST_IMAGE} AS mago
 ARG MAGO_BUILD_JOBS=4
 WORKDIR /src
 COPY --from=poc-source /poc/patches/mago-lsp-extensions.patch /patches/
-COPY mago-language-server-cargo.patch /patches/
+COPY mago-lsp-strict-arithmetic.patch /patches/
 
-# Apply the experimental server to the exact stable release. The Cargo patch,
-# made for this release, adds the server's dependencies to its manifest and lock
-# while keeping every version the release locks.
+# Apply only the language-server changes from upstream's next-server branch.
+# Its Cargo lock adds the server dependencies and retains all release versions.
 RUN --mount=type=secret,id=proxy_ca <<'SH'
 set -eu
-mago=08934a6e3925cc1c836041efc931505330911f6e
-lsp=53f32a871e5c226af855dc5579a48dba6bb13cbb
-base=40f23211f1dd5714b6cd878b9752903f7cfd154d
+mago=5b3c41f0df77fbcdfed0e852e73cf005ddb2d79c
+lsp=fecf05d5d7edcf60ed3ce5e0201527cb0037a6de
+base=e4bafdd11a21207f38e1b51fef4903d9097c6cb6
 if [ -s /run/secrets/proxy_ca ]; then export GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi
 git init -q .
 git remote add origin https://github.com/carthage-software/mago.git
 git fetch --no-tags --depth=1 origin "$mago" "$lsp" "$base"
 git checkout --detach "$mago"
-git diff --binary "$base" "$lsp" -- . ':!Cargo.toml' ':!Cargo.lock' > /patches/mago-language-server.patch
+git diff --binary "$base" "$lsp" > /patches/mago-language-server.patch
 git apply /patches/mago-language-server.patch
-git apply /patches/mago-language-server-cargo.patch
 git apply /patches/mago-lsp-extensions.patch
-printf '%s  %s\n' 6c2286f1a6c3d5062ca0021860936237cdb8936a980bbdf522d6d029fb5db117 Cargo.lock | sha256sum -c -
+git apply /patches/mago-lsp-strict-arithmetic.patch
+printf '%s  %s\n' e8d87cabe8584a79f08f84c31510d7dc1e2f088cf078a73717fb028da4572ae5 Cargo.lock | sha256sum -c -
 mkdir /output
 printf '%s\n' "$mago" > /output/mago-source.sha
 printf '%s\n' "$lsp" > /output/mago-lsp-source.sha
@@ -57,7 +56,7 @@ set -eu
 if [ -s /run/secrets/proxy_ca ]; then export CARGO_HTTP_CAINFO=/run/secrets/proxy_ca; fi
 cargo build --locked --release -p mago --bin mago -j "$MAGO_BUILD_JOBS"
 install -m755 target/release/mago /output/mago
-test "$(/output/mago --version)" = 'mago 1.61.0'
+test "$(/output/mago --version)" = 'mago 1.68.0'
 rustc --version > /output/rust-version.txt
 mkdir -p /licenses/mago /licenses/cargo
 cp LICENSE-APACHE LICENSE-MIT crates/prelude/assets/extensions/rdkafka.NOTICE Cargo.lock /licenses/mago/

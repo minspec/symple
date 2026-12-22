@@ -6,7 +6,7 @@ namespace Minspec\Symple\Adapter\Twig;
 
 use Twig\Node\BlockNode;
 use Twig\Node\Expression\ConstantExpression;
-use Twig\Node\Expression\NameExpression;
+use Twig\Node\Expression\Variable\ContextVariable;
 use Twig\Node\Node;
 use Twig\Node\Nodes;
 use Twig\Token;
@@ -97,7 +97,7 @@ final class SymfonyTagParser extends AbstractTokenParser
         $stream = $this->parser->getStream();
         $name = $this->parser->parseExpression();
         // UX interprets a bare identifier as a component name and (name) as a variable.
-        if ($name instanceof NameExpression && !$name->hasExplicitParentheses()) {
+        if ($name instanceof ContextVariable && !$name->hasExplicitParentheses()) {
             $name = new ConstantExpression($name->getAttribute('name'), $name->getTemplateLine());
         }
         $children = [];

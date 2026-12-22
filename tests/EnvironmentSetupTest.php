@@ -30,9 +30,9 @@ final class EnvironmentSetupTest extends TestCase
             'AGENTS.md' => "# Application guidance\n\nKeep this application's decisions.\n",
         ])->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.1'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['minspec/symple' => '^0.2'],
-        ])->writeInstalledPackages(['symfony/framework-bundle' => 'v8.1.0']);
+        ])->writeInstalledPackages(['symfony/framework-bundle' => '8.3.x-dev']);
         $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
@@ -106,7 +106,7 @@ final class EnvironmentSetupTest extends TestCase
     public function testCustomPathsDisabledModulesCustomClientAndBrowserBridgeRelativeSpecifiers(): void
     {
         $this->workspace->writeJson('composer.json', [
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'extra' => [
                 'symple' => [
                     'state-dir' => '.dev-tools',
@@ -139,7 +139,7 @@ final class EnvironmentSetupTest extends TestCase
         // Root-level and nested browser bridges compute exact relative ESM specifiers.
         foreach (['browser.mjs' => './vendor/', 'tests/e2e/browser.mjs' => '../../vendor/'] as $bridge => $prefix) {
             $this->workspace->writeJson('composer.json', [
-                'require' => ['php' => '^8.4'],
+                'require' => ['php' => '>=8.6.1'],
                 'extra' => ['symple' => ['browser-bridge' => $bridge]],
             ]);
             self::assertSame('completed', $this->driver->run('setup', ['apply' => true])['status']);
@@ -150,7 +150,7 @@ final class EnvironmentSetupTest extends TestCase
 
     public function testClientJsonAndTomlMergesPreserveConsumerDataBigintsAndDetachCleanly(): void
     {
-        $mago = "version = \"1.61.0\"\n[source]\npaths = [\"custom-src\"]\n";
+        $mago = "version = \"1.68.0\"\n[source]\npaths = [\"custom-src\"]\n";
         $this->workspace->writeFiles([
             'mago.toml' => $mago,
             '.mcp.json' => "{\n    \"application_setting\": \"keep\",\n    \"modelBudget\": 123456789012345678901,\n    \"mcpServers\": {\n        \"existing\": {\"command\": \"consumer-owned\", \"args\": [\"keep\"], \"env\": {}, \"extraArgs\": []}\n    }\n}\n",
@@ -192,6 +192,29 @@ final class EnvironmentSetupTest extends TestCase
         self::assertSame(2, $reSetupCode);
         self::assertSame('incomplete', $reSetup['status']);
         self::assertTrue($this->driver->cli('environment')[1]['data']['capabilities']['serena']['configured']);
+    }
+
+    public function testIncompleteReceiptsCannotAuthorizeSetupOrDetach(): void
+    {
+        $this->driver->cli('setup', ['--apply' => true, '--client' => 'claude']);
+        $path = '.symple/setup-ownership.json';
+        $receipt = json_decode((string) file_get_contents($this->workspace->path($path)), true, flags: JSON_THROW_ON_ERROR);
+        foreach (['detached', 'meta', 'binding', 'server'] as $missing) {
+            $invalid = $receipt;
+            if ('binding' === $missing) {
+                unset($invalid['meta']['.mcp.json']);
+            } elseif ('server' === $missing) {
+                unset($invalid['meta']['.mcp.json']['server_name']);
+            } else {
+                unset($invalid[$missing]);
+            }
+            $this->workspace->writeJson($path, $invalid);
+            $before = $this->workspace->snapshot();
+            foreach (['setup', 'detach'] as $operation) {
+                self::assertSame(1, $this->driver->cli($operation, ['--apply' => true])[0], $missing);
+                self::assertSame($before, $this->workspace->snapshot());
+            }
+        }
     }
 
     public function testConflictsEditedIntegrationsInvalidInputsAndSymlinkEscapesFailWithoutPartialWrites(): void
@@ -256,8 +279,8 @@ final class EnvironmentSetupTest extends TestCase
         $host = '/host/projects/consumer with spaces';
         $this->workspace->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '^8.4'],
-            'config' => ['bin-dir' => 'tools/bin', 'platform' => ['php' => '8.5.4']],
+            'require' => ['php' => '>=8.6.1'],
+            'config' => ['bin-dir' => 'tools/bin', 'platform' => ['php' => '8.6.1']],
             'extra' => ['symfony' => ['root-dir' => 'app'], 'config-dir' => 'settings'],
         ]);
 
@@ -271,7 +294,7 @@ final class EnvironmentSetupTest extends TestCase
         self::assertSame(['--project-root', $host, 'serena'], $mcp['mcpServers']['symple-mago']['args']);
 
         $magoToml = (string) file_get_contents($this->workspace->path('mago.toml'));
-        self::assertStringContainsString('php-version = "8.5"', $magoToml);
+        self::assertStringContainsString('php-version = "8.6"', $magoToml);
         self::assertStringContainsString('"templates"', $magoToml);
 
         // Application-owned profiler policy is preserved across setup & detach.
@@ -328,7 +351,7 @@ final class EnvironmentSetupTest extends TestCase
         // DebugBundle installation vs native console probe are independent observations.
         $this->workspace->write('bin/console', "<?php if (['help', 'server:dump'] === array_slice(\$argv, 1, 2)) { exit((int) file_get_contents(__DIR__.'/debug-exit')); } echo '{\"commands\":[]}';\n");
         $this->workspace->write('bin/debug-exit', '0');
-        $this->workspace->writeInstalledPackages(['symfony/debug-bundle' => 'v8.1.1']);
+        $this->workspace->writeInstalledPackages(['symfony/debug-bundle' => '8.3.x-dev']);
 
         self::assertSame('not_probed', $this->driver->cli('environment')[1]['data']['capabilities']['debug']['observed']);
         self::assertSame('command_available', $this->driver->cli('environment', ['--probe' => true, '--trust-project-code' => true])[1]['data']['capabilities']['debug']['observed']);

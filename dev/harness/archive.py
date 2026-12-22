@@ -21,8 +21,8 @@ from harness.runtime import (
     execute,
     is_iso_date,
     is_release_number,
-    operation,
 )
+from lifecycle_events import operation
 
 DEVELOPMENT_DIRECTORIES = tuple(ARCHIVE_CONF["development_directories"])
 DEVELOPMENT_FILES = set(ARCHIVE_CONF["development_files"])

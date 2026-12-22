@@ -1,7 +1,6 @@
-"""Structural AST query bridge across PHP, Twig, and YAML files.
+"""Structural AST query bridge for PHP and Twig files.
 
-YAML queries execute live in Python via `config_ast` (no PHP needed). PHP and
-Twig AST queries delegate to Symple's `nikic/php-parser` and `Twig\\Node`
+Queries delegate to Symple's `nikic/php-parser` and `Twig\\Node`
 engine (`vendor/bin/symple ast --format=json`) when project code execution is
 authorized, guaranteeing identical AST semantics across REPL, CLI, and Mate.
 """
@@ -12,7 +11,6 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
-from .config_ast import config_outline, query_yaml_ast
 from .freshness import PHP_BINARY, require_project_trust
 from .models import IncompleteAnalysisError
 
@@ -152,6 +150,3 @@ def query_twig_ast(
         trust_project_code=trust_project_code,
         php_binary=php_binary,
     )
-
-
-__all__ = ["config_outline", "query_php_ast", "query_twig_ast", "query_yaml_ast"]

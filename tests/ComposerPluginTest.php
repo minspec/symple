@@ -36,10 +36,10 @@ final class ComposerPluginTest extends TestCase
             'CLAUDE.md' => "# Claude instructions\n",
         ])->writeJson('composer.json', [
             'name' => 'example/consumer',
-            'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.1'],
+            'require' => ['php' => '>=8.6.1', 'symfony/framework-bundle' => '8.3.*@dev'],
             'require-dev' => ['minspec/symple' => '^0.2'],
         ])->writeInstalledPackages([
-            'symfony/framework-bundle' => 'v8.1.0',
+            'symfony/framework-bundle' => '8.3.x-dev',
             'minspec/symple' => '0.2.0',
             'symfony/ai-mate' => '1.0.0-BETA1',
         ]);

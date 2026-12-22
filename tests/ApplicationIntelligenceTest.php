@@ -74,7 +74,8 @@ final class ApplicationIntelligenceTest extends TestCase
         $briefing = $this->driver->run('intel', ['action' => 'briefing']);
         self::assertSame('completed', $briefing['status']);
         self::assertTrue($briefing['data']['complete']);
-        self::assertSame('8.0.5', $briefing['data']['ecosystem']['symfony_version']);
+        self::assertSame('8.3.x-dev', $briefing['data']['ecosystem']['symfony_version']);
+        self::assertStringNotContainsString('ai-mate-composer-plugin', implode(' ', $briefing['data']['ecosystem']['advisories']));
         self::assertNotEmpty($briefing['data']['domains']);
         self::assertNotEmpty($briefing['data']['keystones']);
 
@@ -159,6 +160,10 @@ final class ApplicationIntelligenceTest extends TestCase
         $anomalies1 = $intel->detectAnomalies($this->workspace->root, '.symple', $graph1, $eco1);
         $sha1 = hash('sha256', PreparationSnapshot::json($graph1));
         self::assertNull($ledger->record($this->workspace->root, '.symple', str_repeat('1', 32), $sha1, $graph1, $eco1, $anomalies1)['delta']);
+
+        // Unknown ledger formats must never become a baseline for the next delta.
+        $ledgerPath = $this->workspace->path(PreparationSnapshot::pathsFor()['evolution']);
+        file_put_contents($ledgerPath, "{}\n".'{"schema_version":2}'."\n", FILE_APPEND);
 
         // Identical snapshot deduplicates cleanly.
         $ledger->record($this->workspace->root, '.symple', str_repeat('2', 32), $sha1, $graph1, $eco1, $anomalies1);
@@ -334,26 +339,23 @@ PHP,
             'messenger.bus.default' => ['messages' => ['App\\Order\\Message\\SendInvoice' => ['App\\Order\\Handler\\SendInvoiceHandler']]],
         ];
 
-        $graphData = $fixture->publishPrepared(
+        return $fixture->publishPrepared(
             container: $container,
-            publishGraph: true,
             routes: $routes,
             events: [],
             messenger: $messenger,
             twigDebug: [],
             preparationId: str_repeat('e', 32),
         );
-        self::assertIsArray($graphData);
-
-        return $graphData;
     }
 
     private function writeInstalledPackages(bool $workerMode): void
     {
         $extra = [
-            ['name' => 'symfony/framework-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/security-bundle', 'version' => '8.0.5'],
-            ['name' => 'symfony/twig-bundle', 'version' => '8.0.5'],
+            ['name' => 'symfony/framework-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/security-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/twig-bundle', 'version' => '8.3.x-dev'],
+            ['name' => 'symfony/ai-mate-composer-plugin', 'version' => '1.0.0-BETA1'],
             ['name' => 'doctrine/orm', 'version' => '3.3.0'],
         ];
         if ($workerMode) {

@@ -6,23 +6,23 @@ description: >-
   Excluded from shipped Composer archives; runtime files retain concrete values.
 
 composer_exact_pins:
-  carthage-software/mago: "1.61.0"
+  carthage-software/mago: "1.68.0"
   byte-kitsune/mago-symfony-wiring: "1.3.2"
 
 provider_images:
   file: bin/symple-mago
   mago_cli:
     variable: cli_image
-    tag: symple-mago-cli:1.61.0-php8.6.1
+    tag: symple-mago-cli:1.68.0-php8.6.1
   serena:
     variable: serena_image
-    tag: symple-mago-serena:1.61.0-46f5dca-16
+    tag: symple-mago-serena:1.68.0-d7cb7a7-18
 
 docker_images:
   composer:
     repository: composer
     tag: "2.11.4"
-    digest: sha256:d301f89c4b4af25be5c735b80cac42e3caaa06c638006b10fa81ab39c4d92646
+    digest: sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e
     targets:
       - file: dev/images/php/Dockerfile
         kind: from
@@ -31,10 +31,18 @@ docker_images:
         kind: arg
         name: COMPOSER_IMAGE
 
+  dockerfile_frontend:
+    repository: docker/dockerfile
+    tag: "1.29.0"
+    digest: sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+    targets:
+      - file: resources/mago/serena/Dockerfile
+        kind: syntax
+
   frankenphp:
     repository: dunglas/frankenphp
-    tag: 1.14.2-php8.5.14-trixie
-    digest: sha256:b4d48156eddb8f24b56b27f19d046745d2b27c7a576f2d762c31d02937361e93
+    tag: 1.14.2-php8.6.1-trixie
+    digest: sha256:34a37bfc4191e800c03000e038e0ecd13e24f54a89596ad0289e504fb2fd5d6c
     targets:
       - file: dev/images/php/Dockerfile
         kind: from
@@ -42,8 +50,8 @@ docker_images:
 
   mago_release:
     repository: ghcr.io/carthage-software/mago
-    tag: "1.61.0"
-    digest: sha256:3f35d3d63c99524dd31eec676b5c7b0164e5815cb21bae014d9d50b9da9446b1
+    tag: "1.68.0"
+    digest: sha256:8c8d95326cba3ac42a328c3015795e84fcd08d7cc52b16932e2e6020f2eba97a
     targets:
       - file: resources/mago/Dockerfile
         kind: arg
@@ -52,7 +60,7 @@ docker_images:
   php_cli:
     repository: php
     tag: 8.6.1-cli-trixie
-    digest: sha256:e07e7ea88a64660705bd6e63c6d2386d56fa8bc969e3d3be1eb2702e287c7903
+    digest: sha256:a0db6ef9e38b73a8f87ea30c1797bbb7425f4213488c98d43a25d989916b0a50
     targets:
       - file: resources/mago/Dockerfile
         kind: from
@@ -63,8 +71,8 @@ docker_images:
 
   python_slim:
     repository: python
-    tag: 3.12.16-slim-trixie
-    digest: sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+    tag: 3.14.10-slim-trixie
+    digest: sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
     targets:
       - file: resources/mago/serena/Dockerfile
         kind: arg
@@ -72,8 +80,8 @@ docker_images:
 
   rust_builder:
     repository: rust
-    tag: 1.100.0-bookworm
-    digest: sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+    tag: 1.100.1-bookworm
+    digest: sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
     targets:
       - file: resources/mago/serena/Dockerfile
         kind: arg
@@ -113,8 +121,8 @@ tool_versions:
     sha256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
     workflow: .github/workflows/ci.yml
   shellcheck:
-    version: "0.11.0"
-    sha256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+    version: "0.12.0"
+    sha256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
     workflow: .github/workflows/ci.yml
 
 github_actions:
