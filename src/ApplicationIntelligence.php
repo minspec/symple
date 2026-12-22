@@ -175,7 +175,7 @@ final class ApplicationIntelligence
                 $graph,
                 $generation,
                 $ecosystem,
-                $this->parseTargets($options['targets'] ?? $options['query'] ?? ''),
+                $this->parseTargets($options['targets'] ?? '') ?: $this->parseTargets($options['query'] ?? ''),
                 $this->validatedDepth($options['depth'] ?? 3),
             ),
             'invariants' => $this->invariantsResult(
@@ -485,9 +485,9 @@ final class ApplicationIntelligence
                     'target' => $id,
                     'file' => $this->firstEdgeFile($inByNode[$id] ?? [], 'uses_component'),
                     'line' => $this->firstEdgeLine($inByNode[$id] ?? [], 'uses_component'),
-                    'title' => sprintf('Twig component "%s" is referenced in templates but has no local #[AsTwigComponent] class.', $name),
+                    'title' => sprintf('Twig component "%s" has no local class or conventional component template.', $name),
                     'evidence' => ['referrers' => $this->edgeSources($inByNode[$id] ?? [], 'uses_component')],
-                    'recommended_action' => 'Verify whether it is an anonymous component template or fix the component name.',
+                    'recommended_action' => 'Check the component name, custom template directory or providing bundle.',
                 ];
             } elseif ('stimulus' === $kind && $stimulusCaptured && true !== ($node['defined'] ?? false) && !str_contains($name, '--') && $this->hasIncomingEdgeKind($id, 'uses_stimulus', $inByNode)) {
                 $anomalies[] = [
@@ -1133,25 +1133,35 @@ final class ApplicationIntelligence
         ));
 
         $impactCount = count($visited) - count($requiredTests);
+        $complete = [] === $unresolved;
         $risk = match (true) {
             [] !== $securityImpact || $impactCount >= 20 => 'critical',
             $impactCount >= 10 || ([] !== $untestedNodes && count($untestedNodes) >= 3) || [] !== $dynWarnings => 'high',
             $impactCount >= 4 || [] !== $docRefs => 'medium',
+            // Keep elevated risks from resolved seeds, but never infer low risk from partial coverage.
+            !$complete => 'unknown',
             default => 'low',
         };
 
+        $summary = sprintf(
+            'Simulated change to %d seed node(s): %s risk, %d impacted node(s), %d test file(s) to run, %d doc section(s) affected.',
+            count($seedIds),
+            strtoupper($risk),
+            $impactCount,
+            count($requiredTests),
+            count($docRefs),
+        );
+        if ([] === $seedIds) {
+            $summary = 'All simulation targets are unresolved in the prepared graph. Risk is unknown.';
+        } elseif (!$complete) {
+            $summary = sprintf('%d unresolved target(s). Impact covers only resolved targets. ', count($unresolved)).$summary;
+        }
+
         return [
-            'status' => 'completed',
-            'summary' => sprintf(
-                'Simulated change to %d seed node(s): %s risk, %d impacted node(s), %d test file(s) to run, %d doc section(s) affected.',
-                count($seedIds),
-                strtoupper($risk),
-                $impactCount,
-                count($requiredTests),
-                count($docRefs),
-            ),
+            'status' => $complete ? 'completed' : 'incomplete',
+            'summary' => $summary,
             'action' => 'simulate',
-            'complete' => true,
+            'complete' => $complete,
             'preparation_generation' => $generation,
             'risk_level' => $risk,
             'seed_nodes' => array_keys($seedIds),

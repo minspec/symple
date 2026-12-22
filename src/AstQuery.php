@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Minspec\Symple;
 
 use Minspec\Symple\Preparation\ProjectPath;
+use Minspec\Symple\Twig\ComponentNode;
+use Minspec\Symple\Twig\TemplateParser;
 use PhpParser\Node;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
@@ -12,7 +14,6 @@ use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
 use Twig\Environment as TwigEnvironment;
-use Twig\Loader\ArrayLoader as TwigArrayLoader;
 use Twig\Node\BlockNode;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
@@ -23,10 +24,6 @@ use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node as TwigNode;
 use Twig\Source as TwigSource;
-use Twig\Token;
-use Twig\TokenParser\AbstractTokenParser;
-use Twig\TwigFilter;
-use Twig\TwigFunction;
 
 /**
  * Structural AST query engine across PHP, Twig, and YAML files.
@@ -592,12 +589,7 @@ final class AstQuery
         $pathFilter = trim((string) ($options['path'] ?? ''));
 
         $files = $this->discoverFiles($root, '' !== $pathFilter ? $pathFilter : 'templates', ['.twig']);
-        $twig = new TwigEnvironment(new TwigArrayLoader([]), ['autoescape' => false]);
-        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
-        $twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
-        foreach (['trans', 'stopwatch', 'form_theme', 'trans_default_domain'] as $tag) {
-            $twig->addTokenParser($this->createPermissiveTwigTagParser($tag));
-        }
+        $twig = new TemplateParser();
 
         $matches = [];
         $incompleteFiles = [];
@@ -607,7 +599,7 @@ final class AstQuery
                 continue;
             }
             try {
-                $ast = $twig->parse($twig->tokenize(new TwigSource($source, $rel)));
+                $ast = $twig->parse(new TwigSource($source, $rel));
             } catch (\Throwable $e) {
                 $incompleteFiles[] = ['file' => $rel, 'kind' => 'twig_ast', 'reason' => $e->getMessage()];
                 continue;
@@ -696,11 +688,14 @@ final class AstQuery
             }
         } elseif ($node instanceof NameExpression) {
             $emit('variable', (string) $node->getAttribute('name'), $node->getTemplateLine());
-        } elseif ($node->hasAttribute('symple_tag') && 'form_theme' === $node->getAttribute('symple_tag')) {
-            foreach ((array) $node->getAttribute('strings') as $tpl) {
-                if (is_string($tpl) && '' !== $tpl) {
-                    $emit('form_theme', $tpl, $node->getTemplateLine());
-                }
+        } elseif ($node instanceof ComponentNode) {
+            $name = $node->target();
+            if ($name instanceof ConstantExpression && is_string($name->getAttribute('value'))) {
+                $emit('component', $name->getAttribute('value'), $node->getTemplateLine(), $node->evidence);
+            }
+        } elseif ($node->hasAttribute('form_themes')) {
+            foreach ($node->getAttribute('form_themes') as $tpl) {
+                $emit('form_theme', $tpl, $node->getTemplateLine());
             }
         }
 
@@ -716,14 +711,14 @@ final class AstQuery
         if (!$node->hasNode('arguments')) {
             return null;
         }
-        foreach ($node->getNode('arguments') as $arg) {
-            if ($arg instanceof ConstantExpression && is_string($arg->getAttribute('value'))) {
-                return $arg->getAttribute('value');
-            }
-            break;
+        $args = $node->getNode('arguments');
+        if ('component' === $node->getAttribute('name') && $args->hasNode('name')) {
+            $arg = $args->getNode('name');
+        } else {
+            $arg = iterator_to_array($args, false)[0] ?? null;
         }
 
-        return null;
+        return $arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) ? $arg->getAttribute('value') : null;
     }
 
     /**
@@ -858,45 +853,6 @@ final class AstQuery
         }
 
         return '<value>';
-    }
-
-    private function createPermissiveTwigTagParser(string $tag): AbstractTokenParser
-    {
-        return new class($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                $strings = [];
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $cur = $stream->next();
-                    if ($cur->test(Token::STRING_TYPE)) {
-                        $strings[] = (string) $cur->getValue();
-                    }
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-                if (in_array($this->tag, ['trans', 'stopwatch'], true)) {
-                    $endTag = 'end'.$this->tag;
-                    $body = $this->parser->subparse(static fn (Token $t): bool => $t->test($endTag), true);
-                    while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                        $stream->next();
-                    }
-                    $stream->expect(Token::BLOCK_END_TYPE);
-
-                    return new TwigNode(['body' => $body], ['symple_tag' => $this->tag, 'strings' => $strings], $token->getLine());
-                }
-
-                return new TwigNode([], ['symple_tag' => $this->tag, 'strings' => $strings], $token->getLine());
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
     }
 
     private function validatedLimit(mixed $raw): int

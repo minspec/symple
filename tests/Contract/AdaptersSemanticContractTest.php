@@ -17,6 +17,7 @@ use Minspec\Symple\Contract\Certainty;
 use Minspec\Symple\Contract\EditIntent;
 use Minspec\Symple\Contract\Fact;
 use Minspec\Symple\Contract\Finding;
+use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\TransactionResult;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\PatchTransaction;
@@ -188,9 +189,10 @@ PHP,
     {
         $this->writeFiles([
             'templates/order/dialog.html.twig' => <<<'TWIG'
-<twig:Alert type="info" />
+<twig:Alert type="info" {{ ...attrs|merge({"title": "}}", "label": {value: 1}}) }} />
 <twig:Modal title="Confirm"><twig:block name="footer">OK</twig:block>Body</twig:Modal>
 TWIG,
+            'templates/components/Modal.html.twig' => '{% props title %}{{ title }}',
         ]);
 
         $context = new WorkspaceContext(
@@ -198,8 +200,13 @@ TWIG,
             stateDir: '.symple',
             fileStore: new LocalFileSystemStore($this->root),
             budget: new Budget(maxSteps: 1000),
+            buffers: ['templates/new.html.twig' => '<twig:Modal {{ ...attrs }} />'],
         );
         $model = WorkspaceModel::compose($context, [new TwigFactSource()]);
+
+        self::assertSame([], $model->blindSpots());
+        self::assertCount(1, $model->facts(Plane::Buffer, 'template:new.html.twig', 'uses_component', 'component:Modal'));
+        self::assertCount(1, $model->facts(Plane::Disk, 'component:Modal', 'renders', 'template:components/Modal.html.twig'));
 
         $alertFacts = $model->effectiveFacts(
             subject: 'template:order/dialog.html.twig',

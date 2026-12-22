@@ -208,6 +208,22 @@ Preparation runs the application's PHP binary against its Symfony Console in dev
 
 Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks cover application source, tests, configuration, Composer autoload paths and metadata, SDK and wiring source, and the root Mago config. New files in those source directories count even before Git tracks them. The checks exclude `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
 
+### Trace a Twig component
+
+After preparation, use the component name as it appears in Twig. For example,
+`templates/components/Modal/Trigger.html.twig` maps to `component:Modal:Trigger`.
+Explicit PHP component template mappings take precedence over this convention.
+
+```sh
+vendor/bin/symple graph impact 'component:Modal' --format=json
+vendor/bin/symple intel simulate 'component:Modal' --format=json
+```
+
+If a simulation cannot resolve any of its targets, it returns `status: incomplete`,
+`risk_level: unknown` and exit code 2. A partial match also exits 2. Check
+`unresolved_targets` before using the impact list. It covers only the resolved
+targets and retains any medium, high or critical risk found for those targets.
+
 ## Diagnose a request
 
 1. Reproduce the failure in the served environment and record its URL, HTTP status, and exact `X-Debug-Token`.
