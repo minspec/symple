@@ -93,7 +93,7 @@ The launcher uses these local image tags by default. Set `SYMPLE_MAGO_IMAGE` on 
 | Provider | Default image |
 | --- | --- |
 | Mago CLI | `symple-mago-cli:1.61.0-php8.6.1` |
-| Serena | `symple-mago-serena:1.61.0-46f5dca-15` |
+| Serena | `symple-mago-serena:1.61.0-46f5dca-16` |
 
 Run `vendor/bin/symple-mago image cli` or `vendor/bin/symple-mago image serena` to see the selection on your host.
 See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.

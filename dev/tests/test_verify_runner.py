@@ -87,11 +87,10 @@ class VerifyAndTestkitTest(unittest.TestCase):
     def test_audit_uv_lock_parses_real_serena_lockfile(self):
         audit_mod = _load_tool("tools/audit-uv-lock.py", "audit_uv_lock")
         lock = REPO_ROOT / "resources/mago/serena/uv.lock"
-        # Inspect exported package extractor if present, otherwise verify lockfile parses via tomllib cleanly.
-        import tomllib
-        data = tomllib.loads(lock.read_text(encoding="utf-8"))
-        self.assertIn("package", data)
-        self.assertTrue(hasattr(audit_mod, "main"))
+        packages = dict(audit_mod.parse_pypi_packages(lock))
+        self.assertIn("filelock", packages)
+        self.assertIn("pillow", packages)
+        self.assertNotIn("symple-php-domain", packages)
 
 
 if __name__ == "__main__":
