@@ -18,7 +18,7 @@ import conf_graph  # noqa: E402
 class ConfigGraphIntegrityTest(unittest.TestCase):
     def test_graph_index_edges_and_paths_are_valid(self):
         graph = conf_graph.load_config_graph(REPO_ROOT)
-        self.assertEqual(5, len(graph.nodes))
+        self.assertEqual(6, len(graph.nodes))
         self.assertGreater(len(graph.edges()), 0)
         self.assertEqual([], graph.validate(), "Configuration graph validation failed.")
 

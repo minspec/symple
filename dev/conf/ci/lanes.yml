@@ -16,7 +16,7 @@ lanes:
     description: Exported Composer archive installed and exercised across independent Symfony consumer scenarios.
   providers:
     workflow: .github/workflows/mago-providers.yml
-    job: amd64
+    job: providers
     always_on_pr: false
     description: Docker-backed Mago CLI and Serena language-server provider verification on an installed consumer.
 
@@ -53,9 +53,11 @@ provider_trigger_paths:
   - src/Composer/**
   - dev/check-mago.py
   - dev/harness/**
+  - dev/conf/deps/pins.yml
   - dev/conf/harness/runtime.yml
   - dev/app/**
   - tools/check-package.py
+  - tools/sync-deps.py
   - tools/verify.py
   - composer.json
   - composer.lock

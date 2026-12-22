@@ -33,6 +33,7 @@ FIXTURE = ROOT / str(ARCHIVE_CONF["fixture"]["path"])
 FIXTURE_PAGES = dict(ARCHIVE_CONF["fixture"]["pages"])
 PANEL_PAGE = dict(ARCHIVE_CONF["fixture"]["panel_page"])
 NON_FLEX_DEBUG_PACKAGES = set(ARCHIVE_CONF["fixture"]["non_flex_debug_packages"])
+PINNED_NATIVE_VERSIONS = dict(_GRAPH.ref("conf.deps.pins#composer_exact_pins"))
 AUTO_SETUP_FILES = tuple(PATHS["auto_setup_files"])
 SETUP_APPLY_FILES = tuple(PATHS["setup_apply_files"])
 COMPOSER_OPTS = ["--prefer-dist", "--no-interaction", "--no-progress"]
@@ -56,13 +57,6 @@ def is_release_number(value: str) -> bool:
 def is_iso_date(value: str) -> bool:
     parts = value.split("-")
     return len(parts) == 3 and len(parts[0]) == 4 and len(parts[1]) == 2 and len(parts[2]) == 2 and all(p.isdigit() for p in parts)
-
-
-def pinned_native_versions(root: Path = ROOT) -> dict[str, str]:
-    """Read exact native provider pins directly from composer.json (single source of truth)."""
-    manifest = json.loads((root / "composer.json").read_text(encoding="utf-8"))
-    require = manifest.get("require", {})
-    return {name: str(require[name]) for name in ARCHIVE_CONF["native_providers"] if name in require}
 
 
 @contextmanager

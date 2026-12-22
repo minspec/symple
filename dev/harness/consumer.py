@@ -30,6 +30,7 @@ from harness.runtime import (
     NON_FLEX_DEBUG_PACKAGES,
     PACKAGE_NAME,
     PANEL_PAGE,
+    PINNED_NATIVE_VERSIONS,
     ROOT,
     SETUP_APPLY_FILES,
     composer_command,
@@ -42,7 +43,6 @@ from harness.runtime import (
     operation,
     operation_result,
     php_bin,
-    pinned_native_versions,
     remove_dev_profiler_policy_yaml,
     run_cmd,
     snapshot,
@@ -376,7 +376,7 @@ def _check_setup_and_repeat(root: Path, php: str) -> None:
         raise RuntimeError("Unexpected non-Flex dev dependency state")
     if [i["package"] for i in installed["data"]["dependencies"] if not i["compatible"]]:
         raise RuntimeError("Setup reported incompatible installed dependencies")
-    for pkg_name, pin in pinned_native_versions().items():
+    for pkg_name, pin in PINNED_NATIVE_VERSIONS.items():
         if packages.get(pkg_name) != pin:
             raise RuntimeError(f"Installed {pkg_name} {packages.get(pkg_name)} != pinned {pin}")
 

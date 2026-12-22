@@ -141,7 +141,7 @@ vendor/bin/symple-mago version
 vendor/bin/symple-mago version serena
 ```
 
-The CLI provider uses the official digest-pinned Mago 1.61.0 binary in PHP 8.6.0. The Serena provider builds language-server and extension support from Mago 1.61.0 and pins upstream Serena at `46f5dca7`. Both recipes and Serena's dependency lock ship in the package. `SYMPLE_MAGO_IMAGE` selects a compatible custom image for both providers. See [the Serena Dockerfile](resources/mago/serena/Dockerfile).
+The CLI provider uses the official digest-pinned Mago 1.61.0 binary in PHP 8.6.1. The Serena provider builds language-server and extension support from Mago 1.61.0 and pins upstream Serena at `46f5dca7`. Both recipes and Serena's dependency lock ship in the package. `SYMPLE_MAGO_IMAGE` selects a compatible custom image for both providers. See [the Serena Dockerfile](resources/mago/serena/Dockerfile).
 
 ### Verify a PHP method in the project provider
 
@@ -204,7 +204,7 @@ vendor/bin/symple resolve-service 'App\Service\ExampleInterface' --format=json
 vendor/bin/symple graph impact 'route:app_home' --format=json
 ```
 
-Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.61.0` and `byte-kitsune/mago-symfony-wiring:1.3.1`.
+Preparation runs the application's PHP binary against its Symfony Console in dev/debug mode, captures the ordinary and `--types` service views in private temporary storage, and invokes the installed wiring exporter with the application's Composer autoloader. The worker requires exact `carthage-software/mago:1.61.0` and `byte-kitsune/mago-symfony-wiring:1.3.2`.
 
 Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks cover application source, tests, configuration, Composer autoload paths and metadata, SDK and wiring source, and the root Mago config. New files in those source directories count even before Git tracks them. The checks exclude `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
 

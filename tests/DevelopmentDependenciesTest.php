@@ -9,6 +9,7 @@ use Composer\Repository\PlatformRepository;
 use Minspec\Symple\Config;
 use Minspec\Symple\DevelopmentDependencies;
 use Minspec\Symple\InstalledPackages;
+use Minspec\Symple\Preparation\PreparationSnapshot;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -174,9 +175,11 @@ final class DevelopmentDependenciesTest extends TestCase
 
     public function testExactNativeToolPinsRejectNormalizedStringsAliasesAndProviders(): void
     {
-        $alias = ['package' => 'byte-kitsune/mago-symfony-wiring', 'version' => 'dev-main', 'alias' => '1.3.1', 'alias_normalized' => '1.3.1.0'];
+        $pins = PreparationSnapshot::REQUIREMENTS;
+        $wiringVersion = $pins['byte-kitsune/mago-symfony-wiring'];
+        $alias = ['package' => 'byte-kitsune/mago-symfony-wiring', 'version' => 'dev-main', 'alias' => $wiringVersion, 'alias_normalized' => $wiringVersion.'.0'];
         $rows = $this->evaluate(
-            [['name' => 'carthage-software/mago', 'version' => '1.61.0.0'], ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => 'dev-main']],
+            [['name' => 'carthage-software/mago', 'version' => $pins['carthage-software/mago'].'.0'], ['name' => 'byte-kitsune/mago-symfony-wiring', 'version' => 'dev-main']],
             ['packages' => [], 'packages-dev' => [], 'aliases' => [$alias]],
         );
         self::assertFalse($rows['carthage-software/mago']['compatible']);
@@ -185,7 +188,7 @@ final class DevelopmentDependenciesTest extends TestCase
         $provided = $this->evaluate([[
             'name' => 'example/dev-tools',
             'version' => '1.0.0',
-            'provide' => ['carthage-software/mago' => '1.61.0', 'byte-kitsune/mago-symfony-wiring' => '1.3.1'],
+            'provide' => $pins,
         ]]);
         self::assertFalse($provided['carthage-software/mago']['compatible']);
         self::assertFalse($provided['byte-kitsune/mago-symfony-wiring']['compatible']);

@@ -1,6 +1,6 @@
 # Testing, Verification, and Configuration Graph Guide
 
-Symple uses one unified verification CLI (`tools/verify.py`), a 5-node YAML configuration graph
+Symple uses one unified verification CLI (`tools/verify.py`), a 6-node YAML configuration graph
 (`dev/conf/`), a lean hexagonal PHP test kit (`tests/Support/`), and automated AST-based
 inventory, bloat detection, and planted-defect calibration (`dev/testkit/`).
 
@@ -15,7 +15,7 @@ CI workflows and local contributors invoke the exact same commands:
 
 | Command | Purpose |
 | --- | --- |
-| `python3 tools/verify.py fast` | Fast fail-fast suite: PHP lint, Python `py_compile` (all tracked `.py` files), Bash syntax, Composer validation, `docs:check`, config-graph validation, `bloat-check`, archive containment, attribution audit, PHPUnit, website PHPUnit, Python suites, and ShellCheck/actionlint when installed (`--strict-tools` requires all optional linters) |
+| `python3 tools/verify.py fast` | Fast fail-fast suite: PHP lint, Python `py_compile` (all tracked `.py` files), Bash syntax, Composer validation, `docs:check`, config-graph validation, dependency pin checks, `bloat-check`, archive containment, attribution audit, PHPUnit, website PHPUnit, Python suites, and ShellCheck/actionlint when installed (`--strict-tools` requires all optional linters) |
 | `python3 tools/verify.py lowest --isolated` | Verify PHPUnit against `--prefer-lowest` dependencies in a disposable temp copy (leaves local `composer.lock` untouched) |
 | `python3 tools/verify.py audit` | Audit all Composer lockfiles (`composer.lock`, `dev/app/composer.lock`, `website/composer.lock`) and Serena `uv.lock` |
 | `python3 tools/verify.py consumer [--scenario NAME] [--tmux]` | Run exported Composer archive lifecycle scenarios (`core`, `fresh`, `paths`, `flex`, `mate-upgrade`, or `all`); pass `--tmux` locally for an attachable session with live JSONL telemetry |
@@ -35,13 +35,15 @@ and `tests/Support/ConfigGraph.php`):
 | Node ID | File | Purpose |
 | --- | --- | --- |
 | `conf.ci.lanes` | `dev/conf/ci/lanes.yml` | Fail-closed CI lane rules, governance docs allowlist, provider workflow paths, and arm64 recipe paths |
+| `conf.deps.pins` | `dev/conf/deps/pins.yml` | Single inventory of exact Composer/npm pins, Docker image digests, provider tags, CI tool hashes, and GitHub Action SHAs (`tools/sync-deps.py`) |
 | `conf.packaging.archive` | `dev/conf/packaging/archive.yml` | Shipped Composer archive allowlist/denylist, public Mate tool catalog, and consumer fixture defaults |
 | `conf.harness.runtime` | `dev/conf/harness/runtime.yml` | Development harness paths, loopback port bounds, timeouts, and optional tmux settings |
 | `conf.contracts.resolution` | `dev/conf/contracts/resolution.yml` | Authoritative 20-kind resolution priority order, discriminating collisions, and 20-kind docs expansion fixtures |
 | `conf.tests.policy` | `dev/conf/tests/policy.yml` | Automated zero-regex AST rules, independent support boundaries, and ongoing test/CI bloat budgets |
 
-Provider version pins (`carthage-software/mago`, `byte-kitsune/mago-symfony-wiring`) live once in
-`composer.json` and are read directly from there.
+Update provider version pins in `dev/conf/deps/pins.yml`. Run `python3 tools/sync-deps.py --apply`
+to synchronize the manifests and build files, then refresh the affected lockfiles. The fast suite
+runs `python3 tools/sync-deps.py --check` to detect drift.
 
 ## Hexagonal Test Architecture
 

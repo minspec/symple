@@ -1,6 +1,6 @@
 version: 1
 description: >-
-  Machine-readable configuration graph for minspec/symple CI lanes, archive
+  Machine-readable configuration graph for minspec/symple CI lanes, dependency pins, archive
   containment, development harness runtime, cross-language resolution contracts,
   and automated test/CI bloat policy. Excluded from shipped Composer archives.
 
@@ -29,6 +29,35 @@ nodes:
       - fail-closed
     exported: false
 
+  - id: conf.deps.pins
+    path: dev/conf/deps/pins.yml
+    category: deps
+    title: Repository-wide dependency, container, tool, and GitHub Action pins
+    description: >-
+      Single source of truth for exact Composer provider pins, npm/Playwright
+      pins, Docker image digests, provider tags, CI tool hashes, and GitHub
+      Action SHAs synchronized and verified by tools/sync-deps.py.
+    depends_on: []
+    consumers:
+      - tools/sync-deps.py
+      - tools/validate-composer.py
+      - dev/harness/runtime.py
+      - dev/tests/test_serena_provider.py
+    enforced_by:
+      - dev/tests/test_deps_pins.py
+      - dev/tests/test_config_graph.py
+    ci_lanes:
+      - verify
+      - archive_consumer
+      - providers
+    tags:
+      - deps
+      - pins
+      - docker
+      - actions
+      - security
+    exported: false
+
   - id: conf.packaging.archive
     path: dev/conf/packaging/archive.yml
     category: packaging
@@ -36,11 +65,12 @@ nodes:
     description: >-
       Independent allowlist/denylist for exported Composer archives, public
       Mate tool catalog, and consumer acceptance fixture defaults.
-    depends_on: []
+    depends_on:
+      - conf.deps.pins
     consumers:
       - dev/harness/archive.py
       - dev/harness/consumer.py
-      - tools/validate-composer.py
+      - dev/harness/runtime.py
     enforced_by:
       - dev/tests/test_config_graph.py
       - dev/tests/test_verify_runner.py
@@ -120,6 +150,7 @@ nodes:
       setup redundancy automatically.
     depends_on:
       - conf.ci.lanes
+      - conf.deps.pins
       - conf.packaging.archive
       - conf.harness.runtime
       - conf.contracts.resolution

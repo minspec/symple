@@ -13,7 +13,7 @@ if str(ROOT / "dev") not in sys.path:
 
 from conf_graph import load_config_graph  # noqa: E402
 
-NATIVE_PROVIDERS = tuple(load_config_graph(ROOT).ref("conf.packaging.archive#native_providers"))
+NATIVE_PROVIDERS = tuple(load_config_graph(ROOT).ref("conf.deps.pins#composer_exact_pins").keys())
 
 
 def main() -> int:

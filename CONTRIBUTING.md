@@ -42,7 +42,7 @@ Shipped provider scripts under `resources/` still count.
 
 ## Exact provider pins
 
-`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.1`)
+`composer.json` pins `carthage-software/mago` (`1.61.0`) and `byte-kitsune/mago-symfony-wiring` (`1.3.2`)
 to exact versions matching `resources/mago/Dockerfile` so native analysis and container providers agree on
 configuration syntax and compiled Symfony wiring. `python3 tools/validate-composer.py` runs
 `composer validate --strict --check-lock` and permits only those two exact pins. Update `composer.json`,
@@ -129,3 +129,12 @@ managed settings can override it. The history audit remains the repository polic
    that heading, publishes the GitHub Release using that section as the release notes, and calls
    `.github/workflows/pages.yml` to deploy the documentation website for that release.
 4. Maintainers verify Packagist synchronization after the tag is published.
+
+Merges that do not publish a release leave GitHub Pages unchanged. To rebuild the latest published
+stable release, run the Pages workflow from `main` with `gh workflow run pages.yml --repo minspec/symple --ref main`.
+The workflow verifies that the tag belongs to protected `main` and matches the commit recorded in
+`main`'s `CHANGELOG.md` via `scripts/release-plan.sh` before checking out or building the site, and
+re-verifies the release, tag, and `main` ancestry again before deploying. Maintainers should also
+protect release tags (`X.Y.Z`) with a repository tag ruleset to prevent updates or deletions.
+Verify that [release.json](https://minspec.github.io/symple/release.json) reports the release number
+in both `version` and `ref`, and the tagged commit in `commit`.

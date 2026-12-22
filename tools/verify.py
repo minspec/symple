@@ -101,6 +101,7 @@ def cmd_fast(args: argparse.Namespace) -> int:
         lambda: _run_step("composer-validate", [sys.executable, "tools/validate-composer.py"]),
         lambda: _run_step("docs-check", [*_composer(), "run", "docs:check"]),
         lambda: _run_step("conf-graph", [sys.executable, "dev/conf_graph.py", "--validate"]),
+        lambda: _run_step("dependency-pins", [sys.executable, "tools/sync-deps.py", "--check"]),
         lambda: _run_step("bloat-check", [sys.executable, "dev/testkit/bloat.py"]),
         lambda: _run_step("archive-check", [sys.executable, "tools/check-package.py"]),
         lambda: _run_step("attribution-check", [sys.executable, "scripts/check_attribution.py", "--audit", "--head", "HEAD"]),
