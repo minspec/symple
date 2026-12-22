@@ -12,7 +12,8 @@ pub data Paths : Type 0 where
 
 pub data Ops : Type 0 where
   stop : Ops
-  write remove : PathId → Ops → Ops
+  write : PathId → Entry → Ops → Ops
+  remove : PathId → Ops → Ops
   rename : PathId → PathId → Ops → Ops
 
 pub data Bit : Type 0 where
@@ -42,11 +43,11 @@ restored new_b s = add second (add first none)
 restored b s = add first none
 
 abbrev pub writes : Entry → Ops
-writes new_b = write second (write first (remove log_file stop))
-writes b = write first (remove log_file stop)
+writes new_b = write second old_b (write first old_a (remove log_file stop))
+writes b = write first old_a (remove log_file stop)
 
 abbrev pub rollback : Entry → Entry → Entry → Ops
-rollback b absent absent = write source (writes b)
+rollback b absent absent = write source template (writes b)
 rollback b absent template = rename destination source (writes b)
 rollback b template template = remove destination (writes b)
 rollback b s d = writes b
@@ -79,14 +80,17 @@ pub external_source : (b d : Entry)
         (disk new_a b external d journal) stop)
 external_source b d = refl
 
+-- Compare exactly the same receipts and bytes with only the operation
+-- history hidden. This projection is used on both sides of each equation.
+abbrev pub endpoint : Observation → Observation
+endpoint (saw status a p j rs fs state ops) = saw status a p j rs fs state stop
+
 -- Even a perfect final-byte comparison cannot detect this two-write fault.
-data Trace : Type 0 where
-  done : Trace
-  put : Entry → Trace → Trace
+-- Project the first file through the write-only fragment of the trace.
+abbrev finish : Entry → Ops → Entry
+finish b (write first x tail) = finish x tail
+finish b tail = b
 
-abbrev finish : Entry → Trace → Entry
-finish b done = b
-finish b (put x tail) = finish x tail
-
-same_endpoint : (x y : Entry) → Id Entry (finish x (put y (put x done))) (finish x done)
+same_endpoint : (x y : Entry)
+  → Id Entry (finish x (write first y (write first x stop))) (finish x stop)
 same_endpoint x y = refl

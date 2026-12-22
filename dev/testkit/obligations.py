@@ -1,6 +1,7 @@
 """Encode observations as closed AnTT goals. Values never supply source text."""
 from __future__ import annotations
 
+from hashlib import sha256
 from itertools import product
 from typing import Any
 
@@ -12,6 +13,8 @@ PATHS = {"a.txt": "first", "b.txt": "second", "source.txt": "source", "destinati
          JOURNAL: "log_file"}
 ENTRIES = {None: "absent", "old-a": "old_a", "old-b": "old_b", "new-a": "new_a", "new-b": "new_b",
            "template": "template", "external": "external", JOURNAL_HASH: "journal"}
+PAYLOADS = {sha256(text.encode()).hexdigest(): name for text, name in ENTRIES.items()
+            if text and text != JOURNAL_HASH}
 MOVES = (None, "template", "external")
 INPUTS = tuple(product(("old-b", "new-b", "external"), MOVES, MOVES))
 AXES = (("fault", "negative_control"), ("healthy", "unhealthy"), ("applied", "unapplied"),
@@ -44,8 +47,12 @@ def _operations(ops: list[dict]) -> str:
         method = {"writeAtomic": "write", "remove": "remove", "rename": "rename"}[op["op"]]
         rename = method == "rename"
         fields = {"op", "path", "faulted"} | ({"to"} if rename else set())
+        if method == "write":
+            fields.add("sha256")
         require(set(op) == fields and op["faulted"] is False, "unexpected or faulted operation")
         target = " R." + PATHS[op["to"]] if rename else ""
+        if method == "write":
+            target = " R." + PAYLOADS[op["sha256"]]
         tail = f"(R.{method} R.{PATHS[op['path']]}{target} {tail})"
     return tail
 
@@ -108,8 +115,12 @@ def obligations(report: dict[str, Any]) -> tuple[dict, dict]:
     mutated = recovery_goals("mutated", data["mutated"])
     for inputs, clean, trial, name in zip(INPUTS, data["clean"], data["mutated"], mutated):
         challenged = "external" in inputs
-        extra = [{"op": "writeAtomic", "path": "a.txt", "faulted": False}] * 2 if challenged else []
+        extra = [{"op": "writeAtomic", "path": "a.txt", "faulted": False, "sha256": sha256(content).hexdigest()}
+                 for content in (b"old-a", b"new-a")] if challenged else []
         require(trial == {**clean, "operations": extra + clean["operations"]}, f"{name} is not an isolated M15")
+        good[name.replace("mutated", "endpoint")] = (
+            f"Id R.Observation (R.endpoint (R.expect {_entries(inputs)})) (R.endpoint {_observation(trial)})"
+        )
         (red if challenged else good)[name] = mutated[name]
     return good, red
 

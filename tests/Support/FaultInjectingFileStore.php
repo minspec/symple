@@ -34,7 +34,7 @@ final class FaultInjectingFileStore implements FileStore
     /** @var array<int, string> */
     private array $removeCallFaults = [];
 
-    /** @var list<array{op: string, path: string, to?: string, faulted: bool}> */
+    /** @var list<array{op: string, path: string, to?: string, sha256?: string, faulted: bool}> */
     private array $operations = [];
 
     public function __construct(private readonly FileStore $inner)
@@ -95,7 +95,7 @@ final class FaultInjectingFileStore implements FileStore
         return $this->writePathCounts[$this->normalizePath($relativePath)] ?? 0;
     }
 
-    /** @return list<array{op: string, path: string, to?: string, faulted: bool}> */
+    /** @return list<array{op: string, path: string, to?: string, sha256?: string, faulted: bool}> */
     public function recordedOperations(): array
     {
         return $this->operations;
@@ -144,7 +144,7 @@ final class FaultInjectingFileStore implements FileStore
         $this->writePathCounts[$normalized] = $occurrence;
 
         $this->attempt(
-            ['op' => 'writeAtomic', 'path' => $normalized],
+            ['op' => 'writeAtomic', 'path' => $normalized, 'sha256' => hash('sha256', $content)],
             fn () => $this->inner->writeAtomic($relativePath, $content, $mode),
             $this->writeCallFaults[$this->writeCallIndex] ?? $this->writePathFaults[$normalized][$occurrence] ?? null,
         );
@@ -189,7 +189,7 @@ final class FaultInjectingFileStore implements FileStore
         return $this->inner->listFiles($directories, $suffix);
     }
 
-    /** @param array{op: string, path: string, to?: string} $operation */
+    /** @param array{op: string, path: string, to?: string, sha256?: string} $operation */
     private function attempt(array $operation, \Closure $apply, ?string $fault = null): void
     {
         // Record before delegating so exceptions from the real store are visible too.

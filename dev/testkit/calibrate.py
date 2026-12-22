@@ -480,6 +480,7 @@ def run_calibration(source_repo: Path = ROOT, vendor_source: Path | None = None,
 
         bases = {"php": _run_suite(work, "php", traces, "clean"), "python": _run_suite(work, "python")}
         report["baselines"] = {suite: run.evidence() for suite, run in bases.items()}
+        report["population"] = {suite: sorted(run.tests) for suite, run in bases.items()}
         results = [
             _trial(work, mutant, bases[mutant.suite], traces if mutant == RECOVERY or
                    (mutant.kind == "negative_control" and mutant.suite == "php") else None)

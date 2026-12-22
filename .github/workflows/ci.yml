@@ -180,6 +180,8 @@ jobs:
 
             - name: Qualify test evidence with AnTT
               if: steps.proof.outputs.revision != ''
+              env:
+                  SYMPLE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
               run: |
                   export PATH="$RUNNER_TEMP/antt-bin:$PATH"
                   antt check --no-cache dev/antt/src

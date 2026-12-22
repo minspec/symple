@@ -20,17 +20,23 @@ def _save(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
-def _check_report(report: dict, code: int, rejected: set[str]) -> None:
+def _check_report(report: dict, code: int, expected: list[str], *, negative: bool) -> None:
     require(not report["caught"] and not report.get("axioms_reached") and not report.get("axioms")
             and report["trust"]["clean"] is True, "checker reported assumptions or internal errors")
-    if not rejected:
+    require(bool(expected), "empty proof population")
+    if not negative:
         require(code == 0 and report["verdict"] == "accepted" and report["exit_status"] == 0
                 and not report["cache_write_failure"], "the specification or positive obligations failed")
+        names = report["declared"]
+        require(names["symple.Observed"] == expected, "missing or unexpected observed claims")
+        require({"sound", "complete", "catch_sound"} <= set(names["symple.Calibration"])
+                and {"preflight", "external_source", "same_endpoint"} <= set(names["symple.Recovery"]),
+                "missing specification proofs")
         return
     require(code == 1 and report["verdict"] == "rejected:user" and report["module"] == "symple.Observed"
             and report["holes"]["goals"] == 0, "invalid red control")
     decls = report["declarations"]
-    require(len(decls) == len(rejected) and {d["name"] for d in decls} == rejected,
+    require(len(decls) == len(expected) and [d["name"] for d in decls] == expected,
             "the rejected declarations do not match the challenge")
     for d in decls:
         require(d["signature"] == "admitted" and d["status"] == "rejected"
@@ -46,7 +52,7 @@ def _prove(folder: Path, tools: dict, goals: dict, *, negative: bool) -> dict:
         root.write("mod Observed\n")
     (dest / "src/Observed.antt").write_text(module(goals), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="symple-proof-") as cache:
-        args = ["--no-cache", "src/Observed.antt"] if negative else ["src"]
+        args = ["--no-cache", "src/Observed.antt"] if negative else ["--declared", "src"]
         run = subprocess.run([tools["antt"], "report", *args], cwd=dest, capture_output=True,
                              env={**os.environ, "ANTT_CACHE_DIR": cache}, timeout=120)
         (dest / "checker.json").write_bytes(run.stdout)
@@ -54,7 +60,7 @@ def _prove(folder: Path, tools: dict, goals: dict, *, negative: bool) -> dict:
             print(run.stderr.decode(errors="replace")[-1500:], file=sys.stderr)
         report = json.loads(run.stdout)
         try:
-            _check_report(report, run.returncode, set(goals) if negative else set())
+            _check_report(report, run.returncode, list(goals), negative=negative)
         except (KeyError, ValueError):
             print(f"{dest.name}: exit {run.returncode}, {report.get('verdict')}, trust {report.get('trust')}")
             for decl in report.get("declarations", [])[:2]:
@@ -84,6 +90,7 @@ def run() -> int:
     result = {
         "schema": 1, "passed": False,
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "head": os.environ.get("SYMPLE_HEAD") or None,
         "expected_revision": load_config_graph().data("conf.deps.pins")["tool_versions"]["antt"]["revision"],
         "binary_sha256": {name: sha256(Path(path).read_bytes()).hexdigest() for name, path in tools.items()},
         "python": sys.version.split()[0],
