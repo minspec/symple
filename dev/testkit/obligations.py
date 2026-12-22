@@ -99,12 +99,15 @@ def obligations(report: dict[str, Any]) -> tuple[dict, dict]:
     """Return positive goals and deliberately false claims, matched by name."""
     good = {f"decision_{n:02d}": _decision(args, judge(*args)) for n, args in enumerate(product(*AXES))}
     pair, results = report["comparison"], report["results"]
-    require([r["id"] for r in results] == [m.id for m in MUTANTS], "changed calibration population")
+    require([(r["id"], r["kind"], r["suite"]) for r in results] == [(m.id, m.kind, m.suite) for m in MUTANTS],
+            "changed calibration population")
     require(pair["paired"] is True and pair["with_trace"] == next(r for r in results if r["id"] == RECOVERY.id)
             and pair["without_trace"]["id"] == RECOVERY.id, "unpaired M15 experiment")
     for i, row in enumerate([pair["without_trace"], *results]):
         fields = tuple(row[k] for k in ("kind", "baseline", "application", "outcome"))
         good[f"trial_{i:02d}"] = _decision(fields, row["verdict"])
+        if i:  # The legacy arm is measured with no prescribed outcome.
+            good[f"required_{i:02d}"] = f"Id C.Verdict C.{row['verdict']} (C.required C.{row['kind']})"
 
     data = report["recovery"]
     for label in ("clean", "control"):

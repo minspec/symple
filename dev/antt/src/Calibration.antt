@@ -26,6 +26,11 @@ judge fault healthy applied passed = escaped_fault
 judge negative_control healthy applied attributable = false_positive
 judge negative_control healthy applied passed = true_negative
 
+-- A verdict can be correctly classified and still fail the experiment.
+abbrev pub required : Kind → Verdict
+required fault = caught_fault
+required negative_control = true_negative
+
 -- A specification as evidence. Only detection can justify a caught fault.
 -- Each inconclusive verdict must also have an identifiable reason.
 pub data Supports : Kind → Baseline → Application → Outcome → Verdict → Type 0 where

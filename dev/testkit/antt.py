@@ -63,6 +63,9 @@ def _prove(folder: Path, tools: dict, goals: dict, *, negative: bool) -> dict:
             _check_report(report, run.returncode, list(goals), negative=negative)
         except (KeyError, ValueError):
             print(f"{dest.name}: exit {run.returncode}, {report.get('verdict')}, trust {report.get('trust')}")
+            for group in report.get("modules", []):
+                if group["verdict"] != "accepted":
+                    print(group["name"], str(group.get("declaration_reports"))[:900])
             for decl in report.get("declarations", [])[:2]:
                 print(decl.get("name"), decl.get("status"), str(decl.get("errors"))[:650])
             raise
