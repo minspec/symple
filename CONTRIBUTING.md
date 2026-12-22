@@ -11,7 +11,9 @@ Breaking changes are welcome. Describe what users need to change and test the ne
 clean install. Keep project files, user choices, and execution permissions safe across updates
 and removal.
 
-Read the upstream release notes and migration guides when updating dependencies. Look for
+Check prereleases with `composer show --all <package>` when reviewing dependencies.
+`composer outdated` can miss a new major version while it is in beta.
+Read the upstream release notes and migration guides. Look for
 new syntax Symple should understand, APIs that replace workarounds, and changed defaults
 that affect applications. Test the behavior with a small example and explain any pins that
 have to stay behind. Run the lowest dependency check to catch a missing version floor.
