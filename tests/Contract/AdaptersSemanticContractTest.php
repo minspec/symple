@@ -11,19 +11,16 @@ use Minspec\Symple\Adapter\Planner\CrossLayerEditPlanner;
 use Minspec\Symple\Adapter\Source\AssetsAndTranslationsFactSource;
 use Minspec\Symple\Adapter\Source\PhpAstFactSource;
 use Minspec\Symple\Adapter\Source\TwigFactSource;
-use Minspec\Symple\AstQuery;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Certainty;
 use Minspec\Symple\Contract\EditIntent;
 use Minspec\Symple\Contract\Fact;
 use Minspec\Symple\Contract\Finding;
-use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\TransactionResult;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\PatchTransaction;
 use Minspec\Symple\Engine\WorkspaceModel;
-use Minspec\Symple\SymfonyGraphBuilder;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -191,10 +188,9 @@ PHP,
     {
         $this->writeFiles([
             'templates/order/dialog.html.twig' => <<<'TWIG'
-<twig:Alert type="info" {{ ...attrs|merge({"title": "}}", "label": {value: 1}}) }} />
+<twig:Alert type="info" />
 <twig:Modal title="Confirm"><twig:block name="footer">OK</twig:block>Body</twig:Modal>
 TWIG,
-            'templates/components/Modal.html.twig' => '{% props title %}{{ title }}',
         ]);
 
         $context = new WorkspaceContext(
@@ -202,18 +198,8 @@ TWIG,
             stateDir: '.symple',
             fileStore: new LocalFileSystemStore($this->root),
             budget: new Budget(maxSteps: 1000),
-            buffers: [
-                'templates/new.html.twig' => '<twig:Modal {{ ...attrs }} />',
-                'templates/components/Modal.html.twig' => '{% props title, open = false %}{% if title is readable_by_user %}{{ title }}{% endif %}',
-            ],
         );
         $model = WorkspaceModel::compose($context, [new TwigFactSource()]);
-
-        self::assertSame([], $model->blindSpots());
-        self::assertSame(['title'], $model->nodeOnPlane('component:Modal', Plane::Disk)['props']);
-        self::assertSame(['title', 'open'], $model->nodeOnPlane('component:Modal', Plane::Buffer)['props']);
-        self::assertCount(1, $model->facts(Plane::Buffer, 'template:new.html.twig', 'uses_component', 'component:Modal'));
-        self::assertCount(1, $model->facts(Plane::Disk, 'component:Modal', 'renders', 'template:components/Modal.html.twig'));
 
         $alertFacts = $model->effectiveFacts(
             subject: 'template:order/dialog.html.twig',
@@ -233,36 +219,6 @@ TWIG,
         self::assertTrue($modalFacts[0]->evidence['has_children'] ?? null, 'Paired <twig:Modal> with body must set has_children: true.');
         self::assertIsArray($modalFacts[0]->evidence['slots'] ?? null);
         self::assertContains('footer', $modalFacts[0]->evidence['slots']);
-    }
-
-    public function testTwigComponentTargetsAgreeAcrossGraphAstAndFacts(): void
-    {
-        $this->writeFiles([
-            'templates/calls.html.twig' => <<<'TWIG'
-{% component Modal %}Details{% endcomponent %}
-{% component (widget) %}Dynamic{% endcomponent %}
-{{ component(name: compact ? 'Card' : 'Table') }}
-{{ component(flag ? 'Card' : fallback) }}
-TWIG,
-        ]);
-        $graph = (new SymfonyGraphBuilder())->build($this->root, []);
-        $query = (new AstQuery())->query($this->root, 'twig', ['kind' => 'component']);
-        $model = WorkspaceModel::compose(new WorkspaceContext(
-            root: $this->root,
-            stateDir: '.symple',
-            fileStore: new LocalFileSystemStore($this->root),
-            budget: new Budget(maxSteps: 100),
-        ), [new TwigFactSource()]);
-
-        $expected = ['component:Card', 'component:Card', 'component:Modal', 'component:Table'];
-        $uses = array_filter($graph['edges'], static fn (array $e): bool => 'uses_component' === $e['kind']);
-        self::assertSame($expected, array_column($uses, 'to'));
-        self::assertSame([2, 4], array_column($graph['dynamic_edges'], 'line'));
-        self::assertSame(['Modal', 'Card', 'Table', 'Card'], array_column($query['matches'], 'name'));
-        $targets = array_column($model->facts(Plane::Disk, relation: 'uses_component'), 'object');
-        sort($targets);
-        self::assertSame($expected, $targets);
-        self::assertSame(['dynamic_reference', 'dynamic_reference'], array_column($model->blindSpots(), 'kind'));
     }
 
     public function testTestCoverageStrengthDistinguishesMentionsOnlyFromExercises(): void

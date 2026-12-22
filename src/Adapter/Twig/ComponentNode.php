@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Minspec\Symple\Twig;
+namespace Minspec\Symple\Adapter\Twig;
 
 use Twig\Node\Expression\AbstractExpression;
 use Twig\Node\Node;

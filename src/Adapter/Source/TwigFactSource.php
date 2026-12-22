@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Adapter\Source;
 
+use Minspec\Symple\Adapter\Twig\ComponentNode;
+use Minspec\Symple\Adapter\Twig\TemplateParser;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Certainty;
 use Minspec\Symple\Contract\Completeness;
@@ -13,8 +15,6 @@ use Minspec\Symple\Contract\NodeId;
 use Minspec\Symple\Contract\Observation;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
-use Minspec\Symple\Twig\ComponentNode;
-use Minspec\Symple\Twig\TemplateParser;
 use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
 use Twig\Node\EmbedNode;

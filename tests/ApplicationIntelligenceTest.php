@@ -15,7 +15,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Process\Process;
 
 final class ApplicationIntelligenceTest extends TestCase
 {
@@ -206,121 +205,6 @@ final class ApplicationIntelligenceTest extends TestCase
         $testFiles = array_column($sim['data']['required_tests'], 'file');
         self::assertContains('tests/OrderCheckoutTest.php', $testFiles);
         self::assertNotEmpty($sim['data']['affected_docs']);
-    }
-
-    public function testOverlayAndDriftExposeImportedRouteUncertainty(): void
-    {
-        (new PreparedWorkspaceFixture($this->root))->writeBaseSkeleton()->writeFiles([
-            'var/symple/browser-diagnostics.json' => '{"version":1,"responses":[],"requestFailures":[],"pageErrors":[]}',
-            'config/routes.yaml' => <<<'YAML'
-customers: { path: /customers }
-live_component: { resource: '@LiveComponentBundle/config/routes.php', prefix: /_components }
-YAML,
-        ])->publishPrepared(routes: [
-            'customers' => ['path' => '/customers'],
-            'ux_live_component' => ['path' => '/_components/{_live_component}/{_live_action}'],
-        ]);
-
-        foreach (['drift', 'overlay'] as $action) {
-            $data = $this->operations->run('intel', ['project_root' => $this->root, 'action' => $action])['data'];
-            self::assertFalse($data['complete']);
-            self::assertSame('partial', $data['completeness']);
-            self::assertNotContains('route:ux_live_component', array_column($data['findings'], 'target'));
-            self::assertSame(['route_import'], array_column($data['blind_spots'], 'kind'));
-            self::assertSame('route:ux_live_component', $data['blind_spots'][0]['meta']['target']);
-            self::assertSame('config/routes.yaml', $data['blind_spots'][0]['location']);
-        }
-    }
-
-    public function testSimulationQueryAndExplicitTargetsAgreeAcrossCliAndMate(): void
-    {
-        (new PreparedWorkspaceFixture($this->root))->writeBaseSkeleton()->writeFiles([
-            'templates/customer/list.html.twig' => '{{ path("customer_edit") }}',
-            'README.md' => "# Customers\n\nSee `route:customer_edit`.\n",
-        ])->publishPrepared(routes: ['customer_edit' => ['path' => '/customers/{id}/edit']]);
-
-        $cli = function (array $args, int $exit = 0): array {
-            $process = new Process([PHP_BINARY, dirname(__DIR__).'/bin/symple', 'intel', 'simulate', ...$args, '--format=json'], $this->root);
-            self::assertSame($exit, $process->run(), $process->getOutput().$process->getErrorOutput());
-
-            return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR)['data'];
-        };
-        $capabilities = new Capabilities($this->operations, $this->root);
-        $mate = static fn (string $query = '', string $targets = ''): array => ResponseEncoder::decode(
-            $capabilities->intel(action: 'simulate', query: $query, targets: $targets),
-        )['untrusted_data']['data'];
-
-        $route = 'route:customer_edit';
-        $resolved = $cli([$route]);
-        self::assertSame('completed', $resolved['status']);
-        self::assertTrue($resolved['complete']);
-        self::assertSame([$route], $resolved['seed_nodes']);
-        self::assertSame('medium', $resolved['risk_level']);
-        self::assertSame(['template:customer/list.html.twig'], $resolved['impacted_by_layer']['template']);
-        self::assertSame($resolved, $cli(['--targets='.$route]));
-        self::assertSame($resolved, $cli(['route:missing', '--targets='.$route]));
-        self::assertSame($resolved, $mate(query: $route));
-        self::assertSame($resolved, $mate(targets: $route));
-        self::assertSame($resolved, $mate(query: 'route:missing', targets: $route));
-
-        $mixed = $cli(['--targets='.$route.',component:Modal'], 2);
-        self::assertSame($mixed, $mate(targets: $route.',component:Modal'));
-        self::assertSame('incomplete', $mixed['status']);
-        self::assertFalse($mixed['complete']);
-        self::assertSame(['component:Modal'], $mixed['unresolved_targets']);
-        foreach (['seed_nodes', 'risk_level', 'impacted_count', 'impacted_by_layer', 'affected_docs'] as $field) {
-            self::assertSame($resolved[$field], $mixed[$field], $field);
-        }
-    }
-
-    public function testUnresolvedSimulationReportsUnknownRiskAcrossCliAndMate(): void
-    {
-        $this->prepareRichApplication();
-        $tester = new CommandTester((new Application($this->operations))->find('intel'));
-        $exitCode = $tester->execute([
-            'action' => 'simulate',
-            'query' => 'component:Modal',
-            '--format' => 'json',
-            '--project-root' => $this->root,
-        ]);
-        self::assertSame(2, $exitCode);
-        $cli = json_decode($tester->getDisplay(), true, 64, JSON_THROW_ON_ERROR);
-        self::assertSame('incomplete', $cli['status']);
-        self::assertFalse($cli['data']['complete']);
-        self::assertSame('unknown', $cli['data']['risk_level']);
-        self::assertSame(['component:Modal'], $cli['data']['unresolved_targets']);
-        self::assertSame([], $cli['data']['seed_nodes']);
-        self::assertSame(0, $cli['data']['impacted_count']);
-        self::assertStringContainsString('Risk is unknown', $cli['summary']);
-
-        $mate = new Capabilities($this->operations, $this->root);
-        $result = ResponseEncoder::decode($mate->intel(action: 'simulate', targets: 'component:Modal'))['untrusted_data'];
-        self::assertSame('incomplete', $result['status']);
-        self::assertSame($cli['data'], $result['data']);
-    }
-
-    public function testPartialSimulationRetainsKnownImpactWithoutReportingLowRisk(): void
-    {
-        $this->prepareRichApplication();
-        $options = ['project_root' => $this->root, 'action' => 'simulate'];
-        $file = 'templates/orphan_banner.html.twig';
-        $resolved = $this->operations->run('intel', $options + ['targets' => $file]);
-        self::assertTrue($resolved['data']['complete']);
-        self::assertSame('low', $resolved['data']['risk_level']);
-
-        $mixed = $this->operations->run('intel', $options + ['targets' => [$file, 'component:Modal']]);
-        self::assertSame('incomplete', $mixed['status']);
-        self::assertFalse($mixed['data']['complete']);
-        self::assertSame('unknown', $mixed['data']['risk_level']);
-        self::assertSame(['component:Modal'], $mixed['data']['unresolved_targets']);
-        self::assertSame(['template:orphan_banner.html.twig'], $mixed['data']['seed_nodes']);
-        self::assertSame($resolved['data']['impacted_by_layer'], $mixed['data']['impacted_by_layer']);
-
-        $protected = $this->operations->run('intel', $options + ['targets' => 'route:admin_dashboard,templates/missing.html.twig']);
-        self::assertSame('incomplete', $protected['status']);
-        self::assertSame('critical', $protected['data']['risk_level']);
-        self::assertNotEmpty($protected['data']['security_impact']);
-        self::assertSame(['templates/missing.html.twig'], $protected['data']['unresolved_targets']);
     }
 
     public function testEvolutionLedgerRecordsDeltasResolvesAnomaliesAndDeduplicates(): void

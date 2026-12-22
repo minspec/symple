@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Adapter\Twig\ComponentNode;
+use Minspec\Symple\Adapter\Twig\TemplateParser;
 use Minspec\Symple\Preparation\ProjectPath;
-use Minspec\Symple\Twig\ComponentNode;
-use Minspec\Symple\Twig\TemplateParser;
 use PhpParser\Node;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
