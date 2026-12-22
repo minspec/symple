@@ -264,6 +264,14 @@ def cmd_buildx_prewarm(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "select":
+        # Let the classifier parse its own options, including --help.
+        extra = argv[1:]
+        if extra and extra[0] == "--":
+            extra = extra[1:]
+        return subprocess.run([sys.executable, "tools/ci-changes.py", *extra], cwd=ROOT).returncode
+
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -295,8 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     p_br.add_argument("app", type=Path, nargs="?", default=ROOT / "dev/app")
     p_br.add_argument("--docker", action="store_true")
 
-    p_sel = sub.add_parser("select", help="Run fail-closed CI path classifier")
-    p_sel.add_argument("extra", nargs=argparse.REMAINDER)
+    sub.add_parser("select", help="Run fail-closed CI path classifier")
 
     p_inv = sub.add_parser("inventory", help="Emit automated AST and CI workflow inventory")
     p_inv.add_argument("--markdown", action="store_true")
@@ -327,8 +334,6 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_providers(args)
     if args.command == "browser":
         return cmd_browser(args)
-    if args.command == "select":
-        return subprocess.run([sys.executable, "tools/ci-changes.py", *args.extra], cwd=ROOT).returncode
     if args.command == "inventory":
         extra = ["--markdown"] if args.markdown else []
         return subprocess.run([sys.executable, "dev/testkit/inventory.py", *extra], cwd=ROOT).returncode

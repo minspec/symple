@@ -154,6 +154,16 @@ class CiChangesClassificationTest(unittest.TestCase):
             self.assertEqual("full", ci_changes.classify_git("pull_request", "--option", h256, repo=repo256)["classification"])
             self.assertEqual("full", ci_changes.classify_git("pull_request", "", h256, repo=repo256)["classification"])
 
+    def test_verify_select_forwards_classifier_options(self) -> None:
+        command = [sys.executable, "tools/verify.py", "select"]
+        for separator in ([], ["--"]):
+            with self.subTest(separator=separator):
+                output = subprocess.check_output(
+                    [*command, *separator, "--event", "pull_request", "--paths", "src/Config.php"],
+                    cwd=ROOT, text=True,
+                )
+                self.assertEqual(ci_changes.classify_paths(["src/Config.php"]), json.loads(output))
+
     def test_cli_writes_github_output_and_ci_gate_enforces_selection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output_file = Path(tmp) / "github_output.txt"
