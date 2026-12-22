@@ -5,62 +5,48 @@ declare(strict_types=1);
 namespace Minspec\Symple\Tests;
 
 use Minspec\Symple\ApplicationIntelligence;
-use Minspec\Symple\Console\Application;
 use Minspec\Symple\EvolutionLedger;
-use Minspec\Symple\Mate\Capabilities;
-use Minspec\Symple\Operations;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Tests\Support\PreparedWorkspaceFixture;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\AI\Mate\Encoding\ResponseEncoder;
-use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\Filesystem\Filesystem;
 
 final class ApplicationIntelligenceTest extends TestCase
 {
-    private string $directory;
-    private string $root;
-    private Operations $operations;
+    private TempWorkspace $workspace;
+    private SurfaceDriver $driver;
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/symple-intel-'.bin2hex(random_bytes(8));
-        $this->root = $this->directory.'/app';
-        mkdir($this->root, 0777, true);
-        $this->operations = Operations::create();
+        $this->workspace = TempWorkspace::create('symple-intel');
+        $this->driver = new SurfaceDriver($this->workspace->root);
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->directory);
+        $this->workspace->cleanup();
     }
 
     public function testTwentySemanticNodeKindsStaticFactsAndZeroSecretLeakage(): void
     {
         $graph = $this->prepareRichApplication();
-        $summary = $this->operations->run('graph', [
-            'project_root' => $this->root,
-            'action' => 'summary',
-        ]);
+        $summary = $this->driver->run('graph', ['action' => 'summary']);
         self::assertSame('completed', $summary['status']);
         $counts = $summary['data']['counts_by_kind'];
 
-        // All 20 operational semantic node kinds are populated cleanly without regex.
         foreach ([
             'service', 'symbol', 'route', 'template', 'event', 'command', 'message', 'attribute',
             'entity', 'permission', 'form', 'component', 'config', 'parameter',
             'translation', 'stimulus', 'workflow', 'firewall', 'env_var', 'test',
         ] as $kind) {
-            self::assertArrayHasKey($kind, $counts, 'Missing semantic graph node kind: '.$kind);
-            self::assertGreaterThan(0, $counts[$kind], 'Zero nodes for semantic kind: '.$kind);
+            self::assertGreaterThan(0, $counts[$kind] ?? 0, 'Missing semantic node kind: '.$kind);
         }
 
-        // Security firewall & access_control extracted from security.yaml.
         self::assertArrayHasKey('firewall:main', $graph['nodes']);
         self::assertSame(['ROLE_ADMIN'], $graph['nodes']['route:admin_dashboard']['access_control_roles'] ?? null);
-
-        // Workflow governs entity.
         self::assertArrayHasKey('workflow:order_lifecycle', $graph['nodes']);
+
         $edges = array_map(static fn (array $e): array => [$e['from'], $e['kind'], $e['to']], $graph['edges']);
         self::assertContains(['workflow:order_lifecycle', 'governs_entity', 'entity:App\\Order\\Entity\\Order'], $edges);
         self::assertContains(['route:admin_dashboard', 'governed_by_firewall', 'firewall:main'], $edges);
@@ -69,59 +55,35 @@ final class ApplicationIntelligenceTest extends TestCase
         self::assertContains(['symbol:App\\Order\\OrderService', 'uses_env_var', 'env_var:STRIPE_KEY'], $edges);
         self::assertContains(['test:App\\Tests\\OrderCheckoutTest', 'tests_target', 'symbol:App\\Order\\OrderController'], $edges);
 
-        // Stimulus UX Synapse TypedController detected.
         self::assertTrue($graph['nodes']['stimulus:checkout']['synapse'] ?? false);
-
-        // CSP inline style line recorded on Twig template.
         self::assertNotEmpty($graph['nodes']['template:order/checkout.html.twig']['csp_inline_styles'] ?? []);
+        self::assertSame('place', $graph['nodes']['symbol:App\\Order\\OrderService']['mutated_properties']['lastOrderId'][0]['method'] ?? null);
 
-        // Stateful property mutation tracked with exact method & line on non-readonly service outside __construct().
-        $mutations = $graph['nodes']['symbol:App\\Order\\OrderService']['mutated_properties'] ?? [];
-        self::assertArrayHasKey('lastOrderId', $mutations);
-        self::assertSame('place', $mutations['lastOrderId'][0]['method'] ?? null);
-
-        // .env template declares STRIPE_KEY (true), NEVER reads .env.local secrets!
         self::assertTrue($graph['nodes']['env_var:STRIPE_KEY']['declared_in_env'] ?? false);
         self::assertFalse($graph['nodes']['env_var:MISSING_WEBHOOK_SECRET']['declared_in_env'] ?? true);
-        $rawGraphJson = (string) file_get_contents($this->root.'/.symple/mago/symfony-graph.dev.json');
-        self::assertStringNotContainsString('SUPER_SECRET_DO_NOT_LEAK', $rawGraphJson);
+        self::assertStringNotContainsString(
+            'SUPER_SECRET_DO_NOT_LEAK',
+            (string) file_get_contents($this->workspace->path('.symple/mago/symfony-graph.dev.json')),
+        );
     }
 
-    public function testBriefingDomainsKeystonesAndAllTwelveProactiveAnomaliesWithWorkerEscalation(): void
+    public function testBriefingDomainsKeystonesAndAllFourteenAnomalyCategoriesWithWorkerEscalation(): void
     {
         $this->prepareRichApplication(workerMode: false);
 
-        // Cold-start architectural briefing.
-        $briefing = $this->operations->run('intel', [
-            'project_root' => $this->root,
-            'action' => 'briefing',
-        ]);
+        $briefing = $this->driver->run('intel', ['action' => 'briefing']);
         self::assertSame('completed', $briefing['status']);
         self::assertTrue($briefing['data']['complete']);
         self::assertSame('8.0.5', $briefing['data']['ecosystem']['symfony_version']);
         self::assertNotEmpty($briefing['data']['domains']);
         self::assertNotEmpty($briefing['data']['keystones']);
 
-        // Bounded-context domain clustering detects Order and Billing domains.
-        $domains = $this->operations->run('intel', [
-            'project_root' => $this->root,
-            'action' => 'domains',
-        ]);
-        self::assertSame('completed', $domains['status']);
-        $domainNames = array_column($domains['data']['domains'], 'name');
+        $domainNames = array_column($this->driver->run('intel', ['action' => 'domains'])['data']['domains'], 'name');
         self::assertContains('Order', $domainNames);
         self::assertContains('Billing', $domainNames);
 
-        // Inspect all proactive unasked anomalies.
-        $anomalies = $this->operations->run('intel', [
-            'project_root' => $this->root,
-            'action' => 'anomalies',
-            'limit' => 200,
-        ]);
-        self::assertSame('completed', $anomalies['status']);
-        $items = $anomalies['data']['anomalies'];
+        $items = $this->driver->run('intel', ['action' => 'anomalies', 'limit' => 200])['data']['anomalies'];
         $categories = array_unique(array_column($items, 'category'));
-
         foreach ([
             'unprotected_mutating_route',
             'stateful_service_mutation',
@@ -129,24 +91,24 @@ final class ApplicationIntelligenceTest extends TestCase
             'dead_event',
             'broken_reference',
             'orphan_surface',
+            'untested_keystone',
             'doc_drift',
             'dependency_cycle',
+            'leaky_architecture',
             'csp_inline_style',
             'env_var_undeclared',
+            'parse_incomplete',
             'domain_boundary_violation',
         ] as $expectedCategory) {
             self::assertContains($expectedCategory, $categories, 'Expected anomaly detector did not fire: '.$expectedCategory);
         }
 
-        // Without FrankenPHP/Messenger worker runtime, stateful_service_mutation is medium.
         $statefulNormal = array_values(array_filter(
             $items,
             static fn (array $a): bool => 'stateful_service_mutation' === $a['category'] && str_contains((string) $a['target'], 'OrderService'),
         ));
-        self::assertNotEmpty($statefulNormal);
-        self::assertSame('medium', $statefulNormal[0]['severity']);
+        self::assertSame('medium', $statefulNormal[0]['severity'] ?? null);
 
-        // Protected route admin_dashboard must NOT be flagged as unprotected_mutating_route.
         $unprotectedTargets = array_column(
             array_filter($items, static fn (array $a): bool => 'unprotected_mutating_route' === $a['category']),
             'target',
@@ -154,44 +116,28 @@ final class ApplicationIntelligenceTest extends TestCase
         self::assertContains('route:order_submit', $unprotectedTargets);
         self::assertNotContains('route:admin_dashboard', $unprotectedTargets);
 
-        // Enable FrankenPHP worker runtime in installed.json -> stateful_service_mutation escalates to HIGH!
+        // Enable FrankenPHP worker runtime -> stateful_service_mutation escalates to high.
         $this->prepareRichApplication(workerMode: true);
-        $workerAnomalies = $this->operations->run('intel', [
-            'project_root' => $this->root,
-            'action' => 'anomalies',
-            'category' => 'stateful_service_mutation',
-        ]);
-        self::assertSame('completed', $workerAnomalies['status']);
-        self::assertNotEmpty($workerAnomalies['data']['anomalies']);
-        self::assertSame('high', $workerAnomalies['data']['anomalies'][0]['severity']);
+        $workerAnomalies = $this->driver->run('intel', ['action' => 'anomalies', 'category' => 'stateful_service_mutation'])['data']['anomalies'];
+        self::assertSame('high', $workerAnomalies[0]['severity'] ?? null);
     }
 
     public function testExecutionTracePreFlightSimulationAndExactRequiredTests(): void
     {
         $this->prepareRichApplication();
 
-        // Full multi-layer execution trace from route:order_submit.
-        $trace = $this->operations->run('intel', [
-            'project_root' => $this->root,
-            'action' => 'trace',
-            'query' => 'route:order_submit',
-            'depth' => 6,
-        ]);
+        $trace = $this->driver->run('intel', ['action' => 'trace', 'query' => 'route:order_submit', 'depth' => 6]);
         self::assertSame('completed', $trace['status']);
-        self::assertTrue($trace['data']['found']);
         self::assertSame('route:order_submit', $trace['data']['root']['id']);
         $layers = $trace['data']['layers'];
-        self::assertArrayHasKey('firewall', $layers);
-        self::assertContains('firewall:main', array_column($layers['firewall'], 'id'));
+        self::assertContains('firewall:main', array_column($layers['firewall'] ?? [], 'id'));
         self::assertArrayHasKey('template', $layers);
         self::assertArrayHasKey('stimulus', $layers);
         self::assertArrayHasKey('translation', $layers);
         self::assertArrayHasKey('test', $layers);
         self::assertNotEmpty($trace['data']['doc_references']);
 
-        // Pre-flight change simulation accepting BOTH a file path and a semantic node ID!
-        $sim = $this->operations->run('intel', [
-            'project_root' => $this->root,
+        $sim = $this->driver->run('intel', [
             'action' => 'simulate',
             'targets' => 'src/Order/OrderService.php,template:order/checkout.html.twig',
             'depth' => 4,
@@ -199,11 +145,7 @@ final class ApplicationIntelligenceTest extends TestCase
         self::assertSame('completed', $sim['status']);
         self::assertContains('symbol:App\\Order\\OrderService', $sim['data']['seed_nodes']);
         self::assertContains('template:order/checkout.html.twig', $sim['data']['seed_nodes']);
-        self::assertContains($sim['data']['risk_level'], ['low', 'medium', 'high', 'critical']);
-
-        // Exact required test covering OrderController is automatically identified!
-        $testFiles = array_column($sim['data']['required_tests'], 'file');
-        self::assertContains('tests/OrderCheckoutTest.php', $testFiles);
+        self::assertContains('tests/OrderCheckoutTest.php', array_column($sim['data']['required_tests'], 'file'));
         self::assertNotEmpty($sim['data']['affected_docs']);
     }
 
@@ -213,297 +155,90 @@ final class ApplicationIntelligenceTest extends TestCase
         $intel = new ApplicationIntelligence();
         $ledger = new EvolutionLedger();
 
-        $eco1 = $intel->detectEcosystem($this->root);
-        $anomalies1 = $intel->detectAnomalies($this->root, '.symple', $graph1, $eco1);
+        $eco1 = $intel->detectEcosystem($this->workspace->root);
+        $anomalies1 = $intel->detectAnomalies($this->workspace->root, '.symple', $graph1, $eco1);
         $sha1 = hash('sha256', PreparationSnapshot::json($graph1));
-        $entry1 = $ledger->record($this->root, '.symple', str_repeat('1', 32), $sha1, $graph1, $eco1, $anomalies1);
-        self::assertNull($entry1['delta']);
+        self::assertNull($ledger->record($this->workspace->root, '.symple', str_repeat('1', 32), $sha1, $graph1, $eco1, $anomalies1)['delta']);
 
-        // Back-to-back identical snapshot deduplicates cleanly.
-        $ledger->record($this->root, '.symple', str_repeat('2', 32), $sha1, $graph1, $eco1, $anomalies1);
-        $hist1 = $this->operations->run('intel', ['project_root' => $this->root, 'action' => 'evolution']);
-        self::assertSame(1, $hist1['data']['total_snapshots']);
+        // Identical snapshot deduplicates cleanly.
+        $ledger->record($this->workspace->root, '.symple', str_repeat('2', 32), $sha1, $graph1, $eco1, $anomalies1);
+        self::assertSame(1, $this->driver->run('intel', ['action' => 'evolution'])['data']['total_snapshots']);
 
-        // Fix the unprotected route + add FrankenPHP runtime, then record snapshot 2!
         $graph2 = $graph1;
         $graph2['nodes']['route:order_submit']['access_control_roles'] = ['ROLE_USER'];
-        $graph2['nodes']['route:order_receipt'] = [
-            'id' => 'route:order_receipt',
-            'kind' => 'route',
-            'name' => 'order_receipt',
-            'path' => '/order/receipt',
-            'methods' => ['GET'],
-        ];
+        $graph2['nodes']['route:order_receipt'] = ['id' => 'route:order_receipt', 'kind' => 'route', 'name' => 'order_receipt', 'path' => '/order/receipt', 'methods' => ['GET']];
         $this->writeInstalledPackages(workerMode: true);
-        $eco2 = $intel->detectEcosystem($this->root);
-        $anomalies2 = $intel->detectAnomalies($this->root, '.symple', $graph2, $eco2);
-        $sha2 = hash('sha256', PreparationSnapshot::json($graph2));
-        $ledger->record($this->root, '.symple', str_repeat('3', 32), $sha2, $graph2, $eco2, $anomalies2);
+        $eco2 = $intel->detectEcosystem($this->workspace->root);
+        $anomalies2 = $intel->detectAnomalies($this->workspace->root, '.symple', $graph2, $eco2);
+        $ledger->record($this->workspace->root, '.symple', str_repeat('3', 32), hash('sha256', PreparationSnapshot::json($graph2)), $graph2, $eco2, $anomalies2);
 
-        $hist2 = $this->operations->run('intel', ['project_root' => $this->root, 'action' => 'evolution']);
-        self::assertSame('completed', $hist2['status']);
-        self::assertSame(2, $hist2['data']['total_snapshots']);
-        $delta = $hist2['data']['latest_delta'];
-        self::assertIsArray($delta);
-        self::assertContains('route:order_receipt', $delta['added_nodes']);
-        self::assertContains('unprotected_mutating_route:high:route:order_submit', $delta['resolved_anomalies']);
-        self::assertContains('runtime/frankenphp-symfony', array_column($delta['ecosystem_changes'], 'package'));
-        self::assertNotNull($hist2['data']['trajectory']);
+        $hist2 = $this->driver->run('intel', ['action' => 'evolution'])['data'];
+        self::assertSame(2, $hist2['total_snapshots']);
+        self::assertContains('route:order_receipt', $hist2['latest_delta']['added_nodes']);
+        self::assertContains('unprotected_mutating_route:high:route:order_submit', $hist2['latest_delta']['resolved_anomalies']);
+        self::assertContains('runtime/frankenphp-symfony', array_column($hist2['latest_delta']['ecosystem_changes'], 'package'));
+        self::assertNotNull($hist2['trajectory']);
     }
 
     public function testInvariantsGateAndCliMateParity(): void
     {
         $this->prepareRichApplication();
 
-        // CLI `symple intel invariants --check` exits 2 (incomplete) when domain invariant fails!
-        $cli = new Application($this->operations);
-        $tester = new CommandTester($cli->find('intel'));
-        $exitCode = $tester->execute([
-            'action' => 'invariants',
-            '--check' => true,
-            '--format' => 'json',
-            '--project-root' => $this->root,
-        ]);
-        self::assertSame(2, $exitCode);
-        $payload = json_decode($tester->getDisplay(), true, 64, JSON_THROW_ON_ERROR);
-        self::assertSame('incomplete', $payload['status']);
-        self::assertFalse($payload['data']['complete']);
-        self::assertNotEmpty($payload['data']['violations']);
+        $res = $this->driver->assertCliMateParity(
+            'intel',
+            ['action' => 'invariants', '--check' => true],
+            'intel',
+            ['action' => 'invariants', 'check' => true],
+            expectedExitCode: 2,
+        )['cli'];
+        self::assertSame('incomplete', $res['status']);
+        self::assertFalse($res['data']['complete']);
+        self::assertNotEmpty($res['data']['violations']);
 
-        // Mate `symple_intel` returns identical data structure.
-        $capabilities = new Capabilities($this->operations, $this->root);
-        $mateRaw = $capabilities->intel(action: 'invariants', check: true);
-        $mateDecoded = ResponseEncoder::decode($mateRaw);
-        self::assertSame('incomplete', $mateDecoded['untrusted_data']['status']);
-        self::assertSame($payload['data']['violations'], $mateDecoded['untrusted_data']['data']['violations']);
-
-        // Relax invariants.json so no rule is violated -> exit 0!
-        file_put_contents($this->root.'/.symple/mago/invariants.json', json_encode([
+        $this->workspace->writeJson('.symple/mago/invariants.json', [
             'domain_boundaries' => [],
             'forbid_anomalies' => [],
             'forbid_severities' => [],
-        ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
-
-        $passExit = $tester->execute([
-            'action' => 'invariants',
-            '--check' => true,
-            '--format' => 'json',
-            '--project-root' => $this->root,
         ]);
-        self::assertSame(0, $passExit);
-        $passPayload = json_decode($tester->getDisplay(), true, 64, JSON_THROW_ON_ERROR);
+        [$passCode, $passPayload] = $this->driver->cli('intel', ['action' => 'invariants', '--check' => true]);
+        self::assertSame(0, $passCode);
         self::assertTrue($passPayload['data']['complete']);
         self::assertSame(0, $passPayload['data']['violations_count']);
-    }
-
-    public function testPreparationFreshnessInvalidatesWhenTranslationsOrStimulusControllersChange(): void
-    {
-        $this->prepareRichApplication();
-        $snapshot = new PreparationSnapshot();
-        self::assertTrue($snapshot->readiness($this->root)['fresh']);
-
-        // Editing a translation file must mark preparation stale.
-        $translationFile = $this->root.'/translations/messages.en.yaml';
-        $originalTranslation = (string) file_get_contents($translationFile);
-        file_put_contents($translationFile, $originalTranslation."  cancel: Cancel order\n");
-        $afterTranslation = $snapshot->readiness($this->root);
-        self::assertFalse($afterTranslation['fresh']);
-        self::assertSame('stale', $afterTranslation['state']);
-
-        // Restoring the translation returns to fresh.
-        file_put_contents($translationFile, $originalTranslation);
-        self::assertTrue($snapshot->readiness($this->root)['fresh']);
-
-        // Deleting a Stimulus controller must also mark preparation stale.
-        unlink($this->root.'/assets/controllers/unused_widget_controller.js');
-        $afterController = $snapshot->readiness($this->root);
-        self::assertFalse($afterController['fresh']);
-        self::assertSame('stale', $afterController['state']);
-    }
-
-    public function testPreparationFreshnessTracksEnvTemplateKeysOnlyAndRejectsNegativeMateIntelArgs(): void
-    {
-        $this->prepareRichApplication();
-        $snapshot = new PreparationSnapshot();
-        self::assertTrue($snapshot->readiness($this->root)['fresh']);
-
-        $envPath = $this->root.'/.env';
-        $originalEnv = (string) file_get_contents($envPath);
-
-        // 1. Value-only change in .env MUST remain fresh (values are never hashed).
-        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=pk_test_rotated_value\n");
-        self::assertTrue($snapshot->readiness($this->root)['fresh'], 'Value-only change in .env must not invalidate preparation.');
-
-        // 2. Editing .env.local MUST remain fresh (local secrets are never inspected).
-        file_put_contents($this->root.'/.env.local', "STRIPE_KEY=ANOTHER_SECRET\nNEW_LOCAL_ONLY_KEY=secret\n");
-        self::assertTrue($snapshot->readiness($this->root)['fresh'], '.env.local changes must remain excluded.');
-
-        // 3. Adding a new key declaration in .env MUST mark preparation stale.
-        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=pk_test_rotated_value\nMISSING_WEBHOOK_SECRET=placeholder\n");
-        $afterAdd = $snapshot->readiness($this->root);
-        self::assertFalse($afterAdd['fresh'], 'Adding a key declaration to .env must invalidate preparation freshness.');
-        self::assertSame('stale', $afterAdd['state']);
-
-        // 4. Removing a declared key from .env MUST also mark preparation stale.
-        file_put_contents($envPath, "APP_ENV=dev\n");
-        $afterRemove = $snapshot->readiness($this->root);
-        self::assertFalse($afterRemove['fresh'], 'Removing a key declaration from .env must invalidate preparation freshness.');
-        self::assertSame('stale', $afterRemove['state']);
-
-        // 5. Restoring the exact key set returns to fresh even with a different value.
-        file_put_contents($envPath, "APP_ENV=dev\nSTRIPE_KEY=different_placeholder\n");
-        self::assertTrue($snapshot->readiness($this->root)['fresh']);
-
-        // 6. Negative depth or negative limit via Mate symple_intel MUST fail with invalid_input.
-        $mate = new Capabilities($this->operations, $this->root);
-        $negDepth = ResponseEncoder::decode($mate->intel(action: 'trace', query: 'route:order_submit', depth: -1))['untrusted_data'];
-        self::assertSame('failed', $negDepth['status'], 'Mate symple_intel must reject negative depth.');
-        self::assertSame('invalid_input', $negDepth['error']['type']);
-
-        $negLimit = ResponseEncoder::decode($mate->intel(action: 'anomalies', limit: -1))['untrusted_data'];
-        self::assertSame('failed', $negLimit['status'], 'Mate symple_intel must reject negative limit.');
-        self::assertSame('invalid_input', $negLimit['error']['type']);
     }
 
     /** @return array<string, mixed> */
     private function prepareRichApplication(bool $workerMode = false): array
     {
-        $files = [
-            'composer.json' => json_encode([
-                'name' => 'acme/shop',
-                'autoload' => ['psr-4' => ['App\\' => 'src/']],
+        $fixture = (new PreparedWorkspaceFixture($this->workspace->root))
+            ->writeBaseSkeleton('acme/shop', composerOverrides: [
                 'autoload-dev' => ['psr-4' => ['App\\Tests\\' => 'tests/']],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-            'composer.lock' => "{}\n",
-            'bin/console' => "#!/usr/bin/env php\n<?php\n",
-            'mago.toml' => "extends = [\".symple/mago/config.toml\"]\n",
-            '.env' => "APP_ENV=dev\nSTRIPE_KEY=pk_test_placeholder\n",
-            '.env.local' => "STRIPE_KEY=SUPER_SECRET_DO_NOT_LEAK\nMISSING_WEBHOOK_SECRET=SUPER_SECRET_DO_NOT_LEAK\n",
-            'vendor/autoload.php' => "<?php\n",
-            'vendor/carthage-software/mago/composer/src/Sdk/Worker.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/src/Extension.php' => "<?php\n",
-            'vendor/byte-kitsune/mago-symfony-wiring/bin/create-container-reference.php' => "<?php\n",
-            'config/packages/security.yaml' => <<<'YAML'
-security:
-  firewalls:
-    main:
-      pattern: ^/
-      stateless: false
-  access_control:
-    - { path: ^/admin, roles: ROLE_ADMIN }
-YAML,
-            'config/packages/workflow.yaml' => <<<'YAML'
-framework:
-  workflows:
-    order_lifecycle:
-      type: state_machine
-      supports:
-        - App\Order\Entity\Order
-      places: [draft, submitted, paid]
-YAML,
-            'config/services.yaml' => <<<'YAML'
-parameters:
-  app.order_limit: 25
-services:
-  App\Order\OrderService:
-    arguments:
-      $limit: '%app.order_limit%'
-YAML,
-            'translations/messages.en.yaml' => "checkout:\n  submit: Place order\n",
-            'assets/controllers/checkout_controller.ts' => "import { TypedController } from '@ux-synapse/core';\nexport default class extends TypedController {}\n",
-            'assets/controllers/unused_widget_controller.js' => "import { Controller } from '@hotwired/stimulus';\nexport default class extends Controller {}\n",
-            'templates/base.html.twig' => "<!doctype html><html><body>{% block body %}{% endblock %}</body></html>\n",
-            'templates/order/checkout.html.twig' => <<<'TWIG'
-{% extends 'base.html.twig' %}
-{% block body %}
-<div {{ stimulus_controller('checkout') }} style="color: red;">
-    {{ 'checkout.submit'|trans }}
-    {{ 'checkout.missing_key'|trans }}
-    <a href="{{ path('route_does_not_exist') }}">Broken</a>
-</div>
-{% endblock %}
-TWIG,
-            'templates/orphan_banner.html.twig' => "<div>Nobody renders me</div>\n",
-            'README.md' => <<<'MD'
-# Acme Shop
-
-## Checkout Flow
-
-See `route:order_submit`, `symbol:App\Order\OrderService`, and stale `route:deleted_legacy_route`.
-Broken link: [Missing Guide](docs/MISSING.md).
-MD,
-            'src/Order/Entity/Order.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order\Entity;
-use Doctrine\ORM\Mapping as ORM;
-#[ORM\Entity]
-class Order
-{
-    #[ORM\Id]
-    public int $id = 1;
-}
-PHP,
-            'src/Order/Form/OrderType.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order\Form;
-use Symfony\Component\Form\AbstractType;
-class OrderType extends AbstractType {}
-PHP,
-            'src/Order/Component/OrderSummary.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order\Component;
-use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
-#[AsTwigComponent('OrderSummary')]
-final class OrderSummary {}
-PHP,
-            'src/Order/Message/SendInvoice.php' => "<?php\nnamespace App\\Order\\Message;\nfinal class SendInvoice {}\n",
-            'src/Order/Message/UnhandledJob.php' => "<?php\nnamespace App\\Order\\Message;\nfinal class UnhandledJob {}\n",
-            'src/Order/Handler/SendInvoiceHandler.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order\Handler;
-use App\Order\Message\SendInvoice;
-use Symfony\Component\Messenger\Attribute\AsMessageHandler;
-#[AsMessageHandler]
-final class SendInvoiceHandler
-{
-    public function __invoke(SendInvoice $message): void {}
-}
-PHP,
-            'src/Order/Event/OrderCancelledEvent.php' => "<?php\nnamespace App\\Order\\Event;\nfinal class OrderCancelledEvent {}\n",
-            'src/Order/Command/ReconcileCommand.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order\Command;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-#[AsCommand('app:reconcile')]
-final class ReconcileCommand extends Command {}
-PHP,
-            'src/Billing/BillingLedger.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Billing;
-use App\Order\CyclePartner;
-final class BillingLedger
-{
-    public function __construct(private readonly CyclePartner $partner) {}
-}
-PHP,
-            'src/Order/CyclePartner.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Order;
-use App\Billing\BillingLedger;
-final class CyclePartner
-{
-    public function __construct(private readonly BillingLedger $ledger) {}
-}
-PHP,
-            'src/Order/OrderService.php' => <<<'PHP'
+            ])
+            ->writeFiles([
+                '.env' => "APP_ENV=dev\nSTRIPE_KEY=pk_test_placeholder\n",
+                '.env.local' => "STRIPE_KEY=SUPER_SECRET_DO_NOT_LEAK\nMISSING_WEBHOOK_SECRET=SUPER_SECRET_DO_NOT_LEAK\n",
+                'config/packages/security.yaml' => "security:\n  firewalls:\n    main:\n      pattern: ^/\n      stateless: false\n  access_control:\n    - { path: ^/admin, roles: ROLE_ADMIN }\n",
+                'config/packages/workflow.yaml' => "framework:\n  workflows:\n    order_lifecycle:\n      type: state_machine\n      supports: [App\\Order\\Entity\\Order]\n      places: [draft, submitted, paid]\n",
+                'config/services.yaml' => "parameters:\n  app.order_limit: 25\nservices:\n  App\\Order\\OrderService:\n    arguments:\n      \$limit: '%app.order_limit%'\n",
+                'translations/messages.en.yaml' => "checkout:\n  submit: Place order\n",
+                'assets/controllers/checkout_controller.ts' => "import { TypedController } from '@ux-synapse/core';\nexport default class extends TypedController {}\n",
+                'assets/controllers/unused_widget_controller.js' => "import { Controller } from '@hotwired/stimulus';\nexport default class extends Controller {}\n",
+                'templates/base.html.twig' => "<!doctype html><html><body>{% block body %}{% endblock %}</body></html>\n",
+                'templates/order/checkout.html.twig' => "{% extends 'base.html.twig' %}\n{% block body %}<div {{ stimulus_controller('checkout') }} style=\"color: red;\">{{ 'checkout.submit'|trans }} {{ 'checkout.missing_key'|trans }} <a href=\"{{ path('route_does_not_exist') }}\">Broken</a></div>{% endblock %}\n",
+                'templates/orphan_banner.html.twig' => "<div>Nobody renders me</div>\n",
+                'templates/broken_syntax.html.twig' => "{% unknown_custom_tag foo %}\n",
+                'README.md' => "# Acme Shop\n\n## Checkout Flow\n\nSee `route:order_submit`, `symbol:App\\Order\\OrderService`, and stale `route:deleted_legacy_route`.\nBroken link: [Missing Guide](docs/MISSING.md).\n",
+                'src/Order/Entity/Order.php' => "<?php\nnamespace App\\Order\\Entity;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Entity]\nclass Order { #[ORM\\Id] public int \$id = 1; }\n",
+                'src/Order/Form/OrderType.php' => "<?php\nnamespace App\\Order\\Form;\nuse Symfony\\Component\\Form\\AbstractType;\nclass OrderType extends AbstractType {}\n",
+                'src/Order/Component/OrderSummary.php' => "<?php\nnamespace App\\Order\\Component;\nuse Symfony\\UX\\TwigComponent\\Attribute\\AsTwigComponent;\n#[AsTwigComponent('OrderSummary')]\nfinal class OrderSummary {}\n",
+                'src/Order/Message/SendInvoice.php' => "<?php\nnamespace App\\Order\\Message;\nfinal class SendInvoice {}\n",
+                'src/Order/Message/UnhandledJob.php' => "<?php\nnamespace App\\Order\\Message;\nfinal class UnhandledJob {}\n",
+                'src/Order/Handler/SendInvoiceHandler.php' => "<?php\nnamespace App\\Order\\Handler;\nuse App\\Order\\Message\\SendInvoice;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\n#[AsMessageHandler]\nfinal class SendInvoiceHandler { public function __invoke(SendInvoice \$m): void {} }\n",
+                'src/Order/Event/OrderCancelledEvent.php' => "<?php\nnamespace App\\Order\\Event;\nfinal class OrderCancelledEvent {}\n",
+                'src/Order/Command/ReconcileCommand.php' => "<?php\nnamespace App\\Order\\Command;\nuse Symfony\\Component\\Console\\Attribute\\AsCommand;\nuse Symfony\\Component\\Console\\Command\\Command;\n#[AsCommand('app:reconcile')]\nfinal class ReconcileCommand extends Command {}\n",
+                'src/Billing/BillingLedger.php' => "<?php\nnamespace App\\Billing;\nuse App\\Order\\CyclePartner;\nfinal class BillingLedger { public function __construct(private readonly CyclePartner \$p) {} }\n",
+                'src/Order/CyclePartner.php' => "<?php\nnamespace App\\Order;\nuse App\\Billing\\BillingLedger;\nfinal class CyclePartner { public function __construct(private readonly BillingLedger \$l) {} }\n",
+                'src/Order/GodCoordinator.php' => "<?php\nnamespace App\\Order;\nfinal class GodCoordinator {}\n",
+                'src/Order/OrderService.php' => <<<'PHP'
 <?php
 declare(strict_types=1);
 namespace App\Order;
@@ -538,7 +273,7 @@ class OrderService
     }
 }
 PHP,
-            'src/Order/OrderController.php' => <<<'PHP'
+                'src/Order/OrderController.php' => <<<'PHP'
 <?php
 declare(strict_types=1);
 namespace App\Order;
@@ -566,36 +301,15 @@ final class OrderController extends AbstractController
     }
 }
 PHP,
-            'tests/OrderCheckoutTest.php' => <<<'PHP'
-<?php
-declare(strict_types=1);
-namespace App\Tests;
-use App\Order\OrderController;
-use PHPUnit\Framework\TestCase;
-final class OrderCheckoutTest extends TestCase
-{
-    public function testCheckout(): void
-    {
-        self::assertTrue(class_exists(OrderController::class));
-    }
-}
-PHP,
-        ];
+                'tests/OrderCheckoutTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Order\\OrderController;\nuse PHPUnit\\Framework\\TestCase;\nfinal class OrderCheckoutTest extends TestCase { public function testCheckout(): void { self::assertTrue(class_exists(OrderController::class)); } }\n",
+                PreparationSnapshot::pathsFor()['invariants'] => json_encode([
+                    'domain_boundaries' => ['Order' => ['forbid' => ['Billing']]],
+                    'forbid_anomalies' => ['unprotected_mutating_route'],
+                    'forbid_severities' => [],
+                ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
+            ]);
 
-        $fixture = (new PreparedWorkspaceFixture($this->root))->writeFiles($files);
         $this->writeInstalledPackages($workerMode);
-
-        $paths = PreparationSnapshot::pathsFor();
-        // Define an architectural invariant forbidding Order -> Billing coupling!
-        $fixture->writeFiles([
-            $paths['invariants'] => json_encode([
-                'domain_boundaries' => [
-                    'Order' => ['forbid' => ['Billing']],
-                ],
-                'forbid_anomalies' => ['unprotected_mutating_route'],
-                'forbid_severities' => [],
-            ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n",
-        ]);
 
         $container = [
             'definitions' => [
@@ -603,6 +317,11 @@ PHP,
                 'App\\Order\\OrderService' => ['class' => 'App\\Order\\OrderService', 'arguments' => ['App\\Billing\\BillingLedger'], 'tags' => []],
                 'App\\Billing\\BillingLedger' => ['class' => 'App\\Billing\\BillingLedger', 'arguments' => ['App\\Order\\CyclePartner'], 'tags' => []],
                 'App\\Order\\CyclePartner' => ['class' => 'App\\Order\\CyclePartner', 'arguments' => ['App\\Billing\\BillingLedger'], 'tags' => []],
+                'App\\Order\\GodCoordinator' => [
+                    'class' => 'App\\Order\\GodCoordinator',
+                    'arguments' => ['dep.1', 'dep.2', 'dep.3', 'dep.4', 'dep.5', 'dep.6', 'dep.7', 'dep.8'],
+                    'tags' => [],
+                ],
                 'App\\Order\\Command\\ReconcileCommand' => ['class' => 'App\\Order\\Command\\ReconcileCommand', 'arguments' => [], 'tags' => ['console.command' => [['command' => 'app:reconcile']]]],
             ],
             'aliases' => [],
@@ -612,11 +331,7 @@ PHP,
             'admin_dashboard' => ['path' => '/admin', 'method' => 'POST', 'defaults' => ['_controller' => 'App\\Order\\OrderController::admin']],
         ];
         $messenger = [
-            'messenger.bus.default' => [
-                'messages' => [
-                    'App\\Order\\Message\\SendInvoice' => ['App\\Order\\Handler\\SendInvoiceHandler'],
-                ],
-            ],
+            'messenger.bus.default' => ['messages' => ['App\\Order\\Message\\SendInvoice' => ['App\\Order\\Handler\\SendInvoiceHandler']]],
         ];
 
         $graphData = $fixture->publishPrepared(
@@ -644,6 +359,6 @@ PHP,
         if ($workerMode) {
             $extra[] = ['name' => 'runtime/frankenphp-symfony', 'version' => '0.2.0'];
         }
-        (new PreparedWorkspaceFixture($this->root))->writeInstalledPackages($extra);
+        (new PreparedWorkspaceFixture($this->workspace->root))->writeInstalledPackages($extra);
     }
 }

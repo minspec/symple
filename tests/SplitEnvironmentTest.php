@@ -4,20 +4,21 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Tests;
 
-use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\AI\Mate\Encoding\ResponseEncoder;
-use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
 final class SplitEnvironmentTest extends TestCase
 {
+    private TempWorkspace $workspace;
     private string $root;
 
     protected function setUp(): void
     {
-        $this->root = sys_get_temp_dir().'/symple split '.bin2hex(random_bytes(6));
+        $this->workspace = TempWorkspace::create('symple split', '');
+        $this->root = $this->workspace->root;
         mkdir($this->root.'/tools/bin', 0777, true);
         file_put_contents($this->root.'/composer.json', json_encode([
             'config' => ['bin-dir' => 'tools/bin'],
@@ -58,7 +59,7 @@ final class SplitEnvironmentTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->root);
+        $this->workspace->cleanup();
     }
 
     private function executable(string $path, string $body): void
@@ -107,8 +108,7 @@ final class SplitEnvironmentTest extends TestCase
         $native = $this->inspect('native');
         self::assertSame(['native', 'native', 'native'], array_column($native['probes'], 'runtime'));
         self::assertStringNotContainsString('image', file_get_contents($this->root.'/providers'));
-        $mate = new Capabilities(Operations::create(), $this->root);
-        $result = ResponseEncoder::decode($mate->environment(true, true, 'application'))['untrusted_data'];
+        $result = (new SurfaceDriver($this->root))->mate('environment', [true, true, 'application']);
         self::assertSame($app['probes'], $result['data']['probes']);
     }
 

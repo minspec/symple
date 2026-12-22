@@ -90,7 +90,8 @@ sed -i \
     /etc/apt/sources.list.d/debian.sources
 apt-get update
 apt-get install -y --no-install-recommends \
-    git unzip libexpat1 libgdbm6t64 libicu76 libzip5 libicu-dev libzip-dev
+    git unzip libexpat1 libgdbm6t64 libicu76 libzip5 libicu-dev libzip-dev \
+    libjpeg62-turbo libjpeg62-turbo-dev zlib1g zlib1g-dev
 docker-php-ext-install -j4 intl zip
 apt-get purge -y --auto-remove libicu-dev libzip-dev
 rm -rf /var/lib/apt/lists/*
@@ -148,6 +149,9 @@ set -eu
 if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi
 ldconfig
 uv sync --locked --no-dev --no-editable --python /usr/local/bin/python3
+# Pillow builds from the patched source archive until a fixed wheel is available.
+apt-get purge -y --auto-remove libjpeg62-turbo-dev zlib1g-dev
+/opt/venv/bin/python -c 'from PIL import Image, ImageMath'
 /opt/venv/bin/python identity.py "$PHP_IMAGE" "$PYTHON_IMAGE" "$UV_IMAGE" "$COMPOSER_IMAGE" "$RUST_IMAGE" "$(uv --version)"
 ln -s mago /usr/local/bin/mago-native
 # Use the PoC adapter's manifest path so its pre-launch binary check stays active.

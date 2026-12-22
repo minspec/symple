@@ -4,6 +4,7 @@ on:
     workflow_run:
         workflows: [CI]
         types: [completed]
+        branches: [main]
     workflow_dispatch:
 
 permissions:
@@ -26,8 +27,6 @@ jobs:
             versions: ${{ steps.versions.outputs.versions }}
             newest: ${{ steps.versions.outputs.newest }}
             checked: ${{ steps.install.outputs.checked }}
-        permissions:
-            contents: read
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -82,9 +81,12 @@ jobs:
                   coverage: none
 
             - if: steps.versions.outputs.versions != ''
-              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              name: Cache Composer downloads
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  node-version: 26
+                  path: ~/.cache/composer
+                  key: composer-lifecycle-${{ runner.os }}-${{ hashFiles('composer.lock', 'dev/app/composer.lock') }}
+                  restore-keys: composer-lifecycle-${{ runner.os }}-
 
             - name: Check exported archive installation for newest version
               id: install
@@ -92,11 +94,13 @@ jobs:
               env:
                   NEWEST: ${{ steps.versions.outputs.newest }}
               run: |
+                  mkdir -p "$HOME/.cache/composer"
+                  export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
                   while read -r -u 3 version commit state; do
                       [ "$version" = "$NEWEST" ] || continue
                       echo "$version: $state, $(git log -1 --format='%h %s' "$commit")"
                       if [ "$state" = untagged ]; then
-                          python3 tools/check-package.py --consumer --revision "$commit" --target-version "$version"
+                          python3 tools/verify.py consumer --revision "$commit" --target-version "$version"
                           echo "checked=$commit" >> "$GITHUB_OUTPUT"
                       fi
                   done 3< "$RUNNER_TEMP/plan"
@@ -161,8 +165,7 @@ jobs:
                                   GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
                                   git push origin "refs/tags/$version"
                               ;;
-                          tagged)
-                              ;;
+                          tagged) ;;
                           *)
                               echo "::error::$version: $state"
                               exit 1

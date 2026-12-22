@@ -7,11 +7,7 @@ on:
             - resources/browser/**
             - src/BrowserDiagnostics.php
             - dev/check-headless.py
-            - dev/run.py
-            - dev/app/composer.json
             - dev/app/composer.lock
-            - composer.json
-            - composer.lock
             - .github/workflows/browser-provider.yml
     push:
         branches: [main]
@@ -50,13 +46,9 @@ jobs:
                   restore-keys: |
                       composer-dev-app-${{ runner.os }}-
 
-            - name: Point Composer to the cached download directory
+            - name: Install the package in its locked consumer and verify headless Chromium
               run: |
                   mkdir -p "$HOME/.cache/composer"
-                  echo "COMPOSER_CACHE_DIR=$HOME/.cache/composer" >> "$GITHUB_ENV"
-
-            - name: Install the package in its locked consumer
-              run: python3 dev/run.py --native prepare --no-assets
-
-            - name: Check HTTP pages through the installed container launcher, CLI and Mate
-              run: python3 dev/check-headless.py --docker dev/app
+                  export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
+                  python3 dev/run.py --native prepare
+                  python3 tools/verify.py browser --docker dev/app

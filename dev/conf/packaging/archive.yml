@@ -1,16 +1,13 @@
 version: 1
 description: >-
-  Shipped Composer archive allowlist/denylist, native provider pins, public
-  Mate tool catalog, and independent consumer fixture verification defaults.
+  Shipped Composer archive allowlist/denylist, public Mate tool catalog, and
+  independent consumer fixture verification defaults. Exact provider version
+  pins come from conf.deps.pins.
 
 package_name: minspec/symple
 upstream: https://github.com/minspec/symple.git
 browser_diagnostics_module: resources/browser/diagnostics.mjs
 package_instructions_heading: Symfony development tooling
-
-native_providers:
-  - carthage-software/mago
-  - byte-kitsune/mago-symfony-wiring
 
 legacy_mate_packages:
   - symfony/ai-mate

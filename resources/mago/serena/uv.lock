@@ -2,15 +2,16 @@ version = 1
 revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
-    "(platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')",
+    "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'",
 ]
 supported-markers = [
-    "(platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')",
+    "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux'",
 ]
 
 [manifest]
 overrides = [
     { name = "filelock", specifier = ">=4.3.0" },
+    { name = "pillow", url = "https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz" },
     { name = "werkzeug", specifier = ">=3.1.9" },
 ]
 build-constraints = [
@@ -18,6 +19,8 @@ build-constraints = [
     { name = "packaging", specifier = "==26.3" },
     { name = "pathspec", specifier = "==0.12.1" },
     { name = "pluggy", specifier = "==1.6.0" },
+    { name = "pybind11", specifier = "==3.1.0" },
+    { name = "setuptools", specifier = "==84.2.1" },
     { name = "trove-classifiers", specifier = "==2026.9.21.13" },
 ]
 
@@ -516,17 +519,40 @@ wheels = [
 
 [[package]]
 name = "pillow"
-version = "13.0.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ce/a4/9cc30690a394a8305e8be4c9036aa16d0dfddadd09079860b582f562496d/pillow-13.0.0.tar.gz", hash = "sha256:cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510", size = 47058631, upload-time = "2026-10-16T22:18:09.718Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/bb/9e30e8ed18c20800ee327a12107d5249ad8dc444867b3adfcc21654e3c71/pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d", size = 6519309, upload-time = "2026-10-16T22:15:48.14Z" },
-    { url = "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca", size = 7144542, upload-time = "2026-10-16T22:15:50.093Z" },
-    { url = "https://files.pythonhosted.org/packages/26/9b/f38b7c4d8f599537e2d1a6d546cec9beef7536ff8f5c49a3f9c78179d8ac/pillow-13.0.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:4bd024d567eca931b668978d672dba914d4b8e2628e2c3073a2ad178de8a2620", size = 6618042, upload-time = "2026-10-16T22:15:52.054Z" },
-    { url = "https://files.pythonhosted.org/packages/a8/7c/45ee28531f89ee4582967d8a17f7a26d71ca64cd902b93c269590cd60a00/pillow-13.0.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:23edf4ec4b6f4f240e8df6e4985e9ee2ced86474632433e55fb1e2548744bf40", size = 7228137, upload-time = "2026-10-16T22:15:54.009Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/ed/d504165ef79af6fafe25c76726cf30f544cc236002f7ed054f1d51adc4ff/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:93ff9c9c3663ce23aaa5d0b6b6abac55359e2a0c06c7e30f3771829af816be63", size = 5464358, upload-time = "2026-10-16T22:18:02.779Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/fe/a10aba5503ca13e9e009b8bd0a1a4ce5584bdce246245fd6f3a83701369c/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e65dd6e75de67b2362a4fa3e16aa627595f65054dc4ec73d64680c84d592fa61", size = 6043514, upload-time = "2026-10-16T22:18:04.538Z" },
+version = "13.1.0.dev0"
+source = { url = "https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz" }
+sdist = { hash = "sha256:df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05" }
+
+[package.metadata]
+requires-dist = [
+    { name = "arro3-compute", marker = "extra == 'test-arrow'" },
+    { name = "arro3-core", marker = "extra == 'test-arrow'" },
+    { name = "coverage", marker = "extra == 'tests'", specifier = ">=7.4.2" },
+    { name = "defusedxml", marker = "extra == 'tests'" },
+    { name = "defusedxml", marker = "extra == 'xmp'" },
+    { name = "furo", marker = "extra == 'docs'" },
+    { name = "markdown2", marker = "extra == 'tests'" },
+    { name = "nanoarrow", marker = "extra == 'test-arrow'" },
+    { name = "olefile", marker = "extra == 'docs'" },
+    { name = "olefile", marker = "extra == 'fpx'" },
+    { name = "olefile", marker = "extra == 'mic'" },
+    { name = "olefile", marker = "extra == 'tests'" },
+    { name = "packaging", marker = "extra == 'tests'" },
+    { name = "psutil", marker = "(sys_platform == 'darwin' or sys_platform == 'linux') and extra == 'tests'" },
+    { name = "pyarrow", marker = "extra == 'test-arrow'" },
+    { name = "pytest", marker = "extra == 'tests'" },
+    { name = "pytest-cov", marker = "extra == 'tests'" },
+    { name = "pytest-timeout", marker = "extra == 'tests'" },
+    { name = "pytest-xdist", marker = "extra == 'tests'" },
+    { name = "setuptools", marker = "extra == 'tests'" },
+    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=8.2" },
+    { name = "sphinx-autobuild", marker = "extra == 'docs'" },
+    { name = "sphinx-copybutton", marker = "extra == 'docs'" },
+    { name = "sphinx-inline-tabs", marker = "extra == 'docs'" },
+    { name = "sphinxext-opengraph", marker = "extra == 'docs'" },
+    { name = "trove-classifiers", marker = "extra == 'tests'", specifier = ">=2024.10.12" },
 ]
+provides-extras = ["docs", "fpx", "mic", "test-arrow", "tests", "xmp"]
 
 [[package]]
 name = "proxy-tools"

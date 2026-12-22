@@ -199,37 +199,7 @@ def _sync_npm_pins(repo: Path, npm_pins: list[dict[str, Any]], apply: bool) -> l
 def _sync_tool_versions(repo: Path, tool_versions: dict[str, Any], apply: bool) -> list[str]:
     drifts: list[str] = []
 
-    # 1. uv version across workflow setup-uv steps.
-    uv_cfg = tool_versions.get("uv", {})
-    uv_expected = str(uv_cfg.get("version", ""))
-    for rel in uv_cfg.get("workflow_files", []):
-        path = repo / rel
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        new_lines = list(lines)
-        in_setup_uv = False
-        matched = False
-        for idx, line in enumerate(new_lines):
-            stripped = line.strip()
-            if "uses:" in stripped and "astral-sh/setup-uv@" in stripped:
-                in_setup_uv = True
-                continue
-            if in_setup_uv and stripped.startswith("version:"):
-                matched = True
-                _, _, raw_val = stripped.partition(":")
-                actual = raw_val.strip().strip("'\"")
-                if actual != uv_expected:
-                    drifts.append(f"{rel}: setup-uv version is {actual!r}, expected {uv_expected!r}")
-                    if apply:
-                        new_lines[idx] = line.replace(actual, uv_expected, 1)
-                in_setup_uv = False
-            elif in_setup_uv and stripped.startswith("- "):
-                in_setup_uv = False
-        if not matched:
-            drifts.append(f"{rel}: missing astral-sh/setup-uv version setting")
-        if apply and new_lines != lines:
-            path.write_text("".join(new_lines), encoding="utf-8")
-
-    # 2. symfony-lsp ARG in Serena Dockerfile.
+    # symfony-lsp ARG in Serena Dockerfile.
     sf_cfg = tool_versions.get("symfony_lsp", {})
     if sf_cfg:
         rel = str(sf_cfg["dockerfile"])
@@ -256,7 +226,7 @@ def _sync_tool_versions(repo: Path, tool_versions: dict[str, Any], apply: bool) 
         if apply and new_lines != lines:
             path.write_text("".join(new_lines), encoding="utf-8")
 
-    # 3. actionlint and shellcheck env pins in ci.yml.
+    # actionlint and shellcheck env pins in ci.yml.
     for tool_name, ver_env, sha_env in (
         ("actionlint", "ACTIONLINT_VERSION", "ACTIONLINT_SHA256"),
         ("shellcheck", "SHELLCHECK_VERSION", "SHELLCHECK_SHA256"),

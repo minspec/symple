@@ -23,16 +23,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  resolve:
-    name: Publication target selection
+  build:
+    name: Resolve and build the site
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.target.outputs.version }}
       commit: ${{ steps.target.outputs.commit }}
     steps:
-      - id: target
+      - name: Select publication target
+        id: target
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -63,13 +64,8 @@ jobs:
           echo "Publishing $version at $commit"
           printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build the site
-    needs: resolve
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: main
@@ -79,8 +75,8 @@ jobs:
       - name: Verify release tag against protected main
         id: verify
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-          COMMIT: ${{ needs.resolve.outputs.commit }}
+          VERSION: ${{ steps.target.outputs.version }}
+          COMMIT: ${{ steps.target.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -115,11 +111,13 @@ jobs:
 
       - name: Build and verify the site
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-          COMMIT: ${{ needs.resolve.outputs.commit }}
+          VERSION: ${{ steps.target.outputs.version }}
+          COMMIT: ${{ steps.target.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$HOME/.cache/composer"
+          export COMPOSER_CACHE_DIR="$HOME/.cache/composer"
           composer install --working-dir=website --no-dev --no-interaction --no-progress
           lastmod=$(git log -1 --format=%cs "$COMMIT")
           php website/bin/build --output=_site --base-path="/${GITHUB_REPOSITORY#*/}" \
@@ -134,7 +132,7 @@ jobs:
 
   deploy:
     name: Deploy
-    needs: [resolve, build]
+    needs: [build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -150,8 +148,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          COMMIT: ${{ needs.resolve.outputs.commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -169,8 +167,8 @@ jobs:
       - name: Check the deployed site
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          COMMIT: ${{ needs.resolve.outputs.commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
           ATTEMPTS: '8'
           WAIT: '15'
         shell: bash

@@ -1,34 +1,19 @@
 version: 1
 description: >-
-  Single source of truth for fail-closed CI lane classification and provider
-  workflow path triggers.
+  Single source of truth for fail-closed CI lane classification and narrowed
+  provider workflow triggers.
 
 lanes:
-  lint:
+  verify:
     workflow: .github/workflows/ci.yml
-    job: lint
+    job: verify
     always_on_pr: true
-    description: PHP/Python syntax, Composer validation, docs check, archive export, and attribution audit.
-  test:
-    workflow: .github/workflows/ci.yml
-    job: test
-    always_on_pr: true
-    description: PHPUnit suite across highest and lowest stable dependencies.
-  website:
-    workflow: .github/workflows/ci.yml
-    job: website
-    always_on_pr: true
-    description: Static documentation site tests and link verification.
-  harness:
-    workflow: .github/workflows/ci.yml
-    job: harness
-    always_on_pr: false
-    description: Python development harness, hexagonal contract suite, and repository policy tests.
+    description: Fast lint, docs, archive, attribution, PHPUnit highest/lowest, website, Python suites, and bloat-check.
   archive_consumer:
     workflow: .github/workflows/ci.yml
     job: archive-consumer
     always_on_pr: false
-    description: Exported Composer archive installed and observed live in a Symfony consumer via tmux.
+    description: Exported Composer archive installed and exercised across independent Symfony consumer scenarios.
   providers:
     workflow: .github/workflows/mago-providers.yml
     job: providers
@@ -37,7 +22,7 @@ lanes:
 
 # Only repository-governance documents excluded from Composer archives that do
 # not affect PHP/Python code, shipped docs, test fixtures, or CI wiring may skip
-# slower harness, archive-consumer, and provider lanes on pull requests.
+# slower archive-consumer, lowest-deps, and provider lanes on pull requests.
 repo_docs_only_paths:
   - AGENTS.md
   - CONTRIBUTING.md
@@ -49,23 +34,17 @@ repo_docs_only_paths:
   - .github/CODEOWNERS
 
 # Authoritative path rules triggering .github/workflows/mago-providers.yml.
-# Verified against the workflow YAML via parser (zero drift).
+# Verified against workflow YAML via parser (zero drift). Only runtime code,
+# container recipes, launchers, and provider harnesses belong here — never unit tests!
 provider_trigger_paths:
   - resources/mago/**
   - bin/symple-mago
   - src/Preparation/**
-  - src/Contract/**
-  - src/Engine/**
-  - src/Adapter/**
   - src/SymfonyPreparation.php
   - src/SymfonyGraph.php
   - src/SymfonyGraphBuilder.php
   - src/ServiceResolver.php
   - src/ApplicationIntelligence.php
-  - src/CrossLayerRefactor.php
-  - src/DocsIndex.php
-  - src/AstQuery.php
-  - src/BrowserDiagnostics.php
   - src/EnvironmentSetup.php
   - src/EnvironmentStatus.php
   - src/SetupOwnership.php
@@ -73,44 +52,41 @@ provider_trigger_paths:
   - src/ApplicationFiles.php
   - src/Composer/**
   - dev/check-mago.py
-  - dev/conf/index.yml
-  - dev/conf/ci/lanes.yml
+  - dev/harness/**
   - dev/conf/deps/pins.yml
-  - dev/conf/packaging/archive.yml
   - dev/conf/harness/runtime.yml
-  - dev/conf/contracts/**
-  - dev/conf_graph.py
-  - dev/testkit/**
-  - dev/environment_acceptance.py
-  - dev/tests/test_check_mago.py
-  - dev/tests/test_deps_pins.py
-  - dev/tests/test_mago.py
-  - dev/tests/test_php_domain.py
-  - dev/tests/test_ports_and_contracts.py
-  - dev/tests/test_serena_provider.py
-  - dev/tests/test_verify.py
+  - dev/app/**
   - tools/check-package.py
   - tools/sync-deps.py
-  - dev/app/**
+  - tools/verify.py
   - composer.json
   - composer.lock
   - .github/workflows/mago-providers.yml
 
+# Native build-recipe paths that additionally trigger the arm64 provider build on PRs.
+arm64_recipe_paths:
+  - bin/symple-mago
+  - resources/mago/Dockerfile
+  - resources/mago/serena/Dockerfile
+  - resources/mago/serena/mago-language-server-cargo.patch
+  - resources/mago/serena/pyproject.toml
+  - resources/mago/serena/uv.lock
+  - resources/mago/serena/build.sh
+  - .github/workflows/mago-providers.yml
+
 classification_examples:
   - id: engine_only_change
-    description: Core transaction or graph engine change triggers full CI and provider verification.
+    description: Core transaction or graph engine change triggers full CI without unnecessary Docker provider builds.
     event: pull_request
     paths:
       - src/Engine/PatchTransaction.php
     expected:
       classification: full
-      lint: true
-      test: true
-      harness: true
+      verify: true
       archive_consumer: true
-      providers: true
+      providers: false
       reason_contains: code, package, config, or workflow paths changed
-      providers_reason_contains: src/Engine/**
+      providers_reason_contains: no provider-impacting paths changed
 
   - id: provider_change
     description: Mago/Serena provider or launcher change triggers full CI and provider verification.
@@ -120,40 +96,34 @@ classification_examples:
       - dev/check-mago.py
     expected:
       classification: full
-      lint: true
-      test: true
-      harness: true
+      verify: true
       archive_consumer: true
       providers: true
       reason_contains: code, package, config, or workflow paths changed
       providers_reason_contains: resources/mago/**
 
   - id: docs_only_change
-    description: Repository governance documentation skips slower harness, archive-consumer, and provider lanes.
+    description: Repository governance documentation skips slower archive-consumer and provider lanes.
     event: pull_request
     paths:
       - AGENTS.md
       - docs/repository-gates.md
     expected:
       classification: repo-docs-only
-      lint: true
-      test: true
-      harness: false
+      verify: true
       archive_consumer: false
       providers: false
       reason_contains: only repository documentation paths changed
       providers_reason_contains: no provider-impacting paths changed
 
-  - id: website_only_change
-    description: Website change runs full CI lanes but does not trigger Docker Mago provider builds.
+  - id: unit_test_only_change
+    description: Unit test edits run full CI verification without triggering 5-minute Docker provider builds.
     event: pull_request
     paths:
-      - website/site.json
+      - dev/tests/test_mago.py
     expected:
       classification: full
-      lint: true
-      test: true
-      harness: true
+      verify: true
       archive_consumer: true
       providers: false
       reason_contains: code, package, config, or workflow paths changed

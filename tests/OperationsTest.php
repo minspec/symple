@@ -5,34 +5,36 @@ declare(strict_types=1);
 namespace Minspec\Symple\Tests;
 
 use Minspec\Symple\Console\Application;
-use Minspec\Symple\Mate\Capabilities;
 use Minspec\Symple\Operations;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
+use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
-use Symfony\AI\Mate\Encoding\ResponseEncoder;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\Filesystem\Filesystem;
 
 final class OperationsTest extends TestCase
 {
+    private TempWorkspace $workspace;
     private string $directory;
     private Operations $operations;
+    private SurfaceDriver $driver;
 
     protected function setUp(): void
     {
-        $this->directory = sys_get_temp_dir().'/sf-dev-ops-'.bin2hex(random_bytes(8));
-        mkdir($this->directory.'/app', 0777, true);
-        file_put_contents($this->directory.'/app/composer.json', json_encode([
+        $this->workspace = TempWorkspace::create('sf-dev-ops');
+        $this->directory = $this->workspace->base;
+        $this->workspace->writeJson('composer.json', [
             'require' => ['php' => '^8.4', 'symfony/framework-bundle' => '^8.0'],
             'require-dev' => ['symfony/maker-bundle' => '^1.68'],
             'extra' => ['symple' => ['browser-output' => 'var/custom/browser-diagnostics.json']],
-        ], JSON_THROW_ON_ERROR));
-        $this->operations = Operations::create();
+        ]);
+        $this->driver = new SurfaceDriver($this->workspace->root);
+        $this->operations = $this->driver->operations;
     }
 
     protected function tearDown(): void
     {
-        (new Filesystem())->remove($this->directory);
+        $this->workspace->cleanup();
     }
 
     public function testInspectionDistinguishesDeclaredInstalledAndLockedFacts(): void
@@ -100,8 +102,7 @@ PHP);
             'trust_project_code' => 'false',
         ])['status']);
 
-        $mate = new Capabilities($this->operations, $root);
-        self::assertSame('incomplete', ResponseEncoder::decode($mate->tools())['untrusted_data']['status']);
+        self::assertSame('incomplete', $this->driver->mate('tools')['status']);
         self::assertFileDoesNotExist($root.'/entrypoint-executed');
         self::assertFileDoesNotExist($root.'/vendor/autoload-executed');
 
@@ -163,8 +164,7 @@ PHP);
         self::assertSame($request + ['error' => 'net::ERR_ABORTED'], $result['data']['requestFailures'][0]);
         self::assertSame('AbortError', $result['data']['pageErrors'][0]['name']);
 
-        $mate = new Capabilities($this->operations, $root);
-        self::assertSame($result, ResponseEncoder::decode($mate->browserDiagnostics($path))['untrusted_data']);
+        self::assertSame($result, $this->driver->mate('browserDiagnostics', [$path]));
     }
 
     public function testBrowserDiagnosticsUsesConfiguredDefaultPath(): void
@@ -184,8 +184,7 @@ PHP);
         self::assertSame($path, $result['data']['artifact']);
         self::assertSame('symfony-profiler://profile/tok99', $result['data']['responses'][0]['profileUri']);
 
-        $mate = new Capabilities($this->operations, $root);
-        self::assertSame($result, ResponseEncoder::decode($mate->browserDiagnostics())['untrusted_data']);
+        self::assertSame($result, $this->driver->mate('browserDiagnostics'));
     }
 
     public function testStandaloneBrowserVisitReportsHttpAndNavigationFailuresWithoutAProfile(): void
@@ -193,7 +192,6 @@ PHP);
         $root = $this->directory.'/app';
         $path = 'browser-diagnostics.json';
         $base = ['version' => 1, 'responses' => [], 'requestFailures' => [], 'pageErrors' => []];
-        $mate = new Capabilities($this->operations, $root);
         foreach ([[503, null, 'HTTP 503'], [200, 'Selector timed out', 'visit error'], [null, 'Connection refused', 'visit error']] as [$status, $error, $summary]) {
             $visit = ['url' => 'http://127.0.0.1/orders', 'status' => $status, 'error' => $error];
             file_put_contents($root.'/'.$path, json_encode($base + ['visit' => $visit + ['headers' => ['ignored']]], JSON_THROW_ON_ERROR));
@@ -201,7 +199,7 @@ PHP);
             self::assertSame('completed', $result['status']);
             self::assertStringContainsString($summary, $result['summary']);
             self::assertSame($visit, $result['data']['visit']);
-            self::assertSame($result, ResponseEncoder::decode($mate->browserDiagnostics($path))['untrusted_data']);
+            self::assertSame($result, $this->driver->mate('browserDiagnostics', [$path]));
         }
     }
 

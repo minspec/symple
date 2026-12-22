@@ -84,6 +84,7 @@ def _load_container_reference(workspace_root: Path, state_dir: str) -> dict[str,
     if ref_path.stat().st_size > 64 * 1024 * 1024:
         raise IncompleteAnalysisError("Prepared Symfony container reference exceeds 64 MiB.")
     data = json.loads(ref_path.read_text(encoding="utf-8"))
+    # byte-kitsune/mago-symfony-wiring emits schema_version '2' when no framework hook tags exist and '3' when present.
     if (
         not isinstance(data, dict)
         or data.get("schema_version") not in ("2", "3")

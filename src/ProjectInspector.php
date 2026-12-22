@@ -27,7 +27,7 @@ final class ProjectInspector
         $config = $project['config'];
         $installedPath = $root.'/'.$project['vendor'].'/composer/installed.json';
         $installed = is_file($installedPath) ? $this->readJson($installedPath) : null;
-        $installedPackages = null === $installed ? [] : ($installed['packages'] ?? $installed);
+        $installedPackages = is_array($installed['packages'] ?? null) ? $installed['packages'] : [];
         $locked = is_file($root.'/composer.lock') ? $this->readJson($root.'/composer.lock') : [];
 
         $packages = [];

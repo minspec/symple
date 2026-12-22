@@ -49,6 +49,7 @@ final class ServiceResolver
             );
         }
 
+        // byte-kitsune/mago-symfony-wiring emits schema_version '2' when no framework hook tags exist and '3' when present.
         if (!is_array($data)
             || !in_array($data['schema_version'] ?? null, ['2', '3'], true)
             || !is_array($data['definitions'] ?? null)

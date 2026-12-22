@@ -47,7 +47,6 @@ class DependencyPinsConsolidationTest(unittest.TestCase):
                 "resources/mago/serena/Dockerfile",
                 "resources/browser/Dockerfile",
                 "resources/browser/package.json",
-                "dev/package.json",
             ):
                 dst = fake / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
