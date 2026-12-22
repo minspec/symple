@@ -13,7 +13,8 @@
         "symfony/http-kernel": "8.3.*",
         "symfony/runtime": "8.3.*",
         "symfony/twig-bundle": "8.3.*",
-        "symfony/yaml": "8.3.*"
+        "symfony/yaml": "8.3.*",
+        "twig/twig": "^4.0.0-BETA3"
     },
     "require-dev": {
         "minspec/symple": "dev-main"

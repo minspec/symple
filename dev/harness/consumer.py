@@ -97,6 +97,10 @@ def _check_consumer_versions(application: Path, *, vendor: str = "vendor", produ
                   "symfony/http-kernel", "symfony/runtime", "symfony/yaml"}
     if "symfony/twig-bundle" in versions:
         components.add("symfony/twig-bundle")
+    if not production or "symfony/twig-bundle" in versions:
+        version = versions.get("twig/twig", "")
+        if not version.startswith("4."):
+            raise RuntimeError(f"Expected 4.x twig/twig, installed {version!r}")
     if not production:
         components.add("symfony/process")
         for name in MATE_PACKAGES:

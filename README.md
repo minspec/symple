@@ -10,7 +10,7 @@ controller and browser visit. The [operations guide](OPERATIONS.md) covers indiv
 
 ## Install
 
-Symple targets **Symfony 8.3.x** with PHP `>=8.6.1` and Composer `^2.11.4`.
+Symple targets **Symfony 8.3.x** and **Twig 4** with PHP `>=8.6.1` and Composer `^2.11.4`.
 For a new application, start with the Symfony development skeleton.
 
 ```sh
@@ -42,8 +42,8 @@ It leaves existing files in place. Composer, Flex and other plugins can still ma
 ### Install the development tools
 
 Flex can enable TwigBundle and MonologBundle in every environment. Install them as runtime requirements
-first so that production cache clearing can load both bundles. In an existing app, check `config/bundles.php`
-and keep compatible runtime requirements. Symple brings in the Mate packages.
+first so that production cache clearing can load both bundles. This also puts **Twig 4 Beta 3
+or newer** in production. Symple brings in the Mate packages for development.
 
 Review both plugins before continuing. Approving `minspec/symple` and `symfony/ai-mate-composer-plugin`
 allows them to execute code during Composer operations. Continue only if you trust both.
@@ -51,7 +51,7 @@ allows them to execute code during Composer operations. Continue only if you tru
 <!-- BEGIN SYMPLE INSTALL -->
 
 ```sh
-composer require 'symfony/twig-bundle:8.3.*' symfony/monolog-bundle &&
+composer require 'symfony/twig-bundle:8.3.*' 'twig/twig:^4.0.0-BETA3' symfony/monolog-bundle &&
 composer config allow-plugins.minspec/symple true &&
 composer config allow-plugins.symfony/ai-mate-composer-plugin true &&
 composer require --dev minspec/symple

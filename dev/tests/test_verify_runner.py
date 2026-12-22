@@ -85,11 +85,12 @@ class VerifyAndTestkitTest(unittest.TestCase):
                 archive_mod.check_archive(sym_tar, "HEAD")
             self.assertIn("regular files", str(ctx.exception))
 
-    def test_consumer_requires_current_symfony_and_mate_packages(self):
+    def test_consumer_requires_current_symfony_twig_and_mate_packages(self):
         required = json.loads((REPO_ROOT / "composer.json").read_text())["require"]
         mate = {name: "v1.0.0-BETA1" for name in required if name.startswith("symfony/ai-")}
         runtime = json.loads((REPO_ROOT / "dev/app/composer.json").read_text())["require"]
         production = {name: "v8.3.0" for name in runtime if name.startswith("symfony/")}
+        production["twig/twig"] = "v4.0.0-BETA3"
         packages = production | {"symfony/process": "8.3.x-dev"} | mate
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp)
@@ -104,6 +105,8 @@ class VerifyAndTestkitTest(unittest.TestCase):
             check(production, no_dev=True)
             for name in packages:
                 invalid = ["v2.0.0"] if name in mate else ["v8.2.2", "8.4.x-dev"]
+                if name == "twig/twig":
+                    invalid = ["v3.32.1", "v5.0.0"]
                 for version in invalid:
                     with self.subTest(package=name, version=version), self.assertRaises(RuntimeError):
                         check(packages | {name: version})
@@ -111,6 +114,8 @@ class VerifyAndTestkitTest(unittest.TestCase):
                 check(production)
             with self.assertRaises(RuntimeError):
                 check(production | {"symfony/framework-bundle": "v8.2.2"}, no_dev=True)
+            with self.assertRaises(RuntimeError):
+                check(production | {"twig/twig": "v3.32.1"}, no_dev=True)
 
     def test_mate_operation_must_be_in_the_untrusted_data_envelope(self):
         result = {"operation": "inspect", "status": "completed"}

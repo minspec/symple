@@ -34,8 +34,8 @@
     ],
     "install": {
         "heading": "Install in a Symfony 8.3 Flex application",
-        "intro": "Use the 8.3 development skeleton with PHP 8.6.1+ and Composer 2.11.4+. Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
-        "command": "composer require 'symfony/twig-bundle:8.3.*' symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev minspec/symple",
+        "intro": "Use the 8.3 development skeleton with PHP 8.6.1+ and Composer 2.11.4+. This installs Twig 4 Beta 3 or newer for both development and production. Before installing or upgrading, run `composer config --json extra.symple.auto-setup false` to opt out of automatic setup. Otherwise Symple configures the project and initializes Mate by default. Discovery can update skills, AGENTS.md and CLAUDE.md. Review both Composer plugins before allowing them to run code.",
+        "command": "composer require 'symfony/twig-bundle:8.3.*' 'twig/twig:^4.0.0-BETA3' symfony/monolog-bundle && composer config allow-plugins.minspec/symple true && composer config allow-plugins.symfony/ai-mate-composer-plugin true && composer require --dev minspec/symple",
         "followup": "Review the changes and run `vendor/bin/symple inspect --format=json`. With automatic setup, try `vendor/bin/mate tools:call symple_project --format=json` directly. The install guide covers manual setup and Symfony Docker."
     },
     "at_a_glance": {

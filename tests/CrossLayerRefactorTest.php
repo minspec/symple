@@ -118,6 +118,67 @@ PHP);
         self::assertStringContainsString("echo order_checkout\n", $mdAfter);
     }
 
+    public function testTwigRenamesFollowByteOffsetsAndSkipDynamicOrUnrelatedArguments(): void
+    {
+        $file = 'templates/banner.html.twig';
+        $before = <<<'TWIG'
+Résumé {# {{ path('order') }} #}
+{{ path(parameters: {label: 'order'}, name: "ord\x65r") }}
+{{ url('order' ~ suffix) }}
+{{ url("order#{suffix}") }}
+{{ object?.path('order') }} {{ object.path('order') }}
+{% verbatim %}{{ path('order') }}{% endverbatim %}
+TWIG;
+        $before = str_replace("\n", "\r\n", $before);
+        $this->workspace->write($file, $before);
+        $rename = ['action' => 'rename-route', 'from' => 'order', 'to' => 'view_order', 'apply' => true];
+        $preview = $this->driver->run('refactor', $rename);
+        self::assertFalse($preview['data']['applied']);
+        self::assertCount(2, $preview['data']['dynamic_warnings']);
+        $applied = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($applied['data']['applied'], $applied['summary']);
+        self::assertSame(str_replace('"ord\x65r"', '"view_order"', $before), file_get_contents($this->workspace->path($file)));
+    }
+
+    public function testTwigTemplateRenamesSkipPartsOfComputedTagTargets(): void
+    {
+        $file = 'templates/layout.html.twig';
+        $before = <<<'TWIG'
+{% include 'card.twig' ~ suffix %}
+{% include prefix ~ 'card.twig' %}
+{% include "prefix#{'card.twig'}" %}
+{% include "card.twig#{suffix}" %}
+{% include 'card.twig'|lower %}
+{% include active == 'card.twig' ? 'card.twig' : 'other.twig' %}
+TWIG;
+        $this->workspace->writeFiles([$file => $before, 'templates/card.twig' => 'A card']);
+        $rename = ['action' => 'rename-template', 'from' => 'card.twig', 'to' => 'panel.twig', 'apply' => true];
+        $preview = $this->driver->run('refactor', $rename);
+        self::assertFalse($preview['data']['applied']);
+        self::assertCount(5, $preview['data']['dynamic_warnings']);
+        $applied = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);
+        self::assertTrue($applied['data']['applied'], $applied['summary']);
+        self::assertSame(str_replace("? 'card.twig'", "? 'panel.twig'", $before), file_get_contents($this->workspace->path($file)));
+    }
+
+    public function testTwigTemplateRenamesFollowIsolatedAndSandboxedCalls(): void
+    {
+        $file = 'templates/layout.html.twig';
+        $before = <<<'TWIG'
+{{ include_only(variables: {title: 'card.twig'}, template: 'card.twig') }}
+{{ render_sandboxed(context: {id: 'card.twig'}, name: 'card.twig', output_strategy: 'html') }}
+{{ source('card.twig') }}
+TWIG;
+        $this->workspace->writeFiles([$file => $before, 'templates/card.twig' => 'A card']);
+        $result = $this->driver->run('refactor', ['action' => 'rename-template', 'from' => 'card.twig', 'to' => 'panel.twig', 'apply' => true]);
+        self::assertTrue($result['data']['applied'], $result['summary']);
+        self::assertSame(<<<'TWIG'
+{{ include_only(variables: {title: 'card.twig'}, template: 'panel.twig') }}
+{{ render_sandboxed(context: {id: 'card.twig'}, name: 'panel.twig', output_strategy: 'html') }}
+{{ source('panel.twig') }}
+TWIG, file_get_contents($this->workspace->path($file)));
+    }
+
     public function testRenameRouteRespectsClassLevelRoutePrefixAndRefusesIncompatiblePrefix(): void
     {
         $this->workspace->write('src/Controller/PrefixedController.php', "<?php\nnamespace App\\Controller;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('/orders', name: 'order_')]\nfinal class PrefixedController { #[Route('/create', name: 'create')] public function create(): void {} }\n");

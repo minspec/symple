@@ -29,7 +29,7 @@ Install Symple as a development dependency. A clean `composer install --no-dev` 
 | `symfony/maker-bundle` | `^1.68` |
 | `symfony/process` | `8.3.*@dev` |
 | `symfony/yaml` | `8.3.*@dev` |
-| `twig/twig` | `^3.32.1` |
+| `twig/twig` | `^4.0.0-BETA3` |
 
 `minspec/symple` declares the executables `symple`, `symple-mago`, `symple-browser`. Composer exposes them in your application's binary directory, normally `vendor/bin`.
 

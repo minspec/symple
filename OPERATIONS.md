@@ -181,6 +181,10 @@ Use `vendor/bin/symple ast php --kind=attribute --attribute=Override` to find ov
 methods, properties and class constants. Route and template analysis tracks arguments bound
 in partial applications. A placeholder keeps its position during a rename.
 
+Use `vendor/bin/symple ast twig --kind=variable` to find context variables. Template
+analysis follows nested embeds and Twig 4 calls such as `include_only()` and
+`render_sandboxed()`. When renaming a template, review warnings for computed names.
+
 Use `vendor/bin/symple ast yaml --value=2026-12` to find unquoted dates by their spelling in
 the file. With Symfony shell completion installed, the shell suggests directories for
 `--project-root` and files or directories for `--path`.

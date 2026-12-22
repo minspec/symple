@@ -17,7 +17,7 @@ use Twig\Node\BlockNode;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
-use Twig\Node\Expression\NameExpression;
+use Twig\Node\Expression\Variable\ContextVariable;
 use Twig\Node\ImportNode;
 use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
@@ -687,8 +687,7 @@ final class AstQuery
             }
         } elseif ($node instanceof FunctionExpression) {
             $fnName = (string) $node->getAttribute('name');
-            $args = $node->hasNode('arguments') ? iterator_to_array($node->getNode('arguments')) : [];
-            $arg = 'component' === $fnName ? ($args['name'] ?? $args[0] ?? null) : (array_values($args)[0] ?? null);
+            $arg = TemplateParser::targetArgument($node);
             $firstArg = $arg instanceof ConstantExpression && is_string($arg->getAttribute('value')) ? $arg->getAttribute('value') : null;
             if ('component' === $fnName) {
                 foreach (TemplateParser::extractStrings($arg)['literals'] as $name) {
@@ -697,17 +696,8 @@ final class AstQuery
             }
             $emit('function', $fnName, $node->getTemplateLine(), null !== $firstArg ? ['first_arg' => $firstArg] : []);
         } elseif ($node instanceof FilterExpression) {
-            $filterName = $node->hasAttribute('name') ? (string) $node->getAttribute('name') : null;
-            if (null === $filterName && $node->hasNode('filter')) {
-                $f = $node->getNode('filter');
-                if ($f instanceof ConstantExpression && is_string($f->getAttribute('value'))) {
-                    $filterName = $f->getAttribute('value');
-                }
-            }
-            if (null !== $filterName && '' !== $filterName) {
-                $emit('filter', $filterName, $node->getTemplateLine());
-            }
-        } elseif ($node instanceof NameExpression) {
+            $emit('filter', $node->getAttribute('name'), $node->getTemplateLine());
+        } elseif ($node instanceof ContextVariable) {
             $emit('variable', (string) $node->getAttribute('name'), $node->getTemplateLine());
         } elseif ($node instanceof ComponentNode) {
             foreach (TemplateParser::extractStrings($node->target())['literals'] as $name) {

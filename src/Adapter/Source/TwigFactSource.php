@@ -161,73 +161,52 @@ final class TwigFactSource implements FactSource
         $cspLines = [];
         $sourceName = $this->name();
 
-        $useComponent = static function (?TwigNode $name, int $line, array $evidence) use ($templateId, $rel, $plane, $sourceName, &$nodes, &$facts, &$blindSpots): void {
-            $targets = TemplateParser::extractStrings($name);
+        $recordTargets = static function (string $relation, string $kind, ?TwigNode $expression, int $line, array $evidence = []) use ($templateId, $rel, $plane, $sourceName, &$nodes, &$facts, &$blindSpots): void {
+            $targets = TemplateParser::extractStrings($expression);
             foreach ($targets['literals'] as $value) {
-                $id = NodeId::canonical('component', $value);
-                $nodes[$id] ??= ['id' => $id, 'kind' => 'component', 'name' => $value];
-                $facts[] = new Fact($templateId, 'uses_component', $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line] + $evidence);
+                $id = NodeId::canonical($kind, $value);
+                if ('component' === $kind) {
+                    $nodes[$id] ??= ['id' => $id, 'kind' => $kind, 'name' => $value];
+                }
+                $facts[] = new Fact($templateId, $relation, $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line] + $evidence);
             }
             if ($targets['dynamic'] || [] === $targets['literals']) {
-                $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', 'Dynamic Twig component name.', $rel.':'.$line);
+                $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', sprintf('Dynamic Twig %s target for %s.', $kind, $relation), $rel.':'.$line);
             }
         };
 
         $props = [];
-        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, &$blindSpots, $useComponent, &$props): void {
+        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, $recordTargets, &$props): void {
+            $line = $node->getTemplateLine();
             if ($node instanceof ComponentNode) {
-                $useComponent($node->target(), $node->getTemplateLine(), $node->evidence);
+                $recordTargets('uses_component', 'component', $node->target(), $line, $node->evidence);
             } elseif ($node->hasAttribute('declared_props')) {
                 $props += $node->getAttribute('declared_props');
-            } elseif ($node instanceof ModuleNode) {
-                if ($node->hasNode('parent')) {
-                    $parent = $node->getNode('parent');
-                    if ($parent instanceof ConstantExpression && is_string($parent->getAttribute('value'))) {
-                        $facts[] = new Fact($templateId, 'extends', NodeId::canonical('template', $parent->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $parent->getTemplateLine()]);
-                    }
-                }
-            } elseif ($node instanceof IncludeNode || $node instanceof EmbedNode) {
-                if ($node->hasNode('expr')) {
-                    $expr = $node->getNode('expr');
-                    if ($expr instanceof ConstantExpression && is_string($expr->getAttribute('value'))) {
-                        $facts[] = new Fact($templateId, 'includes', NodeId::canonical('template', $expr->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
-                    } else {
-                        $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', 'Dynamic Twig include/embed expression.', $rel.':'.$node->getTemplateLine());
-                    }
-                }
+            } elseif ($node instanceof ModuleNode && $node->hasNode('parent')) {
+                $parent = $node->getNode('parent');
+                $recordTargets('extends', 'template', $parent, $parent->getTemplateLine());
+            } elseif ($node instanceof IncludeNode) {
+                $recordTargets($node instanceof EmbedNode ? 'embeds' : 'includes', 'template', $node->getNode('expr'), $line);
             } elseif ($node instanceof ImportNode) {
-                if ($node->hasNode('expr')) {
-                    $expr = $node->getNode('expr');
-                    if ($expr instanceof ConstantExpression && is_string($expr->getAttribute('value'))) {
-                        $facts[] = new Fact($templateId, 'imports', NodeId::canonical('template', $expr->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
-                    }
+                $recordTargets('imports', 'template', $node->getNode('expr'), $line);
+            } elseif (($node instanceof FilterExpression || $node instanceof FunctionExpression) && 'trans' === $node->getAttribute('name')) {
+                $translation = TemplateParser::translationTargets($node);
+                foreach ($translation['keys'] as $key) {
+                    $id = NodeId::canonical('translation', $translation['domain'].':'.$key);
+                    $facts[] = new Fact($templateId, 'uses_translation', $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line]);
                 }
             } elseif ($node instanceof FunctionExpression) {
-                $fn = (string) $node->getAttribute('name');
-                $args = $node->hasNode('arguments') ? iterator_to_array($node->getNode('arguments')) : [];
-                $first = $args[0] ?? null;
+                $fn = $node->getAttribute('name');
+                $first = TemplateParser::targetArgument($node);
                 if ('path' === $fn || 'url' === $fn) {
-                    if ($first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
-                        $facts[] = new Fact($templateId, 'references_route', NodeId::canonical('route', $first->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine(), 'function' => $fn]);
-                    } else {
-                        $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', sprintf('Dynamic Twig %s() argument.', $fn), $rel.':'.$node->getTemplateLine());
-                    }
+                    $recordTargets('references_route', 'route', $first, $line, ['function' => $fn]);
+                } elseif (in_array($fn, TemplateParser::TEMPLATE_FUNCTIONS, true)) {
+                    $recordTargets('includes', 'template', $first, $line, ['function' => $fn]);
                 } elseif ('stimulus_controller' === $fn && $first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
                     $stimId = NodeId::canonical('stimulus', NodeId::stimulusName($first->getAttribute('value')));
-                    $facts[] = new Fact($templateId, 'uses_stimulus', $stimId, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
+                    $facts[] = new Fact($templateId, 'uses_stimulus', $stimId, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line]);
                 } elseif ('component' === $fn) {
-                    $useComponent($args['name'] ?? $first, $node->getTemplateLine(), ['self_closing' => true, 'has_children' => false, 'slots' => []]);
-                } elseif ('trans' === $fn && $first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
-                    $domain = ($args[2] ?? null) instanceof ConstantExpression && is_string($args[2]->getAttribute('value')) ? $args[2]->getAttribute('value') : 'messages';
-                    $facts[] = new Fact($templateId, 'uses_translation', NodeId::canonical('translation', $domain.':'.$first->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
-                }
-            } elseif ($node instanceof FilterExpression) {
-                $filterName = $node->hasAttribute('name') ? (string) $node->getAttribute('name') : ($node->hasNode('filter') ? (string) $node->getNode('filter')->getAttribute('value') : '');
-                if ('trans' === $filterName && $node->hasNode('node')) {
-                    $target = $node->getNode('node');
-                    if ($target instanceof ConstantExpression && is_string($target->getAttribute('value'))) {
-                        $facts[] = new Fact($templateId, 'uses_translation', NodeId::canonical('translation', 'messages:'.$target->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
-                    }
+                    $recordTargets('uses_component', 'component', $first, $line, ['self_closing' => true, 'has_children' => false, 'slots' => []]);
                 }
             }
 

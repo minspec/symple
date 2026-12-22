@@ -39,6 +39,8 @@ use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
 use Twig\Error\Error as TwigError;
 use Twig\Source as TwigSource;
+use Twig\Token;
+use Twig\TokenStream;
 
 /**
  * Zero-regex, AST-verified transactional cross-layer refactoring engine.
@@ -1104,12 +1106,12 @@ final class CrossLayerRefactor
                 continue;
             }
             try {
-                $twig->tokenize(new TwigSource($code, $rel, $rel));
+                $stream = $twig->tokenize(new TwigSource($code, $rel, $rel));
             } catch (TwigError) {
                 continue;
             }
 
-            $fileEdits = $this->scanTwigEdits($code, $rel, $action, $from, $to, $dynamicWarnings);
+            $fileEdits = $this->scanTwigEdits($stream, $rel, $action, $from, $to, $dynamicWarnings);
             if ([] !== $fileEdits) {
                 $plan[$rel] = [
                     'path' => $rel,
@@ -1122,18 +1124,12 @@ final class CrossLayerRefactor
     }
 
     /**
-     * Full-file delimiter-aware Twig token scanner with exact byte offsets.
-     *
-     * Handles multiline expressions/tags, multiline `{# ... #}` comments, `{% verbatim %}` blocks,
-     * and expression-scoped tag/function matching so unrelated literals (e.g. `with {label: ...}`
-     * or second function arguments) are never rewritten.
-     *
      * @param list<array<string, mixed>> $dynamicWarnings
      *
      * @return list<array{start: int, end: int, line: int, kind: string, before: string, after: string}>
      */
     private function scanTwigEdits(
-        string $code,
+        TokenStream $stream,
         string $rel,
         string $action,
         string $from,
@@ -1141,142 +1137,105 @@ final class CrossLayerRefactor
         array &$dynamicWarnings,
     ): array {
         $edits = [];
-        $blocks = $this->lexTwigBlocks($code);
+        $code = $stream->getSourceContext()->getCode();
+        $route = 'rename-route' === $action;
+        $functions = $route ? ['path', 'url'] : TemplateParser::TEMPLATE_FUNCTIONS;
 
-        foreach ($blocks as $block) {
-            $blockKind = $block['kind'];
-            $tokens = $block['tokens'];
+        foreach ($this->twigBlocks($stream) as [$blockKind, $tokens]) {
             $count = count($tokens);
-            if (0 === $count) {
-                continue;
-            }
+            if (!$route && 'block' === $blockKind && 'name' === $tokens[0]['type'] && isset(self::TWIG_TEMPLATE_TAGS[$tokens[0]['value']])) {
+                $tagName = $tokens[0]['value'];
+                $sawString = false;
+                $parenDepth = 0;
+                $braceDepth = 0;
+                $bracketIsSubscript = [];
 
-            if ('rename-route' === $action) {
-                for ($i = 0; $i < $count; ++$i) {
-                    $tok = $tokens[$i];
-                    if ('name' !== $tok['type'] || !in_array($tok['value'], ['path', 'url'], true)) {
-                        continue;
-                    }
-                    $prev = $i > 0 ? $tokens[$i - 1] : null;
-                    if (null !== $prev && 'punct' === $prev['type'] && '.' === $prev['value']) {
-                        continue;
-                    }
-                    $open = $tokens[$i + 1] ?? null;
-                    $first = $tokens[$i + 2] ?? null;
-                    if (null === $open || 'punct' !== $open['type'] || '(' !== $open['value'] || null === $first) {
-                        continue;
-                    }
-                    if ('string' === $first['type']) {
-                        if ($first['decoded'] === $from) {
-                            $edits[] = $this->makeTwigStringEdit($code, $first, $to, 'twig_route_'.$tok['value']);
+                for ($j = 1; $j < $count; ++$j) {
+                    $t = $tokens[$j];
+                    if ('punct' === $t['type']) {
+                        if ('(' === $t['value']) {
+                            ++$parenDepth;
+                        } elseif (')' === $t['value']) {
+                            $parenDepth = max(0, $parenDepth - 1);
+                        } elseif ('{' === $t['value']) {
+                            ++$braceDepth;
+                        } elseif ('}' === $t['value']) {
+                            $braceDepth = max(0, $braceDepth - 1);
+                        } elseif (in_array($t['value'], ['[', '?.['], true)) {
+                            $prev = $tokens[$j - 1];
+                            $isSubscript = '?.[' === $t['value'] || ('name' === $prev['type'] && !in_array($prev['value'], ['with', 'include', 'extends', 'embed', 'import', 'from', 'use', 'form_theme'], true))
+                                || ('punct' === $prev['type'] && in_array($prev['value'], [')', ']'], true));
+                            $bracketIsSubscript[] = $isSubscript;
+                        } elseif (']' === $t['value']) {
+                            array_pop($bracketIsSubscript);
                         }
-                    } else {
-                        $dynamicWarnings[] = [
-                            'source' => 'twig_tokens',
-                            'kind' => 'references_route',
-                            'from' => $rel,
-                            'file' => $rel,
-                            'line' => $first['line'],
-                            'reason' => sprintf('Dynamic route argument in Twig %s() at %s:%d.', $tok['value'], $rel, $first['line']),
-                        ];
+                        continue;
                     }
-                }
-            } elseif ('rename-template' === $action) {
-                // 1. Tag references: {% extends/include/embed/import/from/use/form_theme ... %}
-                if ('block' === $blockKind && 'name' === $tokens[0]['type'] && isset(self::TWIG_TEMPLATE_TAGS[$tokens[0]['value']])) {
-                    $tagName = $tokens[0]['value'];
-                    $sawString = false;
-                    $parenDepth = 0;
-                    $braceDepth = 0;
-                    $bracketIsSubscript = [];
 
-                    for ($j = 1; $j < $count; ++$j) {
-                        $t = $tokens[$j];
-                        if ('punct' === $t['type']) {
-                            if ('(' === $t['value']) {
-                                ++$parenDepth;
-                            } elseif (')' === $t['value']) {
-                                $parenDepth = max(0, $parenDepth - 1);
-                            } elseif ('{' === $t['value']) {
-                                ++$braceDepth;
-                            } elseif ('}' === $t['value']) {
-                                $braceDepth = max(0, $braceDepth - 1);
-                            } elseif ('[' === $t['value']) {
-                                $prev = $tokens[$j - 1];
-                                $isSubscript = ('name' === $prev['type'] && !in_array($prev['value'], ['with', 'include', 'extends', 'embed', 'import', 'from', 'use', 'form_theme'], true))
-                                    || ('punct' === $prev['type'] && in_array($prev['value'], [')', ']'], true));
-                                $bracketIsSubscript[] = $isSubscript;
-                            } elseif (']' === $t['value']) {
-                                array_pop($bracketIsSubscript);
-                            }
-                            continue;
-                        }
+                    $inSubscript = in_array(true, $bracketIsSubscript, true);
+                    $atTopExpr = 0 === $braceDepth && !$inSubscript
+                        && (0 === $parenDepth || (1 === $parenDepth && 'punct' === ($tokens[1]['type'] ?? '') && '(' === ($tokens[1]['value'] ?? '')));
 
-                        $inSubscript = in_array(true, $bracketIsSubscript, true);
-                        $atTopExpr = 0 === $braceDepth && !$inSubscript
-                            && (0 === $parenDepth || (1 === $parenDepth && 'punct' === ($tokens[1]['type'] ?? '') && '(' === ($tokens[1]['value'] ?? '')));
-
-                        if ('name' === $t['type'] && 0 === $parenDepth && 0 === $braceDepth && [] === $bracketIsSubscript) {
-                            if ('form_theme' === $tagName) {
-                                if ('only' === $t['value']) {
-                                    break;
-                                }
-                            } elseif (in_array($t['value'], ['with', 'only', 'as', 'import', 'ignore', 'missing'], true)) {
+                    if ('name' === $t['type'] && 0 === $parenDepth && 0 === $braceDepth && [] === $bracketIsSubscript) {
+                        if ('form_theme' === $tagName) {
+                            if ('only' === $t['value']) {
                                 break;
                             }
-                            continue;
+                        } elseif (in_array($t['value'], ['with', 'only', 'as', 'import', 'ignore', 'missing'], true)) {
+                            break;
                         }
-
-                        if ('string' === $t['type'] && $atTopExpr) {
-                            $sawString = true;
-                            if ($t['decoded'] === $from) {
-                                $edits[] = $this->makeTwigStringEdit($code, $t, $to, 'twig_tag_'.$tagName);
-                            }
-                        }
+                        continue;
                     }
 
-                    if (!$sawString && in_array($tagName, ['extends', 'include', 'embed'], true)) {
-                        $dynamicWarnings[] = [
-                            'source' => 'twig_tokens',
-                            'kind' => 'extends' === $tagName ? 'extends' : 'includes',
-                            'from' => $rel,
-                            'file' => $rel,
-                            'line' => $tokens[0]['line'],
-                            'reason' => sprintf('Dynamic Twig {%% %s %%} target at %s:%d.', $tagName, $rel, $tokens[0]['line']),
-                        ];
+                    if ('string' === $t['type'] && $atTopExpr) {
+                        // A comparison, filter or concatenation can contain the same text as a template.
+                        $prev = $tokens[$j - 1];
+                        $next = $tokens[$j + 1] ?? null;
+                        if (('punct' === $prev['type'] && !in_array($prev['value'], ['(', '[', ',', '?', ':', '?:', '??'], true))
+                            || ('punct' === ($next['type'] ?? null) && !in_array($next['value'], [')', ']', ',', ':'], true))) {
+                            continue;
+                        }
+                        $sawString = true;
+                        if ($t['value'] === $from) {
+                            $edits[] = $this->makeTwigStringEdit($code, $t, $to, 'twig_tag_'.$tagName);
+                        }
                     }
                 }
 
-                // 2. Function calls: {{ include('...') }} or {% set x = include('...') %}
-                $startIdx = ('block' === $blockKind && 'name' === $tokens[0]['type'] && 'include' === $tokens[0]['value']) ? 1 : 0;
-                for ($i = $startIdx; $i < $count; ++$i) {
-                    $tok = $tokens[$i];
-                    if ('name' !== $tok['type'] || 'include' !== $tok['value']) {
-                        continue;
-                    }
-                    $prev = $i > 0 ? $tokens[$i - 1] : null;
-                    if (null !== $prev && 'punct' === $prev['type'] && '.' === $prev['value']) {
-                        continue;
-                    }
-                    $open = $tokens[$i + 1] ?? null;
-                    $first = $tokens[$i + 2] ?? null;
-                    if (null === $open || 'punct' !== $open['type'] || '(' !== $open['value'] || null === $first) {
-                        continue;
-                    }
-                    if ('string' === $first['type']) {
-                        if ($first['decoded'] === $from) {
-                            $edits[] = $this->makeTwigStringEdit($code, $first, $to, 'twig_include_function');
-                        }
-                    } else {
-                        $dynamicWarnings[] = [
-                            'source' => 'twig_tokens',
-                            'kind' => 'includes',
-                            'from' => $rel,
-                            'file' => $rel,
-                            'line' => $first['line'],
-                            'reason' => sprintf('Dynamic Twig include() argument at %s:%d.', $rel, $first['line']),
-                        ];
-                    }
+                if (!$sawString && in_array($tagName, ['extends', 'include', 'embed'], true)) {
+                    $dynamicWarnings[] = [
+                        'source' => 'twig_tokens',
+                        'kind' => 'extends' === $tagName ? 'extends' : 'includes',
+                        'from' => $rel,
+                        'file' => $rel,
+                        'line' => $tokens[0]['line'],
+                        'reason' => sprintf('Dynamic Twig {%% %s %%} target at %s:%d.', $tagName, $rel, $tokens[0]['line']),
+                    ];
+                }
+            }
+
+            // A tag name and a method or filter named "path" are not function calls.
+            for ($i = 'block' === $blockKind ? 1 : 0; $i < $count; ++$i) {
+                $fn = $tokens[$i];
+                if ('name' !== $fn['type'] || !in_array($fn['value'], $functions, true)
+                    || in_array($tokens[$i - 1]['value'] ?? null, ['.', '?.', '|', 'macro'], true)
+                    || '(' !== ($tokens[$i + 1]['value'] ?? null)) {
+                    continue;
+                }
+                $name = in_array($fn['value'], ['include', 'include_only'], true) ? 'template' : 'name';
+                $arg = $this->twigArgument($tokens, $i + 2, $name);
+                if (null === $arg || 'string' !== $arg['type']) {
+                    $dynamicWarnings[] = [
+                        'source' => 'twig_tokens',
+                        'kind' => $route ? 'references_route' : 'includes',
+                        'from' => $rel,
+                        'file' => $rel,
+                        'line' => $fn['line'],
+                        'reason' => sprintf('Dynamic argument in Twig %s() at %s:%d.', $fn['value'], $rel, $fn['line']),
+                    ];
+                } elseif ($arg['value'] === $from) {
+                    $kind = $route ? 'twig_route_'.$fn['value'] : 'twig_'.$fn['value'].'_function';
+                    $edits[] = $this->makeTwigStringEdit($code, $arg, $to, $kind);
                 }
             }
         }
@@ -1284,237 +1243,99 @@ final class CrossLayerRefactor
         return $edits;
     }
 
-    /**
-     * @param array{type: string, value: string, decoded: string, quote: string, start: int, end: int, line: int} $token
-     *
-     * @return array{start: int, end: int, line: int, kind: string, before: string, after: string}
-     */
+    /** Only a complete literal in the first positional or designated named argument is safe to change. */
+    private function twigArgument(array $tokens, int $start, string $name): ?array
+    {
+        $depth = 0;
+        $argument = $start;
+        for ($i = $start; isset($tokens[$i]); ++$i) {
+            if ('punct' !== $tokens[$i]['type']) {
+                continue;
+            }
+            $value = $tokens[$i]['value'];
+            if (0 === $depth && (',' === $value || ')' === $value)) {
+                $named = 'name' === ($tokens[$argument]['type'] ?? null)
+                    && in_array($tokens[$argument + 1]['value'] ?? null, [':', '='], true);
+                if ($named ? $tokens[$argument]['value'] === $name : $start === $argument) {
+                    $target = $named ? $argument + 2 : $argument;
+
+                    return $target + 1 === $i ? $tokens[$target] : null;
+                }
+                if (')' === $value) {
+                    break;
+                }
+                $argument = $i + 1;
+            } elseif (in_array($value, ['(', '[', '{', '?.['], true)) {
+                ++$depth;
+            } elseif (in_array($value, [')', ']', '}'], true)) {
+                --$depth;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{start: int, end: int, line: int, kind: string, before: string, after: string} */
     private function makeTwigStringEdit(string $code, array $token, string $to, string $kind): array
     {
-        $quote = $token['quote'];
-        $before = substr($code, $token['start'], $token['end'] - $token['start']);
-        $after = $quote.str_replace(['\\', $quote], ['\\\\', '\\'.$quote], $to).$quote;
+        // Twig gives us the opening quote and decoded value. Escapes change the byte length.
+        $start = $token['offset'];
+        $quote = $code[$start];
+        for ($end = $start + 1; isset($code[$end]); ++$end) {
+            if ('\\' === $code[$end]) {
+                ++$end;
+            } elseif ($quote === $code[$end]) {
+                return [
+                    'start' => $start,
+                    'end' => $end + 1,
+                    'line' => $token['line'],
+                    'kind' => $kind,
+                    'before' => substr($code, $start, $end + 1 - $start),
+                    'after' => $quote.str_replace(['\\', $quote], ['\\\\', '\\'.$quote], $to).$quote,
+                ];
+            }
+        }
 
-        return [
-            'start' => $token['start'],
-            'end' => $token['end'],
-            'line' => $token['line'],
-            'kind' => $kind,
-            'before' => $before,
-            'after' => $after,
-        ];
+        throw new \RuntimeException('Cannot locate the end of the Twig string literal.');
     }
 
     /**
-     * Deterministically lex all Twig `{{ ... }}` and `{% ... %}` blocks across a full file with exact byte offsets.
+     * Twig handles comments, verbatim regions, whitespace control and escaped strings.
+     * Interpolated strings arrive in fragments and must never be edited as literals.
      *
-     * @return list<array{kind: string, tokens: list<array{type: string, value: string, decoded: string, quote: string, start: int, end: int, line: int}>}>
+     * @return \Generator<array{string, list<array{type: string, value: mixed, line: int, offset: ?int}>}>
      */
-    private function lexTwigBlocks(string $code): array
+    private function twigBlocks(TokenStream $stream): \Generator
     {
-        $blocks = [];
-        $len = strlen($code);
-        $i = 0;
-        $line = 1;
-        $inVerbatim = false;
-
-        while ($i < $len) {
-            $nextOpen = strpos($code, '{', $i);
-            if (false === $nextOpen || $nextOpen + 1 >= $len) {
-                break;
+        $kind = null;
+        $tokens = [];
+        $afterInterpolation = false;
+        while (!$stream->isEOF()) {
+            $token = $stream->next();
+            if ($token->test(Token::BLOCK_START_TYPE) || $token->test(Token::VAR_START_TYPE)) {
+                $kind = $token->test(Token::BLOCK_START_TYPE) ? 'block' : 'var';
+                $tokens = [];
+            } elseif ($token->test(Token::BLOCK_END_TYPE) || $token->test(Token::VAR_END_TYPE)) {
+                if (null !== $kind && [] !== $tokens) {
+                    yield [$kind, $tokens];
+                }
+                $kind = null;
+            } elseif (null !== $kind) {
+                $offset = $token->getOffset();
+                $value = $token->getValue();
+                [$type, $value] = match (true) {
+                    $token->test(Token::INTERPOLATION_START_TYPE) => ['punct', '{'],
+                    $token->test(Token::INTERPOLATION_END_TYPE) => ['punct', '}'],
+                    $token->test(Token::STRING_TYPE) && null !== $offset && !$afterInterpolation
+                        && !$stream->test(Token::INTERPOLATION_START_TYPE) => ['string', $value],
+                    $token->test(Token::NAME_TYPE) => ['name', $value],
+                    $token->test(Token::PUNCTUATION_TYPE), $token->test(Token::OPERATOR_TYPE) => ['punct', $value],
+                    default => ['other', $value],
+                };
+                $tokens[] = ['type' => $type, 'value' => $value, 'line' => $token->getLine(), 'offset' => $offset];
             }
-            $line += substr_count($code, "\n", $i, $nextOpen - $i);
-            $i = $nextOpen;
-            $two = substr($code, $i, 2);
-
-            if ('{#' === $two) {
-                if ($inVerbatim) {
-                    ++$i;
-                    continue;
-                }
-                $commentEnd = strpos($code, '#}', $i + 2);
-                if (false === $commentEnd) {
-                    break;
-                }
-                $line += substr_count($code, "\n", $i, ($commentEnd + 2) - $i);
-                $i = $commentEnd + 2;
-                continue;
-            }
-
-            if ('{{' !== $two && '{%' !== $two) {
-                ++$i;
-                continue;
-            }
-
-            $blockKind = '{{' === $two ? 'var' : 'block';
-            $closeDelim = '{{' === $two ? '}}' : '%}';
-            $i += 2;
-            if ($i < $len && ('-' === $code[$i] || '~' === $code[$i])) {
-                ++$i;
-            }
-
-            $tokens = [];
-            while ($i < $len) {
-                $ch = $code[$i];
-                if (" " === $ch || "\t" === $ch || "\r" === $ch || "\n" === $ch) {
-                    if ("\n" === $ch) {
-                        ++$line;
-                    }
-                    ++$i;
-                    continue;
-                }
-                if (('-' === $ch || '~' === $ch) && $i + 2 < $len && substr($code, $i + 1, 2) === $closeDelim) {
-                    $i += 3;
-                    break;
-                }
-                if ($i + 1 < $len && substr($code, $i, 2) === $closeDelim) {
-                    $i += 2;
-                    break;
-                }
-
-                if ("'" === $ch || '"' === $ch) {
-                    $quote = $ch;
-                    $start = $i;
-                    $tokLine = $line;
-                    ++$i;
-                    $decoded = '';
-                    $closed = false;
-                    $interpolated = false;
-                    while ($i < $len) {
-                        $c = $code[$i];
-                        if ("\n" === $c) {
-                            ++$line;
-                        }
-                        if ('\\' === $c && $i + 1 < $len) {
-                            if ("\n" === $code[$i + 1]) {
-                                ++$line;
-                            }
-                            $decoded .= $code[$i + 1];
-                            $i += 2;
-                            continue;
-                        }
-                        if ('"' === $quote && '#' === $c && $i + 1 < $len && '{' === $code[$i + 1]) {
-                            $interpolated = true;
-                            $i += 2;
-                            $interpDepth = 1;
-                            while ($i < $len && $interpDepth > 0) {
-                                $ic = $code[$i];
-                                if ("\n" === $ic) {
-                                    ++$line;
-                                } elseif ('{' === $ic) {
-                                    ++$interpDepth;
-                                } elseif ('}' === $ic) {
-                                    --$interpDepth;
-                                } elseif ("'" === $ic || '"' === $ic) {
-                                    $iq = $ic;
-                                    ++$i;
-                                    while ($i < $len) {
-                                        if ("\n" === $code[$i]) {
-                                            ++$line;
-                                        }
-                                        if ('\\' === $code[$i] && $i + 1 < $len) {
-                                            $i += 2;
-                                            continue;
-                                        }
-                                        if ($code[$i] === $iq) {
-                                            break;
-                                        }
-                                        ++$i;
-                                    }
-                                }
-                                ++$i;
-                            }
-                            continue;
-                        }
-                        if ($c === $quote) {
-                            $closed = true;
-                            ++$i;
-                            break;
-                        }
-                        $decoded .= $c;
-                        ++$i;
-                    }
-                    if ($closed) {
-                        $tokens[] = [
-                            'type' => $interpolated ? 'interpolated_string' : 'string',
-                            'value' => substr($code, $start, $i - $start),
-                            'decoded' => $decoded,
-                            'quote' => $quote,
-                            'start' => $start,
-                            'end' => $i,
-                            'line' => $tokLine,
-                        ];
-                    }
-                    continue;
-                }
-
-                if (ctype_alpha($ch) || '_' === $ch) {
-                    $start = $i;
-                    $tokLine = $line;
-                    ++$i;
-                    while ($i < $len && (ctype_alnum($code[$i]) || '_' === $code[$i])) {
-                        ++$i;
-                    }
-                    $val = substr($code, $start, $i - $start);
-                    $tokens[] = [
-                        'type' => 'name',
-                        'value' => $val,
-                        'decoded' => $val,
-                        'quote' => '',
-                        'start' => $start,
-                        'end' => $i,
-                        'line' => $tokLine,
-                    ];
-                    continue;
-                }
-
-                if (ctype_digit($ch)) {
-                    $start = $i;
-                    $tokLine = $line;
-                    ++$i;
-                    while ($i < $len && (ctype_digit($code[$i]) || '.' === $code[$i])) {
-                        ++$i;
-                    }
-                    $val = substr($code, $start, $i - $start);
-                    $tokens[] = [
-                        'type' => 'number',
-                        'value' => $val,
-                        'decoded' => $val,
-                        'quote' => '',
-                        'start' => $start,
-                        'end' => $i,
-                        'line' => $tokLine,
-                    ];
-                    continue;
-                }
-
-                $tokens[] = [
-                    'type' => 'punct',
-                    'value' => $ch,
-                    'decoded' => $ch,
-                    'quote' => '',
-                    'start' => $i,
-                    'end' => $i + 1,
-                    'line' => $line,
-                ];
-                ++$i;
-            }
-
-            if ($inVerbatim) {
-                if ('block' === $blockKind && 'name' === ($tokens[0]['type'] ?? '') && 'endverbatim' === ($tokens[0]['value'] ?? '')) {
-                    $inVerbatim = false;
-                }
-                continue;
-            }
-            if ('block' === $blockKind && 'name' === ($tokens[0]['type'] ?? '') && 'verbatim' === ($tokens[0]['value'] ?? '')) {
-                $inVerbatim = true;
-                continue;
-            }
-
-            $blocks[] = ['kind' => $blockKind, 'tokens' => $tokens];
+            $afterInterpolation = $token->test(Token::INTERPOLATION_END_TYPE);
         }
-
-        return $blocks;
     }
 
     /**

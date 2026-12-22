@@ -9,7 +9,7 @@
         "ext-uri": "*",
         "league/commonmark": "^2.11.1",
         "symfony/filesystem": "8.3.*@dev",
-        "twig/twig": "^3.32.1"
+        "twig/twig": "^4.0.0-BETA3"
     },
     "require-dev": {
         "phpunit/phpunit": "^13.5.4"

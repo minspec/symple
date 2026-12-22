@@ -107,6 +107,17 @@ PHP);
         self::assertSame(['Use NEW_KEY'], $deprecated['matches'][0]['arguments']);
     }
 
+    public function testTwigQueriesFindContextVariablesAndNamedTemplateArguments(): void
+    {
+        $this->workspace->write('templates/banner.twig', "{{ include_only(variables: {label: title}, template: 'card.twig') }}");
+        $ast = new AstQuery();
+        $scope = ['path' => 'templates/banner.twig'];
+        $variables = $ast->query($this->workspace->root, 'twig', $scope + ['kind' => 'variable']);
+        self::assertSame(['title'], array_column($variables['matches'], 'name'));
+        $calls = $ast->query($this->workspace->root, 'twig', $scope + ['kind' => 'function']);
+        self::assertSame('card.twig', $calls['matches'][0]['first_arg']);
+    }
+
     public function testYamlSearchKeepsUnquotedDatesAsWritten(): void
     {
         $this->workspace->write('config/dates.yaml', "parameters:\n    start: 2026-12-01\n    end: 2026-12-31T23:59:59+01:00\n    count: 12\n");

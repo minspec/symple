@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace Minspec\Symple\Adapter\Twig;
 
 use Twig\Environment;
+use Twig\Extension\SandboxBridgeExtension;
 use Twig\Loader\ArrayLoader;
+use Twig\Node\EmbedNode;
 use Twig\Node\Expression\ArrayExpression;
+use Twig\Node\Expression\Binary\ElvisBinary;
+use Twig\Node\Expression\Binary\NullCoalesceBinary;
 use Twig\Node\Expression\ConstantExpression;
+use Twig\Node\Expression\FilterExpression;
+use Twig\Node\Expression\FunctionExpression;
 use Twig\Node\Expression\Ternary\ConditionalTernary;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node;
@@ -21,11 +27,14 @@ use Twig\TwigTest;
 /** Static analysis only. Never load the application's Twig environment or execute extensions. */
 final class TemplateParser
 {
+    public const TEMPLATE_FUNCTIONS = ['include', 'include_only', 'source', 'render_sandboxed'];
+
     private readonly Environment $twig;
 
     public function __construct()
     {
         $this->twig = new Environment(new ArrayLoader([]), ['autoescape' => false]);
+        $this->twig->addExtension(new SandboxBridgeExtension());
         $this->twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
         $this->twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
         $this->twig->registerUndefinedTestCallback(static fn (string $name): TwigTest => new TwigTest($name, static fn (): bool => false));
@@ -43,20 +52,89 @@ final class TemplateParser
     public function parse(Source $source): ModuleNode
     {
         $stream = $this->tokenize($source);
-        if (!str_contains($source->getCode(), '<twig:') && !str_contains($source->getCode(), '</twig:')) {
-            return $this->twig->parse($stream);
+        $components = [];
+        if (str_contains($source->getCode(), '<twig:') || str_contains($source->getCode(), '</twig:')) {
+            [$stream, $components] = (new ComponentMarkup())->scan($stream);
         }
 
-        [$stream, $components] = (new ComponentMarkup())->scan($stream);
         $ast = $this->twig->parse($stream);
-        $ast->setNode('symple_components', new Nodes($components));
+        if ([] !== $components) {
+            $ast->setNode('symple_components', new Nodes($components));
+        }
+        // A component can own embeds even when the root module has none.
+        if (str_contains($source->getCode(), 'embed')) {
+            self::exposeEmbeds($ast);
+        }
 
         return $ast;
     }
 
     /**
+     * Twig stores each embedded module outside the traversable tree. Its parent
+     * is the embed target. Expose that expression once, alongside its local blocks.
+     *
+     * @param array<int, ModuleNode> $modules
+     */
+    private static function exposeEmbeds(Node $node, array $modules = []): void
+    {
+        if ($node instanceof ModuleNode) {
+            $modules = [];
+            foreach ($node->getAttribute('embedded_templates') as $module) {
+                $modules[$module->getAttribute('index')] = $module;
+            }
+        } elseif ($node instanceof EmbedNode) {
+            $module = $modules[$node->getAttribute('index')];
+            $node->setNode('expr', $module->getNode('parent'));
+            $module->removeNode('parent');
+            $node->setNode('body', $module);
+        }
+        foreach ($node as $child) {
+            self::exposeEmbeds($child, $modules);
+        }
+    }
+
+    /** Named arguments can appear in any order. Never mistake the context for the target. */
+    public static function targetArgument(FunctionExpression $node): ?Node
+    {
+        $args = $node->getNode('arguments');
+        if ($args->hasNode(0)) {
+            return $args->getNode(0);
+        }
+
+        $names = match ($node->getAttribute('name')) {
+            'include', 'include_only' => ['template'],
+            'source', 'render_sandboxed', 'component', 'path', 'url' => ['name'],
+            'stimulus_controller' => ['controller_name', 'controllerName'],
+            'trans' => ['message'],
+            default => [],
+        };
+        foreach ($names as $name) {
+            if ($args->hasNode($name)) {
+                return $args->getNode($name);
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{domain: string, keys: list<string>} */
+    public static function translationTargets(FilterExpression|FunctionExpression $node): array
+    {
+        $filter = $node instanceof FilterExpression;
+        $message = $filter ? $node->getNode('node') : self::targetArgument($node);
+        $args = iterator_to_array($node->getNode('arguments'));
+        $domain = $args['domain'] ?? $args[$filter ? 1 : 2] ?? null;
+        $value = $domain instanceof ConstantExpression ? $domain->getAttribute('value') : null;
+
+        return [
+            'domain' => is_string($value) && '' !== $value ? $value : 'messages',
+            'keys' => self::extractStrings($message)['literals'],
+        ];
+    }
+
+    /**
      * Recursively extract static string targets from Twig AST expressions
-     * (constants, ternaries, arrays) and report whether any branch is dynamic.
+     * (constants, ternaries, fallback expressions, arrays) and report whether any branch is dynamic.
      *
      * @return array{literals: list<string>, dynamic: bool}
      */
@@ -69,7 +147,7 @@ final class TemplateParser
                 ? ['literals' => [$val], 'dynamic' => false]
                 : ['literals' => [], 'dynamic' => false];
         }
-        if ($expr instanceof ConditionalTernary) {
+        if ($expr instanceof ConditionalTernary || $expr instanceof NullCoalesceBinary || $expr instanceof ElvisBinary) {
             $branches = [$expr->getNode('left'), $expr->getNode('right')];
         } elseif ($expr instanceof ArrayExpression) {
             $branches = array_column($expr->getKeyValuePairs(), 'value');

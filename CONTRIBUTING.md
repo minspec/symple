@@ -23,6 +23,9 @@ Target **Symfony 8.3.x only**. Composer resolves `8.3.*@dev` to the development 
 controls Composer stability. The Symfony 8.3 Flex skeleton allows development versions, prefers
 stable packages and limits framework components to `8.3.*`.
 
+Use Twig 4 starting with Beta 3. Keep Twig in the fixture's runtime requirements alongside
+TwigBundle so the application uses the same parser in development and production.
+
 When advancing the target, update the package, consumer fixture and website manifests and locks
 together. Check the actual framework and kernel versions. Flex controls the release line in a Flex
 app. For non-Flex lock updates, use Composer's `--with` option for transitive framework components

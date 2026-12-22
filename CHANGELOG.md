@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Symple now targets Symfony 8.3.x and requires PHP 8.6.1+ and Composer 2.11.4+. Use the 8.3
   development skeleton or configure your Flex application to allow 8.3 development
   builds. See the [installation guide](README.md#install).
+- Twig 4 Beta 3 or newer is required. Install it alongside TwigBundle in the application.
+  Analysis follows nested embeds, named arguments, `include_only()` and `render_sandboxed()`.
+  Renames use Twig's byte offsets to preserve the surrounding template.
 - Mago 1.68 reports active analyzer plugins through `symple-mago --trust-project-code extension list --json`.
   Rebuild the provider images and rerun preparation after updating. Serena runs headless on Python 3.14.
 - Attribute queries now include constants, enum cases and properties. Graph analysis and
