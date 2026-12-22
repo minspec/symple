@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
+use Minspec\Symple\Adapter\Twig\ComponentNode;
+use Minspec\Symple\Adapter\Twig\TemplateParser;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
@@ -39,23 +41,16 @@ use PhpParser\ParserFactory;
 use Symfony\Component\Yaml\Yaml;
 use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
-use Twig\Loader\ArrayLoader;
 use Twig\Node\EmbedNode;
-use Twig\Node\Expression\ArrayExpression;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
-use Twig\Node\Expression\Ternary\ConditionalTernary;
 use Twig\Node\ImportNode;
 use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node as TwigNode;
 use Twig\Node\TextNode;
 use Twig\Source as TwigSource;
-use Twig\Token;
-use Twig\TokenParser\AbstractTokenParser;
-use Twig\TwigFilter;
-use Twig\TwigFunction;
 
 /**
  * Builds the sanitized Symfony semantic graph from compiled Symfony runtime
@@ -482,6 +477,7 @@ final class SymfonyGraphBuilder
         if (class_exists(TwigEnvironment::class) && [] !== $twigRoots) {
             $twigAstCaptured = true;
             $this->extractTwigAst($canonicalRoot, $twigRoots, $addNode, $addEdge, $addIncomplete, $addDynamic);
+            $this->linkComponentTemplates($nodes, $edges, $addNode, $addEdge);
         }
 
         // 7. Parsed YAML config nodes, parameters, security firewalls, workflows, and provenance (skips config/secrets/).
@@ -1591,6 +1587,46 @@ final class SymfonyGraphBuilder
     }
 
     /**
+     * Link conventional component templates after both PHP and Twig have been
+     * indexed. Explicit class mappings take precedence over filename inference.
+     *
+     * @param array<string, array<string, mixed>>                           $nodes
+     * @param array<string, array<string, mixed>>                           $edges
+     * @param callable(string, string, string, array<string, mixed>=): void $addNode
+     * @param callable(string, string, string, array<string, mixed>=): void $addEdge
+     */
+    private function linkComponentTemplates(array $nodes, array $edges, callable $addNode, callable $addEdge): void
+    {
+        $mapped = [];
+        foreach ($edges as $edge) {
+            if ('renders' === $edge['kind'] && str_starts_with($edge['from'], 'component:')) {
+                $mapped[$edge['from']] = $mapped[$edge['to']] = true;
+                if (isset($nodes[$edge['to']]['props'])) {
+                    $component = $nodes[$edge['from']];
+                    $addNode($edge['from'], 'component', $component['name'], ['props' => $nodes[$edge['to']]['props']]);
+                }
+            }
+        }
+        foreach ($nodes as $id => $node) {
+            if ('template' !== $node['kind'] || !isset($node['file']) || isset($mapped[$id])) {
+                continue;
+            }
+            $name = TemplateParser::componentName($node['name']);
+            if (null === $name || isset($mapped['component:'.$name])) {
+                continue;
+            }
+
+            $componentId = 'component:'.$name;
+            $fields = isset($nodes[$componentId]['class']) ? [] : ['anonymous' => true, 'file' => $node['file']];
+            if (isset($node['props'])) {
+                $fields['props'] = $node['props'];
+            }
+            $addNode($componentId, 'component', $name, $fields);
+            $addEdge($componentId, $id, 'renders', ['file' => $node['file']]);
+        }
+    }
+
+    /**
      * @param list<array{prefix: string, dir: string}>                      $twigRoots
      * @param callable(string, string, string, array<string, mixed>=): void $addNode
      * @param callable(string, string, string, array<string, mixed>=): void $addEdge
@@ -1605,89 +1641,7 @@ final class SymfonyGraphBuilder
         callable $addIncomplete,
         callable $addDynamic,
     ): void {
-        /** @var list<array{template: string, line: int}> $collectedFormThemes */
-        $collectedFormThemes = [];
-
-        $twig = new TwigEnvironment(new ArrayLoader([]));
-        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
-        $twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
-
-        $makeBlockTag = static fn (string $tag): AbstractTokenParser => new class($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-                $body = $this->parser->subparse(fn (Token $t): bool => $t->test('end'.$this->tag), true);
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return $body;
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
-
-        $twig->addTokenParser($makeBlockTag('trans'));
-        $twig->addTokenParser($makeBlockTag('stopwatch'));
-        $twig->addTokenParser(new class($collectedFormThemes) extends AbstractTokenParser {
-            /** @param list<array{template: string, line: int}> $collected */
-            public function __construct(private array &$collected)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                $line = $token->getLine();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $tok = $stream->next();
-                    if ($tok->test(Token::STRING_TYPE)) {
-                        $val = $tok->getValue();
-                        if (is_string($val) && '' !== $val) {
-                            $this->collected[] = ['template' => $val, 'line' => $line];
-                        }
-                    }
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return new TwigNode();
-            }
-
-            public function getTag(): string
-            {
-                return 'form_theme';
-            }
-        });
-        $twig->addTokenParser(new class extends AbstractTokenParser {
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return new TwigNode();
-            }
-
-            public function getTag(): string
-            {
-                return 'trans_default_domain';
-            }
-        });
-
+        $twig = new TemplateParser();
         foreach ($twigRoots as $entry) {
             $prefix = $entry['prefix'];
             $dir = $entry['dir'];
@@ -1705,9 +1659,8 @@ final class SymfonyGraphBuilder
                     continue;
                 }
 
-                $collectedFormThemes = [];
                 try {
-                    $ast = $twig->parse($twig->tokenize(new TwigSource($code, $logicalName, $relativePath)));
+                    $ast = $twig->parse(new TwigSource($code, $logicalName, $relativePath));
                 } catch (TwigError $error) {
                     $addIncomplete($relativePath, 'twig', $error->getMessage());
                     $addNode($templateId, 'template', $logicalName, [
@@ -1732,18 +1685,10 @@ final class SymfonyGraphBuilder
                     'blocks' => $blocks,
                 ]);
 
-                foreach ($collectedFormThemes as $theme) {
-                    $addNode('template:'.$theme['template'], 'template', $theme['template']);
-                    $addEdge($templateId, 'template:'.$theme['template'], 'uses_form_theme', [
-                        'file' => $relativePath,
-                        'line' => $theme['line'],
-                    ]);
-                }
-
                 if ($ast->hasNode('traits')) {
                     foreach ($ast->getNode('traits') as $traitNode) {
                         if ($traitNode instanceof TwigNode && $traitNode->hasNode('template')) {
-                            $extracted = $this->extractTwigStrings($traitNode->getNode('template'));
+                            $extracted = TemplateParser::extractStrings($traitNode->getNode('template'));
                             foreach ($extracted['literals'] as $target) {
                                 $addNode('template:'.$target, 'template', $target);
                                 $addEdge($templateId, 'template:'.$target, 'uses_template', [
@@ -1758,11 +1703,41 @@ final class SymfonyGraphBuilder
                     }
                 }
 
-                $extractStrings = fn (TwigNode $expr): array => $this->extractTwigStrings($expr);
+                $occurrences = [];
+                $useComponent = static function (?TwigNode $target, int $line, array $meta = []) use ($templateId, $relativePath, $addNode, $addEdge, $addDynamic, &$occurrences): void {
+                    $extracted = TemplateParser::extractStrings($target);
+                    foreach ($extracted['literals'] as $name) {
+                        $addNode('component:'.$name, 'component', $name);
+                        // Distinguish repeated calls on one line when the graph deduplicates edges.
+                        $position = $occurrences[$line][$name] ?? 0;
+                        $occurrences[$line][$name] = $position + 1;
+                        $addEdge($templateId, 'component:'.$name, 'uses_component', [
+                            'file' => $relativePath,
+                            'line' => $line,
+                            'position' => $position,
+                        ] + $meta);
+                    }
+                    if ($extracted['dynamic']) {
+                        $addDynamic($templateId, 'uses_component', $relativePath, $line);
+                    }
+                };
                 $cspLines = [];
-                $walk = function (TwigNode $node) use (&$walk, &$cspLines, $templateId, $relativePath, $addNode, $addEdge, $addDynamic, $extractStrings): void {
-                    if ($node instanceof ModuleNode && $node->hasNode('parent')) {
-                        $extracted = $extractStrings($node->getNode('parent'));
+                $props = [];
+                $walk = function (TwigNode $node) use (&$walk, &$cspLines, &$props, $templateId, $relativePath, $addNode, $addEdge, $addDynamic, $useComponent): void {
+                    if ($node instanceof ComponentNode) {
+                        $useComponent($node->target(), $node->getTemplateLine(), $node->evidence);
+                    } elseif ($node->hasAttribute('declared_props')) {
+                        $props += $node->getAttribute('declared_props');
+                    } elseif ($node->hasAttribute('form_themes')) {
+                        foreach ($node->getAttribute('form_themes') as $theme) {
+                            $addNode('template:'.$theme, 'template', $theme);
+                            $addEdge($templateId, 'template:'.$theme, 'uses_form_theme', [
+                                'file' => $relativePath,
+                                'line' => $node->getTemplateLine(),
+                            ]);
+                        }
+                    } elseif ($node instanceof ModuleNode && $node->hasNode('parent')) {
+                        $extracted = TemplateParser::extractStrings($node->getNode('parent'));
                         foreach ($extracted['literals'] as $parentName) {
                             $addNode('template:'.$parentName, 'template', $parentName);
                             $addEdge($templateId, 'template:'.$parentName, 'extends', [
@@ -1781,7 +1756,7 @@ final class SymfonyGraphBuilder
                             'line' => $node->getTemplateLine(),
                         ]);
                     } elseif ($node instanceof IncludeNode && $node->hasNode('expr')) {
-                        $extracted = $extractStrings($node->getNode('expr'));
+                        $extracted = TemplateParser::extractStrings($node->getNode('expr'));
                         foreach ($extracted['literals'] as $target) {
                             $addNode('template:'.$target, 'template', $target);
                             $addEdge($templateId, 'template:'.$target, 'includes', [
@@ -1793,7 +1768,7 @@ final class SymfonyGraphBuilder
                             $addDynamic($templateId, 'includes', $relativePath, $node->getTemplateLine());
                         }
                     } elseif ($node instanceof ImportNode && $node->hasNode('expr')) {
-                        $extracted = $extractStrings($node->getNode('expr'));
+                        $extracted = TemplateParser::extractStrings($node->getNode('expr'));
                         foreach ($extracted['literals'] as $target) {
                             $addNode('template:'.$target, 'template', $target);
                             $addEdge($templateId, 'template:'.$target, 'imports', [
@@ -1806,10 +1781,13 @@ final class SymfonyGraphBuilder
                         }
                     } elseif ($node instanceof FunctionExpression) {
                         $fnName = $node->getAttribute('name');
-                        if (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source', 'component', 'stimulus_controller', 'trans'], true) && $node->hasNode('arguments')) {
+                        if ('component' === $fnName) {
+                            $args = iterator_to_array($node->getNode('arguments'));
+                            $useComponent($args['name'] ?? $args[0] ?? null, $node->getTemplateLine());
+                        } elseif (is_string($fnName) && in_array($fnName, ['path', 'url', 'include', 'source', 'stimulus_controller', 'trans'], true) && $node->hasNode('arguments')) {
                             $targetArg = null;
                             foreach ($node->getNode('arguments') as $argKey => $argNode) {
-                                if (('path' === $fnName || 'url' === $fnName || 'component' === $fnName) && 'name' === $argKey) {
+                                if (('path' === $fnName || 'url' === $fnName) && 'name' === $argKey) {
                                     $targetArg = $argNode;
                                     break;
                                 }
@@ -1818,21 +1796,14 @@ final class SymfonyGraphBuilder
                                 }
                             }
                             if ($targetArg instanceof TwigNode) {
-                                $extracted = $extractStrings($targetArg);
+                                $extracted = TemplateParser::extractStrings($targetArg);
                                 $isRoute = 'path' === $fnName || 'url' === $fnName;
-                                $isComponent = 'component' === $fnName;
                                 $isStimulus = 'stimulus_controller' === $fnName;
                                 $isTrans = 'trans' === $fnName;
                                 foreach ($extracted['literals'] as $val) {
                                     if ($isRoute) {
                                         $addNode('route:'.$val, 'route', $val);
                                         $addEdge($templateId, 'route:'.$val, 'references_route', [
-                                            'file' => $relativePath,
-                                            'line' => $node->getTemplateLine(),
-                                        ]);
-                                    } elseif ($isComponent) {
-                                        $addNode('component:'.$val, 'component', $val);
-                                        $addEdge($templateId, 'component:'.$val, 'uses_component', [
                                             'file' => $relativePath,
                                             'line' => $node->getTemplateLine(),
                                         ]);
@@ -1859,7 +1830,7 @@ final class SymfonyGraphBuilder
                                     }
                                 }
                                 if ($extracted['dynamic'] && !$isStimulus && !$isTrans) {
-                                    $edgeKind = $isRoute ? 'references_route' : ($isComponent ? 'uses_component' : 'includes');
+                                    $edgeKind = $isRoute ? 'references_route' : 'includes';
                                     $addDynamic($templateId, $edgeKind, $relativePath, $node->getTemplateLine());
                                 }
                             }
@@ -1919,6 +1890,9 @@ final class SymfonyGraphBuilder
                     }
                 };
                 $walk($ast);
+                if ([] !== $props) {
+                    $addNode($templateId, 'template', $logicalName, ['props' => array_keys($props)]);
+                }
                 if ([] !== $cspLines) {
                     $cspLines = array_values(array_unique($cspLines));
                     sort($cspLines);
@@ -1926,51 +1900,6 @@ final class SymfonyGraphBuilder
                 }
             }
         }
-    }
-
-    /**
-     * Recursively extract static string targets from Twig AST expressions
-     * (constants, ternaries, arrays) and report whether any branch is dynamic.
-     *
-     * @return array{literals: list<string>, dynamic: bool}
-     */
-    private function extractTwigStrings(TwigNode $expr): array
-    {
-        if ($expr instanceof ConstantExpression) {
-            $val = $expr->getAttribute('value');
-
-            return is_string($val) && '' !== $val
-                ? ['literals' => [$val], 'dynamic' => false]
-                : ['literals' => [], 'dynamic' => false];
-        }
-        if ($expr instanceof ConditionalTernary) {
-            $literals = [];
-            $dynamic = false;
-            foreach (['left', 'right', 'expr2', 'expr3'] as $branch) {
-                if ($expr->hasNode($branch)) {
-                    $sub = $this->extractTwigStrings($expr->getNode($branch));
-                    $literals = array_merge($literals, $sub['literals']);
-                    $dynamic = $dynamic || $sub['dynamic'];
-                }
-            }
-
-            return ['literals' => array_values(array_unique($literals)), 'dynamic' => $dynamic];
-        }
-        if ($expr instanceof ArrayExpression) {
-            $literals = [];
-            $dynamic = false;
-            foreach ($expr->getKeyValuePairs() as $pair) {
-                if (isset($pair['value']) && $pair['value'] instanceof TwigNode) {
-                    $sub = $this->extractTwigStrings($pair['value']);
-                    $literals = array_merge($literals, $sub['literals']);
-                    $dynamic = $dynamic || $sub['dynamic'];
-                }
-            }
-
-            return ['literals' => array_values(array_unique($literals)), 'dynamic' => $dynamic];
-        }
-
-        return ['literals' => [], 'dynamic' => true];
     }
 
     /**

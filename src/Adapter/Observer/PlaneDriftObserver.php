@@ -144,7 +144,8 @@ final class PlaneDriftObserver implements Observer
         }
 
         // 4. Disk vs Compiled drift (even without unsaved buffers).
-        if ([] !== $diskRoutes && [] !== $compiledRoutes) {
+        $blindSpots = [];
+        if ([] !== $compiledRoutes) {
             foreach ($diskRoutes as $id => $node) {
                 if (!isset($compiledRoutes[$id])) {
                     $findings[] = new Finding(
@@ -160,8 +161,39 @@ final class PlaneDriftObserver implements Observer
                     );
                 }
             }
+            $imports = [];
+            foreach ($model->observations() as $observation) {
+                foreach ($observation->meta['route_imports'][Plane::Disk->value] ?? [] as $import) {
+                    $imports[] = $import;
+                }
+            }
+            $declared = array_fill_keys(array_column($model->facts(Plane::Compiled, relation: 'declares_route'), 'object'), true);
             foreach ($compiledRoutes as $id => $node) {
-                if (!isset($diskRoutes[$id])) {
+                if (isset($diskRoutes[$id])) {
+                    continue;
+                }
+                // A bundle or custom loader may contribute routes with names
+                // unrelated to its YAML key. Absence from the index alone does
+                // not establish a deletion when an import could supply it.
+                if (!isset($declared[$id]) && !isset($node['file'])) {
+                    foreach ($imports as $import) {
+                        if (isset($node['config_file']) && ($node['config_file'] !== $import['file'] || $node['name'] !== $import['import'])) {
+                            continue;
+                        }
+                        if ($this->couldImport($node, $import)) {
+                            $blindSpots[] = new BlindSpot(
+                                source: $this->name(),
+                                plane: Plane::Disk,
+                                kind: 'route_import',
+                                reason: sprintf('Compiled %s may be supplied by route import "%s". Its declarations were not indexed.', $id, $import['import']),
+                                location: $import['file'],
+                                meta: ['target' => $id] + $import,
+                            );
+                            continue 2;
+                        }
+                    }
+                }
+                if ([] !== $diskRoutes) {
                     $findings[] = new Finding(
                         category: 'plane_drift',
                         severity: 'medium',
@@ -169,7 +201,7 @@ final class PlaneDriftObserver implements Observer
                         plane: Plane::Compiled,
                         certainty: Certainty::Proven,
                         source: $this->name(),
-                        message: sprintf('Compiled router still contains %s which is no longer declared on disk.', $id),
+                        message: sprintf('Compiled router contains %s with no matching declaration indexed on disk.', $id),
                         evidence: ['planes' => ['disk', 'compiled'], 'change' => 'compiled_only'],
                         recommendedAction: 'Run `symple prepare --trust-project-code` to refresh compiled facts.',
                     );
@@ -181,9 +213,38 @@ final class PlaneDriftObserver implements Observer
 
         return new Assessment(
             observer: $this->name(),
-            completeness: $upstreamIncomplete ? Completeness::Partial : Completeness::Complete,
+            completeness: $upstreamIncomplete || [] !== $blindSpots ? Completeness::Partial : Completeness::Complete,
             findings: $findings,
-            blindSpots: $upstreamIncomplete ? $model->blindSpots() : [],
+            blindSpots: [...($upstreamIncomplete ? $model->blindSpots() : []), ...$blindSpots],
         );
+    }
+
+    /**
+     * Symfony supports localized prefixes and parameter placeholders. Only
+     * rule out a loader when a concrete name or path prefix cannot match.
+     *
+     * @param array<string, mixed> $node
+     * @param array<string, mixed> $import
+     */
+    private function couldImport(array $node, array $import): bool
+    {
+        $namePrefix = $import['name_prefix'];
+        if (is_string($namePrefix) && !str_contains($namePrefix, '%') && !str_starts_with($node['name'], $namePrefix)) {
+            return false;
+        }
+        if (!is_string($node['path'] ?? null)) {
+            return true;
+        }
+        foreach ((array) $import['prefix'] as $prefix) {
+            if (!is_string($prefix) || str_contains($prefix, '%')) {
+                return true;
+            }
+            $prefix = trim($prefix, '/');
+            if ('' === $prefix || str_starts_with($node['path'].'/', '/'.$prefix.'/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

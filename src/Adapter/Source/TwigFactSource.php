@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Adapter\Source;
 
+use Minspec\Symple\Adapter\Twig\ComponentNode;
+use Minspec\Symple\Adapter\Twig\TemplateParser;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Certainty;
 use Minspec\Symple\Contract\Completeness;
@@ -15,7 +17,6 @@ use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Twig\Environment as TwigEnvironment;
 use Twig\Error\Error as TwigError;
-use Twig\Loader\ArrayLoader;
 use Twig\Node\EmbedNode;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
@@ -24,12 +25,7 @@ use Twig\Node\ImportNode;
 use Twig\Node\IncludeNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node as TwigNode;
-use Twig\Node\TextNode;
 use Twig\Source as TwigSource;
-use Twig\Token;
-use Twig\TokenParser\AbstractTokenParser;
-use Twig\TwigFilter;
-use Twig\TwigFunction;
 
 /**
  * Twig AST + Symfony UX `<twig:Component>` tag/slot + ambient HTML protocol FactSource.
@@ -77,7 +73,7 @@ final class TwigFactSource implements FactSource
             );
         }
 
-        $twig = $this->createTwigEnvironment();
+        $twig = new TemplateParser();
         $diskNodes = [];
         $bufferNodes = [];
         $facts = [];
@@ -141,7 +137,7 @@ final class TwigFactSource implements FactSource
      * @param list<BlindSpot>                     $blindSpots
      */
     private function parseTemplate(
-        TwigEnvironment $twig,
+        TemplateParser $twig,
         string $rel,
         string $code,
         Plane $plane,
@@ -159,8 +155,15 @@ final class TwigFactSource implements FactSource
             'file' => $rel,
         ];
 
+        $component = TemplateParser::componentName($logical);
+        if (null !== $component) {
+            $id = NodeId::canonical('component', $component);
+            $nodes[$id] = ['id' => $id, 'kind' => 'component', 'name' => $component, 'file' => $rel];
+            $facts[] = new Fact($id, 'renders', $templateId, $plane, Certainty::Inferred, $this->name(), ['file' => $rel]);
+        }
+
         try {
-            $ast = $twig->parse($twig->tokenize(new TwigSource($code, $logical, $rel)));
+            $ast = $twig->parse(new TwigSource($code, $logical, $rel));
         } catch (TwigError $e) {
             $nodes[$templateId]['parse_incomplete'] = true;
             $blindSpots[] = new BlindSpot($this->name(), $plane, 'parse_incomplete', 'Twig parse error: '.$e->getMessage(), $rel);
@@ -171,8 +174,25 @@ final class TwigFactSource implements FactSource
         $cspLines = [];
         $sourceName = $this->name();
 
-        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, &$blindSpots): void {
-            if ($node instanceof ModuleNode) {
+        $useComponent = static function (?TwigNode $name, int $line, array $evidence) use ($templateId, $rel, $plane, $sourceName, &$nodes, &$facts, &$blindSpots): void {
+            $targets = TemplateParser::extractStrings($name);
+            foreach ($targets['literals'] as $value) {
+                $id = NodeId::canonical('component', $value);
+                $nodes[$id] ??= ['id' => $id, 'kind' => 'component', 'name' => $value];
+                $facts[] = new Fact($templateId, 'uses_component', $id, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $line] + $evidence);
+            }
+            if ($targets['dynamic'] || [] === $targets['literals']) {
+                $blindSpots[] = new BlindSpot($sourceName, $plane, 'dynamic_reference', 'Dynamic Twig component name.', $rel.':'.$line);
+            }
+        };
+
+        $props = [];
+        $walk = function (TwigNode $node) use (&$walk, $templateId, $rel, $plane, $sourceName, &$facts, &$blindSpots, $useComponent, &$props): void {
+            if ($node instanceof ComponentNode) {
+                $useComponent($node->target(), $node->getTemplateLine(), $node->evidence);
+            } elseif ($node->hasAttribute('declared_props')) {
+                $props += $node->getAttribute('declared_props');
+            } elseif ($node instanceof ModuleNode) {
                 if ($node->hasNode('parent')) {
                     $parent = $node->getNode('parent');
                     if ($parent instanceof ConstantExpression && is_string($parent->getAttribute('value'))) {
@@ -208,9 +228,8 @@ final class TwigFactSource implements FactSource
                 } elseif ('stimulus_controller' === $fn && $first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
                     $stimId = NodeId::canonical('stimulus', NodeId::stimulusName($first->getAttribute('value')));
                     $facts[] = new Fact($templateId, 'uses_stimulus', $stimId, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
-                } elseif ('component' === $fn && $first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
-                    $compId = NodeId::canonical('component', $first->getAttribute('value'));
-                    $facts[] = new Fact($templateId, 'uses_component', $compId, $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine(), 'self_closing' => true, 'has_children' => false, 'slots' => []]);
+                } elseif ('component' === $fn) {
+                    $useComponent($args['name'] ?? $first, $node->getTemplateLine(), ['self_closing' => true, 'has_children' => false, 'slots' => []]);
                 } elseif ('trans' === $fn && $first instanceof ConstantExpression && is_string($first->getAttribute('value'))) {
                     $domain = ($args[2] ?? null) instanceof ConstantExpression && is_string($args[2]->getAttribute('value')) ? $args[2]->getAttribute('value') : 'messages';
                     $facts[] = new Fact($templateId, 'uses_translation', NodeId::canonical('translation', $domain.':'.$first->getAttribute('value')), $plane, Certainty::Proven, $sourceName, ['file' => $rel, 'line' => $node->getTemplateLine()]);
@@ -232,13 +251,16 @@ final class TwigFactSource implements FactSource
             }
         };
         $walk($ast);
+        if ([] !== $props) {
+            $nodes[$templateId]['props'] = array_keys($props);
+            if (null !== $component) {
+                $nodes[NodeId::canonical('component', $component)]['props'] = array_keys($props);
+            }
+        }
 
         // Scan HTML opening tags across the entire template while skipping Twig comments/expressions so
         // attributes following `{{ ... }}` (e.g. `<form action="{{ path(...) }}" data-turbo-confirm="...">`) are never dropped.
         $this->scanHtmlAttributes($code, 1, $templateId, $rel, $plane, $nodes, $facts, $cspLines);
-
-        // Parse Symfony UX `<twig:Component ... />` and paired `<twig:Component>...<twig:block name="...">...</twig:Component>` tags deterministically.
-        $this->extractUxTwigComponents($code, $templateId, $rel, $plane, $nodes, $facts);
 
         if ([] !== $cspLines) {
             $nodes[$templateId]['csp_inline_styles'] = array_values(array_unique($cspLines));
@@ -311,7 +333,7 @@ final class TwigFactSource implements FactSource
                     $i = $end + 2;
                     continue;
                 }
-                if (ctype_space($text[$i]) || '/' === $text[$i]) {
+                if (ctype_space($text[$i]) || '/' === $text[$i] || '{' === $text[$i]) {
                     ++$i;
                     continue;
                 }
@@ -391,276 +413,5 @@ final class TwigFactSource implements FactSource
                 ++$i;
             }
         }
-    }
-
-    /**
-     * Deterministic stack-based scanner for Symfony UX `<twig:Component ... />` and
-     * paired `<twig:Component>...<twig:block name="slot">...</twig:block>...</twig:Component>`.
-     *
-     * @param array<string, array<string, mixed>> $nodes
-     * @param list<Fact>                          $facts
-     */
-    private function extractUxTwigComponents(
-        string $code,
-        string $templateId,
-        string $rel,
-        Plane $plane,
-        array &$nodes,
-        array &$facts,
-    ): void {
-        $len = strlen($code);
-        $line = 1;
-        $i = 0;
-        /** @var list<array{name: string, line: int, slots: list<string>, bodyStart: int}> $stack */
-        $stack = [];
-
-        while ($i < $len) {
-            if ("\n" === $code[$i]) {
-                ++$line;
-                ++$i;
-                continue;
-            }
-            // Skip Twig comments `{# ... #}`.
-            if ('{' === $code[$i] && $i + 1 < $len && '#' === $code[$i + 1]) {
-                $endComment = strpos($code, '#}', $i + 2);
-                if (false === $endComment) {
-                    break;
-                }
-                $line += substr_count($code, "\n", $i, $endComment - $i + 2);
-                $i = $endComment + 2;
-                continue;
-            }
-
-            if (str_starts_with(substr($code, $i, 6), '<twig:')) {
-                $tagLine = $line;
-                $nameStart = $i + 6;
-                $p = $nameStart;
-                while ($p < $len && (ctype_alnum($code[$p]) || '_' === $code[$p] || ':' === $code[$p] || '-' === $code[$p])) {
-                    ++$p;
-                }
-                $tagName = substr($code, $nameStart, $p - $nameStart);
-
-                // Scan to closing '>' while honoring quoted attribute values.
-                $attrChunkStart = $p;
-                $inQuote = null;
-                while ($p < $len) {
-                    $c = $code[$p];
-                    if ("\n" === $c) {
-                        ++$line;
-                    }
-                    if (null !== $inQuote) {
-                        if ($c === $inQuote) {
-                            $inQuote = null;
-                        }
-                    } elseif ('"' === $c || "'" === $c) {
-                        $inQuote = $c;
-                    } elseif ('>' === $c) {
-                        break;
-                    }
-                    ++$p;
-                }
-                if ($p >= $len) {
-                    break;
-                }
-                $attrChunk = substr($code, $attrChunkStart, $p - $attrChunkStart);
-                $trimmedAttrs = rtrim($attrChunk);
-                $selfClosing = str_ends_with($trimmedAttrs, '/');
-                $afterTagPos = $p + 1;
-
-                if ('block' === strtolower($tagName)) {
-                    $slotName = $this->extractNamedAttribute($attrChunk, 'name');
-                    if (null !== $slotName && '' !== $slotName && [] !== $stack) {
-                        $topIdx = count($stack) - 1;
-                        $stack[$topIdx]['slots'][] = $slotName;
-                    }
-                } elseif ('' !== $tagName) {
-                    $compId = NodeId::canonical('component', $tagName);
-                    $nodes[$compId] = ['id' => $compId, 'kind' => 'component', 'name' => $tagName];
-                    if ($selfClosing) {
-                        $facts[] = new Fact(
-                            subject: $templateId,
-                            relation: 'uses_component',
-                            object: $compId,
-                            plane: $plane,
-                            certainty: Certainty::Proven,
-                            source: $this->name(),
-                            evidence: [
-                                'file' => $rel,
-                                'line' => $tagLine,
-                                'self_closing' => true,
-                                'has_children' => false,
-                                'slots' => [],
-                            ],
-                        );
-                    } else {
-                        $stack[] = [
-                            'name' => $tagName,
-                            'line' => $tagLine,
-                            'slots' => [],
-                            'bodyStart' => $afterTagPos,
-                        ];
-                    }
-                }
-
-                $i = $afterTagPos;
-                continue;
-            }
-
-            if (str_starts_with(substr($code, $i, 7), '</twig:')) {
-                $nameStart = $i + 7;
-                $p = $nameStart;
-                while ($p < $len && (ctype_alnum($code[$p]) || '_' === $code[$p] || ':' === $code[$p] || '-' === $code[$p])) {
-                    ++$p;
-                }
-                $closeName = substr($code, $nameStart, $p - $nameStart);
-                $gt = strpos($code, '>', $p);
-                if (false === $gt) {
-                    break;
-                }
-                $line += substr_count($code, "\n", $i, $gt - $i + 1);
-
-                if ('block' !== strtolower($closeName) && [] !== $stack) {
-                    for ($idx = count($stack) - 1; $idx >= 0; --$idx) {
-                        if ($stack[$idx]['name'] === $closeName) {
-                            $opened = $stack[$idx];
-                            array_splice($stack, $idx);
-                            $bodyRaw = substr($code, $opened['bodyStart'], $i - $opened['bodyStart']);
-                            $hasChildren = '' !== trim($bodyRaw);
-                            $slots = array_values(array_unique($opened['slots']));
-                            sort($slots, SORT_STRING);
-                            $compId = NodeId::canonical('component', $opened['name']);
-                            $facts[] = new Fact(
-                                subject: $templateId,
-                                relation: 'uses_component',
-                                object: $compId,
-                                plane: $plane,
-                                certainty: Certainty::Proven,
-                                source: $this->name(),
-                                evidence: [
-                                    'file' => $rel,
-                                    'line' => $opened['line'],
-                                    'self_closing' => false,
-                                    'has_children' => $hasChildren,
-                                    'slots' => $slots,
-                                ],
-                            );
-                            break;
-                        }
-                    }
-                }
-
-                $i = $gt + 1;
-                continue;
-            }
-
-            ++$i;
-        }
-    }
-
-    private function extractNamedAttribute(string $attrs, string $target): ?string
-    {
-        $len = strlen($attrs);
-        $i = 0;
-        while ($i < $len) {
-            while ($i < $len && (ctype_space($attrs[$i]) || '/' === $attrs[$i])) {
-                ++$i;
-            }
-            $start = $i;
-            while ($i < $len && !ctype_space($attrs[$i]) && '=' !== $attrs[$i] && '/' !== $attrs[$i]) {
-                ++$i;
-            }
-            $name = strtolower(substr($attrs, $start, $i - $start));
-            while ($i < $len && ctype_space($attrs[$i])) {
-                ++$i;
-            }
-            if ($i < $len && '=' === $attrs[$i]) {
-                ++$i;
-                while ($i < $len && ctype_space($attrs[$i])) {
-                    ++$i;
-                }
-                if ($i < $len && ('"' === $attrs[$i] || "'" === $attrs[$i])) {
-                    $q = $attrs[$i];
-                    ++$i;
-                    $vStart = $i;
-                    while ($i < $len && $attrs[$i] !== $q) {
-                        ++$i;
-                    }
-                    $val = substr($attrs, $vStart, $i - $vStart);
-                    if ($i < $len) {
-                        ++$i;
-                    }
-                    if ($name === strtolower($target)) {
-                        return $val;
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private function createTwigEnvironment(): TwigEnvironment
-    {
-        $twig = new TwigEnvironment(new ArrayLoader([]), ['autoescape' => false]);
-        $twig->registerUndefinedFunctionCallback(static fn (string $name): TwigFunction => new TwigFunction($name, static fn (): null => null));
-        $twig->registerUndefinedFilterCallback(static fn (string $name): TwigFilter => new TwigFilter($name, static fn (): null => null));
-
-        $makeBlock = static fn (string $tag): AbstractTokenParser => new class ($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-                $body = $this->parser->subparse(fn (Token $t): bool => $t->test('end'.$this->tag), true);
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return $body;
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
-
-        $makeInline = static fn (string $tag): AbstractTokenParser => new class ($tag) extends AbstractTokenParser {
-            public function __construct(private readonly string $tag)
-            {
-            }
-
-            public function parse(Token $token): TwigNode
-            {
-                $stream = $this->parser->getStream();
-                while (!$stream->test(Token::BLOCK_END_TYPE)) {
-                    $stream->next();
-                }
-                $stream->expect(Token::BLOCK_END_TYPE);
-
-                return new TwigNode();
-            }
-
-            public function getTag(): string
-            {
-                return $this->tag;
-            }
-        };
-
-        foreach (['trans', 'stopwatch', 'component'] as $tag) {
-            $twig->addTokenParser($makeBlock($tag));
-        }
-        foreach (['form_theme', 'trans_default_domain', 'props'] as $tag) {
-            $twig->addTokenParser($makeInline($tag));
-        }
-
-        return $twig;
     }
 }

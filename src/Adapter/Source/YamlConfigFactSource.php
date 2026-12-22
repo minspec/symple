@@ -47,6 +47,7 @@ final class YamlConfigFactSource implements FactSource
 
         $diskNodes = [];
         $bufferNodes = [];
+        $routeImports = [];
         $facts = [];
         $blindSpots = [];
         $hashes = [];
@@ -69,7 +70,7 @@ final class YamlConfigFactSource implements FactSource
                 continue;
             }
             $hashes['disk:'.$rel] = hash('sha256', $raw);
-            if (!$this->parseYaml($rel, $raw, Plane::Disk, $diskNodes, $facts, $blindSpots)) {
+            if (!$this->parseYaml($rel, $raw, Plane::Disk, $diskNodes, $facts, $blindSpots, $routeImports)) {
                 $completeness = Completeness::Partial;
             }
         }
@@ -85,7 +86,7 @@ final class YamlConfigFactSource implements FactSource
             }
             $raw = $context->buffers[$rel];
             $hashes['buffer:'.$rel] = hash('sha256', $raw);
-            if (!$this->parseYaml($rel, $raw, Plane::Buffer, $bufferNodes, $facts, $blindSpots)) {
+            if (!$this->parseYaml($rel, $raw, Plane::Buffer, $bufferNodes, $facts, $blindSpots, $routeImports)) {
                 $completeness = Completeness::Partial;
             }
         }
@@ -94,6 +95,9 @@ final class YamlConfigFactSource implements FactSource
         $meta = [];
         if ([] !== $bufferNodes) {
             $meta['plane_nodes'] = [Plane::Buffer->value => $bufferNodes];
+        }
+        if ([] !== $routeImports) {
+            $meta['route_imports'] = $routeImports;
         }
 
         return new Observation(
@@ -109,9 +113,10 @@ final class YamlConfigFactSource implements FactSource
     }
 
     /**
-     * @param array<string, array<string, mixed>> $nodes
-     * @param list<Fact>                          $facts
-     * @param list<BlindSpot>                     $blindSpots
+     * @param array<string, array<string, mixed>>       $nodes
+     * @param list<Fact>                                $facts
+     * @param list<BlindSpot>                           $blindSpots
+     * @param array<string, list<array<string, mixed>>> $routeImports
      */
     private function parseYaml(
         string $rel,
@@ -120,6 +125,7 @@ final class YamlConfigFactSource implements FactSource
         array &$nodes,
         array &$facts,
         array &$blindSpots,
+        array &$routeImports,
     ): bool {
         try {
             $parsed = Yaml::parse($raw);
@@ -133,6 +139,11 @@ final class YamlConfigFactSource implements FactSource
         }
 
         if ('config/routes.yaml' === $rel || 'config/routes.yml' === $rel || str_starts_with($rel, 'config/routes/')) {
+            // Import keys name loaders. Keep their scope without executing
+            // them or treating their routes as disk declarations.
+            foreach ($this->routeImports($parsed, $rel) as $import) {
+                $routeImports[$plane->value][] = $import;
+            }
             foreach ($parsed as $routeName => $def) {
                 if (!is_string($routeName) || !is_array($def) || !isset($def['path'])) {
                     continue;
@@ -203,6 +214,44 @@ final class YamlConfigFactSource implements FactSource
         }
 
         return true;
+    }
+
+    /**
+     * @param array<string, mixed> $routes
+     *
+     * @return iterable<array<string, mixed>>
+     */
+    private function routeImports(array $routes, string $rel): iterable
+    {
+        foreach ($routes as $name => $def) {
+            if (!is_string($name) || !is_array($def)) {
+                continue;
+            }
+            if (str_starts_with($name, 'when@')) {
+                yield from $this->routeImports($def, $rel);
+                continue;
+            }
+            if (!isset($def['resource'])) {
+                continue;
+            }
+
+            $resource = is_array($def['resource']) ? ($def['resource']['path'] ?? null) : $def['resource'];
+            // The PHP source already indexes local controllers. A plain
+            // attribute import cannot explain every missing compiled route.
+            if ('attribute' === ($def['type'] ?? null) && is_string($resource)
+                && str_starts_with($resource, str_repeat('../', substr_count($rel, '/')).'src/')
+                && '' === ($def['name_prefix'] ?? '') && in_array($def['prefix'] ?? '', ['', '/'], true)) {
+                continue;
+            }
+
+            yield [
+                'file' => $rel,
+                'import' => $name,
+                'bundle_resource' => is_string($resource) && str_starts_with($resource, '@') ? $resource : null,
+                'prefix' => $def['prefix'] ?? '',
+                'name_prefix' => $def['name_prefix'] ?? '',
+            ];
+        }
     }
 
     private function isSecretPath(string $rel): bool

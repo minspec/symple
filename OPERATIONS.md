@@ -208,6 +208,36 @@ Preparation runs the application's PHP binary against its Symfony Console in dev
 
 Successful preparation activates `<state-dir>/mago/config.toml` and publishes the sanitized container reference and manifest without clearing Symfony caches, profiles, or logs. Freshness checks cover application source, tests, configuration, Composer autoload paths and metadata, SDK and wiring source, and the root Mago config. New files in those source directories count even before Git tracks them. The checks exclude `.env*` files and `config/secrets/`. The packaged Serena graph guard verifies preparation independently using provider-owned code (`php -n`) without loading application PHP.
 
+### Trace a Twig component
+
+After preparation, use the component name as it appears in Twig. For example,
+`templates/components/Modal/Trigger.html.twig` maps to `component:Modal:Trigger`.
+Explicit PHP component template mappings take precedence over this convention.
+
+```sh
+vendor/bin/symple ast twig --kind=component --name=Modal --format=json
+vendor/bin/symple ast twig --kind=prop --path=templates/components/Modal.html.twig --format=json
+vendor/bin/symple graph impact 'component:Modal' --format=json
+vendor/bin/symple intel simulate 'component:Modal' --format=json
+```
+
+The component query finds calls and the prop query lists declarations with their
+source lines. Static parsing accepts custom functions, filters and tests without
+running application extensions. Use Symfony's `lint:twig` to check them against
+the application's Twig environment.
+
+If a simulation cannot resolve any of its targets, it returns `status: incomplete`,
+`risk_level: unknown` and exit code 2. A partial match also exits 2. Check
+`unresolved_targets` before using the impact list. It covers only the resolved
+targets and retains any medium, high or critical risk found for those targets.
+
+### Check a route imported from a bundle
+
+When a compiled route could come from a YAML resource import, `intel drift` and
+`intel overlay` list a `route_import` blind spot. Check `meta.target` and the
+import's `location` against Symfony's `debug:router`. The static reader does
+not execute route loaders, so it cannot confirm deletion from that import.
+
 ## Diagnose a request
 
 1. Reproduce the failure in the served environment and record its URL, HTTP status, and exact `X-Debug-Token`.
@@ -270,7 +300,7 @@ Run structural AST queries across PHP (nikic/php-parser), Twig (Twig\Node), and 
 - `[<language>]` — php, twig, or yaml
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
-- `[--kind KIND]` — AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, variable)
+- `[--kind KIND]` — AST node kind (PHP: class, interface, trait, enum, method, function, attribute, method_call, static_call, new, class_const, string_literal; Twig: block, function, filter, extends, include, import, use, form_theme, component, prop, variable)
 - `[--name NAME]` — Symbol, callee, block, function, or YAML key substring filter
 - `[--attribute ATTRIBUTE]` — PHP attribute FQCN or short name filter
 - `[--extends EXTENDS]` — PHP parent class/interface filter
