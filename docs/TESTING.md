@@ -69,7 +69,7 @@ Every reusable PHP test capability has one single responsibility:
   - oversized test files or combinatorial assertion explosions;
   - workflow count / runner-slot bloat or `mago-providers.yml` trigger drift from `dev/conf/ci/lanes.yml`;
   - redundant dev dependencies (such as `symfony/filesystem`).
-- **`dev/testkit/calibrate.py`** uses an isolated copy with its own Composer autoload map. Each fault names a test and an assertion. Credit requires a clean baseline, a unique changed target, the same executed tests and a matching assertion failure. Missing evidence, execution errors, changed populations and unrelated failures are inconclusive and fail the run. Negative controls must pass.
+- **`dev/testkit/calibrate.py`** uses an isolated copy with its own Composer autoload map. Each fault names a test and an assertion. Credit requires a clean baseline, a unique changed target, the same executed tests and a matching assertion failure. Missing evidence, execution errors, changed populations and failures with no matching witness are inconclusive and fail the run. Additional failures are recorded separately from credited witnesses. Negative controls must pass.
 
 ## Checking the tests with AnTT
 

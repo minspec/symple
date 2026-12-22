@@ -196,7 +196,8 @@ MUTANTS: tuple[Mutant, ...] = (
     Mutant(
         id="M12_ci_changes_fail_open",
         witness="test_ci_changes.CiChangesClassificationTest.test_unknown_unsafe_and_non_pr_events_fail_closed",
-        assertion="paths=[]",
+        dataset="paths=[]",
+        assertion='self.assertTrue(decision["verify"] and decision["archive_consumer"] and decision["providers"])',
         kind="fault",
         suite="python",
         file="tools/ci-changes.py",
@@ -310,7 +311,7 @@ def _record_unittest(output: Path) -> None:
     skipped = {test.id() for test, _ in result.skipped}
     output.write_text(json.dumps({
         "tests": [test for test in tests if test not in skipped],
-        "failures": {test.id(): test.id() for test, _ in result.failures},
+        "failures": {test.id(): trace for test, trace in result.failures},
         "errors": [test.id() for test, _ in result.errors] + [test.id() for test in result.unexpectedSuccesses],
     }), encoding="utf-8")
     raise SystemExit(0 if result.wasSuccessful() else 1)
@@ -364,7 +365,9 @@ def _matches(work: Path, mutant: Mutant, test: str, failure: str) -> bool:
     """Bind a failure to its test and to an assertion site or explicit message."""
     if test.partition(" ")[0] != mutant.witness or mutant.dataset not in test:
         return False
-    if mutant.suite == "python" or mutant.id == "M13_intel_untested_keystone" or mutant == RECOVERY:
+    if mutant.suite == "python":
+        return any(line.strip() == mutant.assertion for line in failure.splitlines())
+    if mutant.id == "M13_intel_untested_keystone" or mutant == RECOVERY:
         return mutant.assertion in failure
     # Use the JUnit stack frame to locate the failed assertion; no fixed line numbers.
     relative = "tests/" + test.partition("::")[0].replace(".", "/") + ".php"
@@ -397,8 +400,9 @@ def _trial(work: Path, mutant: Mutant, base: Run, traces: dict[str, Any] | None 
         mode = "baseline_failed"
     elif not path.is_file() or path.resolve() != path:
         mode = "missing_or_linked_file"
-    elif mutant.witness and not any(test.partition(" ")[0] == mutant.witness and mutant.dataset in test
-                                    for test in base.tests):
+    # unittest counts parent methods on start, then identifies failed subtests separately.
+    elif mutant.witness and not any(test.partition(" ")[0] == mutant.witness
+                                    and (mutant.suite == "python" or mutant.dataset in test) for test in base.tests):
         mode = "missing_witness"
     else:
         original = path.read_bytes()

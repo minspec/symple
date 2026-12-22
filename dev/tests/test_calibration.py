@@ -26,7 +26,8 @@ class CalibrationTest(unittest.TestCase):
         self.source = self.root / "subject.py"
         self.source.write_text("value = 1\n", encoding="utf-8")
         self.mutant = cal.Mutant("challenge", "fault", "python", "subject.py", "1", "2",
-                                 "test fixture", "test_subject.Example.test_value", "value=1")
+                                 "test fixture", "test_subject.Example.test_value",
+                                 "self.assertEqual(1, subject.value)", dataset="value=1")
         (self.root / "tests").mkdir()
 
     def test_real_unittest_subtest_assertion_crash_control_and_escape(self):
@@ -42,7 +43,8 @@ class CalibrationTest(unittest.TestCase):
         self.assertTrue(base.clean, base.evidence())
         for change, verdict in [
             ({}, "caught_fault"),
-            ({"assertion": "value=2"}, "inconclusive"),
+            ({"assertion": "self.assertEqual(2, subject.value)"}, "inconclusive"),
+            ({"dataset": "value=2"}, "inconclusive"),
             ({"replacement": "1 // 0"}, "inconclusive"),
             ({"replacement": "1 + 0"}, "escaped_fault"),
             ({"kind": "negative_control", "replacement": "1 # harmless"}, "true_negative"),
@@ -85,7 +87,7 @@ class CalibrationTest(unittest.TestCase):
                 self.assertTrue(run.errors)
 
     def test_phpunit_failure_requires_the_declared_method_and_assertion_frame(self):
-        subject = replace(self.mutant, suite="php", witness="ExampleTest::testExample", assertion="assertSame")
+        subject = replace(self.mutant, suite="php", witness="ExampleTest::testExample", assertion="assertSame", dataset="")
         source = self.root / "tests/ExampleTest.php"
         source.write_text("self::assertSame(1, $value);\nself::assertTrue(false);\n", encoding="utf-8")
         report = self.root / "results.xml"
