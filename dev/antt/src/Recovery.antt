@@ -1,0 +1,18 @@
+-- A write followed by restoration is invisible to an endpoint comparison.
+data Bytes : Type 0 where
+  original : Bytes
+  changed : Bytes
+
+data Trace : Type 0 where
+  stop : Trace
+  write : Bytes → Trace → Trace
+
+abbrev finish : Bytes → Trace → Bytes
+finish b stop = b
+finish b (write x tail) = finish x tail
+
+abbrev transient : Trace
+transient = write changed (write original stop)
+
+same_endpoint : Id Bytes (finish original transient) (finish original stop)
+same_endpoint = refl
