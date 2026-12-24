@@ -22,6 +22,9 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
     `s.intel.capabilities()`. Use `intel impact <node> --buffers=...` or `s.intel.impact(node, buffers=...)`
     to follow callers and indirect protocol relationships on disk and in unsaved edits. Check resolution,
     completeness and blind spots. Prepared graph queries still require a fresh Symfony snapshot.
+    Pending extensions require review and explicit project trust. Recheck capabilities after granting
+    trust. Use `s.intel.refactor(action, old_value, new_value)` to preview a registered action.
+    Never remove an extension or a planner veto to make a write succeed.
   - After preparing Symfony facts in application PHP (`vendor/bin/symple prepare --trust-project-code`, which
     also snapshots the bounded evolution ledger), start with `vendor/bin/symple intel briefing --format=json`,
     `symple_intel`, or `s.intel.briefing()` to see the detected ecosystem, bounded contexts, keystones, 12

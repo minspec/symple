@@ -45,6 +45,8 @@ final class ConfigTest extends TestCase
                     'browser-output' => 'var/e2e/browser-diagnostics.json',
                     'auto-setup' => false,
                     'allow-regex-search' => true,
+                    'extensions' => ['Shop\\Rules'],
+                    'disabled-adapters' => ['observer:coverage_strength'],
                     'modules' => [
                         'browser' => false,
                         'profiler' => false,
@@ -83,6 +85,8 @@ final class ConfigTest extends TestCase
                 'maker' => true,
                 'monolog' => true,
             ],
+            'extensions' => ['Shop\\Rules'],
+            'disabled_adapters' => ['observer:coverage_strength'],
         ], $config->toArray());
     }
 
@@ -113,6 +117,8 @@ final class ConfigTest extends TestCase
         yield 'non-boolean auto-setup null' => [['extra' => ['symple' => ['auto-setup' => null]]]];
         yield 'non-boolean allow-regex-search' => [['extra' => ['symple' => ['allow-regex-search' => 'yes']]]];
         yield 'non-object modules' => [['extra' => ['symple' => ['modules' => 'mago']]]];
+        yield 'duplicate extension' => [['extra' => ['symple' => ['extensions' => ['Shop\\Rules', 'Shop\\Rules']]]]];
+        yield 'invalid disable list' => [['extra' => ['symple' => ['disabled-adapters' => false]]]];
         yield 'unknown module name' => [['extra' => ['symple' => ['modules' => ['unknown' => true]]]]];
         yield 'non-boolean module value' => [['extra' => ['symple' => ['modules' => ['mago' => 'yes']]]]];
     }

@@ -40,7 +40,7 @@ final class OperationCommand extends Command
         })->addOption('format', null, InputOption::VALUE_REQUIRED, 'text or json', 'text', ['text', 'json'])
           ->addOption('project-root', null, InputOption::VALUE_REQUIRED, 'Explicit application directory; defaults to current directory', getcwd());
 
-        if (in_array($this->operation, ['environment', 'prepare'], true)) {
+        if (in_array($this->operation, ['environment', 'prepare', 'intel', 'refactor'], true)) {
             $this->addOption('trust-project-code', null, InputOption::VALUE_NONE, 'Acknowledge execution of this trusted application and its native tools');
         }
         if ('setup' === $this->operation) {
@@ -119,7 +119,7 @@ final class OperationCommand extends Command
                 ->addOption('check', null, InputOption::VALUE_NONE, 'Enforce architectural invariants (exit code 2 / status=incomplete when violations exist)');
         }
         if ('refactor' === $this->operation) {
-            $this->addArgument('action', InputArgument::REQUIRED, 'rename-route, rename-template, or rename-parameter')
+            $this->addArgument('action', InputArgument::REQUIRED, 'Planner action from intel capabilities (built-ins: rename-route, rename-template, rename-parameter)')
                 ->addArgument('from', InputArgument::REQUIRED, 'Existing route name, logical template path, or parameter name')
                 ->addArgument('to', InputArgument::REQUIRED, 'New route name, logical template path, or parameter name')
                 ->addOption('apply', null, InputOption::VALUE_NONE, 'Execute the AST-verified transactional refactor on disk (defaults to dry-run preview)')

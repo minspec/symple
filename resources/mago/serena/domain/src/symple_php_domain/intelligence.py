@@ -33,6 +33,7 @@ def _run_symple_command(
         str(binary),
         command,
         *args,
+        "--trust-project-code",
         "--format=json",
         f"--project-root={root}",
     ]
@@ -326,7 +327,10 @@ def refactor_cross_layer(
     trust_project_code: Any = False,
     php_binary: str | None = None,
 ) -> dict[str, Any]:
+    require_project_trust(trust_project_code)
     args = [action.strip(), old_value.strip(), new_value.strip()]
+    if any(not item or item.startswith("-") for item in args):
+        raise ValueError("A planner action and two non-option values are required.")
     if apply:
         args.append("--apply")
     if acknowledge_dynamic:

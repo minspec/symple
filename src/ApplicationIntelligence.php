@@ -8,6 +8,7 @@ use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Completeness;
 use Minspec\Symple\Contract\Finding;
 use Minspec\Symple\Contract\Plane;
+use Minspec\Symple\Contract\WorkspaceExtension;
 use Minspec\Symple\Engine\CalibrationHarness;
 use Minspec\Symple\Engine\Workspace;
 use Minspec\Symple\Preparation\PreparationSnapshot;
@@ -113,13 +114,26 @@ final class ApplicationIntelligence
         }
 
         if (in_array($action, ['overlay', 'drift', 'calibrate', 'impact', 'capabilities'], true)) {
+            $config = $this->workspaces->configuration($root);
+            $trusted = true === ($options['trust_project_code'] ?? false);
+            if ('capabilities' === $action && !$trusted && [] !== $config->extensions) {
+                return [
+                    'status' => 'incomplete',
+                    'action' => $action,
+                    'summary' => 'Use --trust-project-code to resolve configured extensions.',
+                    'extension_api' => WorkspaceExtension::API,
+                    'pending_extensions' => $config->extensions,
+                    'disabled_adapters' => $config->disabledAdapters,
+                ];
+            }
             $workspace = $this->workspaces->open(
                 $root,
-                $layout['state_dir'],
+                $config,
                 $this->parseBuffersOption($options['buffers'] ?? ''),
                 'overlay' === $action || 'calibrate' === $action
                     ? true === ($this->detectEcosystem($root)['capabilities']['worker_mode_runtime'] ?? false)
                     : false,
+                $trusted,
             );
 
             return match ($action) {
@@ -127,7 +141,8 @@ final class ApplicationIntelligence
                     'status' => 'completed',
                     'action' => $action,
                     'summary' => 'Active workspace adapters and actions.',
-                    'intel' => self::VALID_ACTIONS,
+                    'intel' => isset($workspace->observers['plane_drift'])
+                        ? self::VALID_ACTIONS : array_values(array_diff(self::VALID_ACTIONS, ['drift'])),
                 ] + $workspace->capabilities(),
                 'impact' => $this->impactResult($workspace, trim((string) ($options['query'] ?? '')), $this->validatedDepth($options['depth'] ?? 3)),
                 'overlay' => $this->overlayResult($workspace),

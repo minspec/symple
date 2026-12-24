@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The root application can register, decorate, replace and disable workspace adapters. See
+  [the extension contract and Symfony integration](README.md#extend-workspace-analysis-in-a-symfony-application).
+  Configured PHP extensions require explicit project trust. Rebuild the Serena provider to use
+  custom planner actions through `s.intel.refactor(...)`.
+
 ### Changed
 
 - Use `intel capabilities` to discover workspace adapters and `intel impact <node>` to trace

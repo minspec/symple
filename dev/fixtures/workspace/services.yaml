@@ -1,0 +1,14 @@
+imports:
+    - { resource: '../vendor/minspec/symple/config/symple.php' }
+
+services:
+    App\StorefrontExtension:
+        tags: [{ name: symple.workspace_extension, id: 'App\StorefrontExtension' }]
+
+    App\PreviewExtension:
+        decorates: App\StorefrontExtension
+        arguments: ['@.inner']
+
+    store.operations:
+        alias: Minspec\Symple\Operations
+        public: true

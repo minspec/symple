@@ -23,7 +23,11 @@ final readonly class Config
     public const DEFAULT_ALLOW_REGEX_SEARCH = false;
     public const ALL_MODULES = ['mago', 'serena', 'browser', 'profiler', 'debug', 'maker', 'monolog'];
 
-    /** @param array<string, bool> $modules */
+    /**
+     * @param array<string, bool> $modules
+     * @param list<class-string> $extensions
+     * @param list<string> $disabledAdapters
+     */
     public function __construct(
         public string $stateDir = self::DEFAULT_STATE_DIR,
         public string $serverName = self::DEFAULT_SERVER_NAME,
@@ -42,6 +46,8 @@ final readonly class Config
             'monolog' => true,
         ],
         public bool $allowRegexSearch = self::DEFAULT_ALLOW_REGEX_SEARCH,
+        public array $extensions = [],
+        public array $disabledAdapters = [],
     ) {
         self::assertServerName($this->serverName);
     }
@@ -111,6 +117,8 @@ final readonly class Config
             autoSetup: $autoSetup,
             modules: $modules,
             allowRegexSearch: $allowRegexSearch,
+            extensions: self::names($raw, 'extensions'),
+            disabledAdapters: self::names($raw, 'disabled-adapters'),
         );
     }
 
@@ -157,6 +165,8 @@ final readonly class Config
             'auto_setup' => $this->autoSetup,
             'allow_regex_search' => $this->allowRegexSearch,
             'modules' => $this->modules,
+            'extensions' => $this->extensions,
+            'disabled_adapters' => $this->disabledAdapters,
         ];
     }
 
@@ -165,6 +175,31 @@ final readonly class Config
         if (1 !== preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z/D', $name)) {
             throw new \InvalidArgumentException('MCP server name must match [A-Za-z0-9][A-Za-z0-9_-]{0,63}.');
         }
+    }
+
+    /** @return list<string> */
+    private static function names(array $raw, string $key): array
+    {
+        $names = array_key_exists($key, $raw) ? $raw[$key] : [];
+        if (!is_array($names) || !array_is_list($names)) {
+            throw new \InvalidArgumentException("extra.symple.$key must be a list.");
+        }
+        $seen = [];
+        foreach ($names as $name) {
+            if (!is_string($name) || '' === $name || trim($name) !== $name || isset($seen[$name])) {
+                throw new \InvalidArgumentException("extra.symple.$key requires distinct, non-empty names.");
+            }
+            if ('extensions' === $key) {
+                foreach (explode('\\', $name) as $part) {
+                    if ('' === $part || !ctype_alpha($part[0]) && '_' !== $part[0] || !ctype_alnum(str_replace('_', 'a', $part))) {
+                        throw new \InvalidArgumentException('Use fully qualified Composer class names in extra.symple.extensions.');
+                    }
+                }
+            }
+            $seen[$name] = true;
+        }
+
+        return $names;
     }
 
     private static function relativeOption(mixed $value, string $key): string

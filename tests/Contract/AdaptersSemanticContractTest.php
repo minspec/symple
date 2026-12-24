@@ -14,6 +14,7 @@ use Minspec\Symple\Adapter\Source\MarkdownDocsFactSource;
 use Minspec\Symple\Adapter\Source\PhpAstFactSource;
 use Minspec\Symple\Adapter\Source\TwigFactSource;
 use Minspec\Symple\Adapter\Source\YamlConfigFactSource;
+use Minspec\Symple\Contract\AdapterRegistry;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Certainty;
@@ -24,6 +25,7 @@ use Minspec\Symple\Contract\Finding;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Tests\Support\FakeSources;
 use Minspec\Symple\Tests\Support\SurfaceDriver;
 use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
@@ -41,6 +43,28 @@ final class AdaptersSemanticContractTest extends TestCase
     protected function tearDown(): void
     {
         $this->workspace->cleanup();
+    }
+
+    public function testAdapterConflictsNeverSilentlyChangeTheSelectedObserver(): void
+    {
+        $initial = FakeSources::observer('review');
+        $selected = FakeSources::observer('review');
+        $registry = new AdapterRegistry([$initial]);
+        $registry->replace('observer:review', $selected);
+        foreach ([
+            static fn () => $registry->register($initial),
+            static fn () => $registry->replace('observer:review', $initial),
+            static fn () => $registry->decorate('observer:review', static fn () => new PhpAstFactSource()),
+            static fn () => $registry->disable('observer:missing'),
+        ] as $conflict) {
+            try {
+                $conflict();
+                self::fail('Invalid contribution was accepted.');
+            } catch (\InvalidArgumentException) {
+                self::assertSame(['observer:review' => $selected], $registry->active());
+            }
+        }
+        self::assertSame(['register', 'replace'], array_column($registry->history()['observer:review'], 'operation'));
     }
 
     public function testReceiverTypedPhpFactsAndCrossLayerEditPlannerNeverRewriteNonRoutersOrUntypedObjects(): void

@@ -599,6 +599,60 @@ def _check_detached_tools(root: Path, php: str) -> None:
         raise RuntimeError("Native Mago did not diagnose detached return type error")
 
 
+def _check_workspace_extension(root: Path, php: str, mate: list[str]) -> None:
+    fixture = ROOT / "dev/fixtures/workspace"
+    composer, services = root / "composer.json", root / "config/services_extension.yaml"
+    original = composer.read_bytes()
+    fixture_paths = {source: root / "src" / source.name for source in fixture.glob("*.php")}
+    fixture_paths[fixture / "services.yaml"] = services
+    if any(os.path.lexists(target) for target in fixture_paths.values()):
+        raise RuntimeError("Workspace extension fixture would overwrite an application file")
+    manifest = json.loads(original)
+    manifest.setdefault("extra", {})["symple"] = {"extensions": ["App\\StorefrontExtension"]}
+    controller = root / "src/Controller/DevelopmentController.php"
+    before = controller.read_bytes()
+    try:
+        for source, target in fixture_paths.items():
+            shutil.copyfile(source, target)
+        composer.write_text(json.dumps(manifest))
+        pending = symple_op(root, php, "intel", "capabilities", allowed=(2,))["data"]
+        if pending["pending_extensions"] != manifest["extra"]["symple"]["extensions"]:
+            raise RuntimeError("Untrusted discovery did not report pending application code")
+        active = symple_op(root, php, "intel", "capabilities", "--trust-project-code")["data"]
+        history = active["adapters"]["planner:cross_layer_ast"]
+        if [entry["operation"] for entry in history] != ["register", "decorate"] or history[-1]["owner"] != pending["pending_extensions"][0]:
+            raise RuntimeError("The planner decorator was not attributed to the selected extension")
+        impact = symple_op(root, php, "intel", "impact", "route:development_home", "--trust-project-code")["data"]
+        payload = execute("mate.extension", [
+            *mate, "tools:call", "symple_intel", "--action=impact", "--query=route:development_home",
+            "--trustProjectCode=true", "--format=json",
+        ], root, capture=True)
+        if "store:shop" not in impact["nodes"] or operation_result(payload, "intel")["data"]["nodes"] != impact["nodes"]:
+            raise RuntimeError("CLI and Mate did not resolve the storefront dependency")
+        veto = symple_op(root, php, "refactor", "rename-route", "development_home", "new_home",
+                         "--trust-project-code", "--apply", "--acknowledge-dynamic", allowed=(2,))
+        if veto["data"]["conflicts"] != [{"reason": "Public storefront route."}] or controller.read_bytes() != before:
+            raise RuntimeError("The planner decorator failed to protect a published route")
+
+        probe = r"""
+require 'vendor/autoload.php';
+$kernel = new App\Kernel('extension', false);
+$kernel->boot();
+$result = $kernel->getContainer()->get('store.operations')->run('intel', [
+    'project_root' => getcwd(), 'action' => 'impact', 'query' => 'route:development_home',
+    'trust_project_code' => true,
+]);
+echo json_encode($result, JSON_THROW_ON_ERROR);
+"""
+        native = json.loads(execute("symfony.extension", [php, "-r", probe], root, capture=True))
+        if "store:preview" not in native["data"]["nodes"] or "store:shop" in native["data"]["nodes"]:
+            raise RuntimeError("The Symfony decorator did not replace the storefront source")
+    finally:
+        composer.write_bytes(original)
+        for target in fixture_paths.values():
+            target.unlink(missing_ok=True)
+
+
 @operation("consumer-lifecycle")
 def run_core_scenario(archive: Path, temporary: Path, revision: str) -> None:
     application = temporary / "consumer"
@@ -639,6 +693,7 @@ def run_core_scenario(archive: Path, temporary: Path, revision: str) -> None:
     if "mate/AGENT_INSTRUCTIONS.md" not in managed or old_marker not in (application / "mate/AGENT_INSTRUCTIONS.md").read_text():
         raise RuntimeError("Composer did not publish archive instructions")
     _check_mate_tools(application, mate)
+    _check_workspace_extension(application, php, mate)
     _check_mate_application(application, mate, "vendor", "vendor/bin")
     _check_skills(application, php, consumer_sources, old_marker)
 

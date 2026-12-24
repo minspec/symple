@@ -43,6 +43,8 @@ final class ConfigurationGuide
             'browser-output' => [$defaultConfig->browserOutput, 'Default project-relative output path for headless browser diagnostics'],
             'auto-setup' => [$defaultConfig->autoSetup, 'Configure the project and initialize and discover Mate on development installs and updates. Set to false for manual setup.'],
             'allow-regex-search' => [$defaultConfig->allowRegexSearch, 'Keep Serena regex search/bulk-replace APIs (`fs.search_for_pattern`, `edit.replace_in_files`) disabled by default in favor of graph, AST, and docs facades; set to true to re-enable them.'],
+            'extensions' => ['[]', 'Ordered Composer class names implementing WorkspaceExtension. Only explicitly trusted workspace operations load them.'],
+            'disabled-adapters' => ['[]', 'Adapter IDs disabled after extensions run, for example `observer:coverage_strength`.'],
             'modules' => [implode(', ', Config::ALL_MODULES), 'Map of module names to booleans (all enabled by default)'],
         ] as $key => [$value, $description]) {
             $rendered = is_string($value)

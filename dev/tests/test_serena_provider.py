@@ -858,7 +858,7 @@ echo json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_TH
             *(f"intel.{action}" for action in (
                 "briefing", "anomalies", "domains", "trace", "simulate", "evolution", "invariants",
                 "capabilities", "impact", "overlay", "drift", "calibrate",
-                "rename_route", "rename_template", "rename_parameter",
+                "refactor", "rename_route", "rename_template", "rename_parameter",
             )),
             "edit.delete_lines",
             "edit.insert_at_line",

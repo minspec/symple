@@ -195,10 +195,79 @@ Symple preserves sibling servers and existing customizations. A new Serena bindi
 explicit permission to run project code. See [MCP setup and trust](OPERATIONS.md#set-up-and-inspect-the-development-environment)
 before granting recurring access.
 
+## Extend workspace analysis in a Symfony application
+
+Start with `vendor/bin/symple intel capabilities --format=json`. The result lists source planes,
+observer names, planner actions and each adapter's registration history. Use `intel impact <node>`
+with `--buffers` to follow dependencies in unsaved files. Prepared graph operations continue to
+read the Symfony snapshot.
+
+An application or a Composer development package can implement
+`Minspec\Symple\Contract\WorkspaceExtension`. Return the literal API version `1` from
+`apiVersion()`. In `configure(AdapterRegistry $adapters, WorkspaceContext $context)`,
+register a `FactSource`, `Observer` or `EditPlanner`. Select the class in the root application.
+
+```json
+{
+    "extra": {
+        "symple": {
+            "extensions": ["App\\StorefrontExtension"],
+            "disabled-adapters": ["observer:coverage_strength"]
+        }
+    }
+}
+```
+
+Symple builds a new registry for each request. Built-ins load first. Selected extensions run in
+array order, then the application's disabled IDs take effect.
+
+- `register($adapter)` adds a unique `source:name`, `observer:name` or `planner:name`.
+- `replace($id, $adapter)` replaces one active adapter before decoration. The port, name and
+  source plane must match. Two replacements or overlapping planner actions fail the operation.
+- `decorate($id, $wrap)` passes the active adapter to a callable. Return a wrapper with the same
+  identity. Later wrappers run on the outside. `disable($id)` removes that adapter.
+- Planners declare `actions()` and return a `PatchPlan`. Symple owns preview, conflict checks,
+  acknowledgement and the journaled transaction. Observers without calibration controls cannot
+  earn a passing calibration.
+
+Selected extensions execute application PHP. Review the classes and use the application's own
+`vendor/bin/symple`. Untrusted discovery lists pending classes without instantiating them.
+Add `--trust-project-code` to workspace operations only after review. Mate takes
+`trustProjectCode: true` and Serena uses the existing project authorization. A missing,
+incompatible or untrusted extension blocks workspace execution, including a refactor preview.
+This opt-in never grants permission to apply edits. An extension runs with the PHP process's
+permissions and must keep observation and planning free of writes.
+
+### Symfony services and decoration
+
+For a standalone CLI, give the selected extension a public no-argument constructor. To inject
+services in a Symfony development container, import the shared definitions and tag the service
+with the selected class as its ID. For example, in `config/services_dev.yaml` use
+
+```yaml
+imports:
+    - { resource: '../vendor/minspec/symple/config/symple.php' }
+
+services:
+    App\StorefrontExtension:
+        tags: [{ name: symple.workspace_extension, id: 'App\StorefrontExtension' }]
+
+    App\PreviewExtension:
+        decorates: App\StorefrontExtension
+        arguments: ['@.inner']
+```
+
+Inject `Minspec\Symple\Operations` into an application service. Symfony resolves the selected
+service lazily through a tagged locator, including any native service decorators. Mate imports
+the same definitions into its own container. Register host-specific services there through
+`mate/config.php`. The standalone CLI and Serena do not boot the application kernel to discover
+services. Put shared behavior in the selected extension. The [independent consumer fixture](https://github.com/minspec/symple/tree/main/dev/fixtures/workspace)
+shows a storefront dependency, a planner veto and an application-only source replacement.
+
 ## Executables & Mate tools
 
 - **CLI:** `vendor/bin/symple`, `vendor/bin/symple-mago`, `vendor/bin/symple-browser`
-- **Mate tools:** `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_graph`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`
+- **Mate tools:** `symple_project`, `symple_setup`, `symple_detach`, `symple_environment`, `symple_prepare`, `symple_graph`, `symple_docs`, `symple_ast`, `symple_intel`, `symple_refactor`, `symple_resolve_service`, `symple_tools`, `symple_browser_diagnostics`
 - **Mate skills:** `symple-setup`, `symple-build`, `symple-verify` (installed as `mate-symple-*`)
 
 See [OPERATIONS.md](OPERATIONS.md) for the full command reference and detachment workflow.

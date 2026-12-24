@@ -29,8 +29,8 @@ final readonly class RefactorOperation
         $apply = true === ($options['apply'] ?? false);
         $acknowledgeDynamic = true === ($options['acknowledge_dynamic'] ?? false);
         $root = $this->inspector->root($directory);
-        $stateDir = (new PreparationSnapshot())->layout($root)['state_dir'];
-        $workspace = $this->workspaces->open($root, $stateDir);
+        $config = $this->workspaces->configuration($root);
+        $workspace = $this->workspaces->open($root, $config, trustProjectCode: true === ($options['trust_project_code'] ?? false));
         $action = strtolower(trim($action));
         $from = trim((string) ($options['from'] ?? ''));
         $to = trim((string) ($options['to'] ?? ''));
@@ -129,7 +129,7 @@ final readonly class RefactorOperation
             ] + $basePayload;
         }
 
-        $journalDir = PreparationSnapshot::pathsFor($stateDir)['directory'];
+        $journalDir = PreparationSnapshot::pathsFor($config->stateDir)['directory'];
         $transaction = new PatchTransaction($workspace->context->fileStore, $journalDir);
         $txResult = $transaction->commit($plan, acknowledgeBlindSpots: $acknowledgeDynamic);
         $isUnfinalized = TransactionResult::STATUS_COMMIT_UNFINALIZED === $txResult->status;
