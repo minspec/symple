@@ -103,11 +103,11 @@ final class SecurityObserver implements Observer
                 category: 'ambient_protocol_conflict',
                 severity: 'high',
                 target: $protoId,
-                plane: Plane::Disk,
-                certainty: Certainty::Proven,
+                plane: in_array(Plane::Buffer, array_column($handlersMap, 'plane'), true) ? Plane::Buffer : Plane::Disk,
+                certainty: Certainty::Heuristic,
                 source: $this->name(),
                 message: sprintf(
-                    'Multiple controllers register competing handlers for %s (%s); last connected controller silently wins.',
+                    'Possible competing handlers for %s (%s). Verify which controllers register at runtime.',
                     $protoId,
                     implode(', ', $handlerIds),
                 ),
@@ -116,7 +116,7 @@ final class SecurityObserver implements Observer
                     'handlers' => $handlerIds,
                     'files' => array_values(array_filter(array_column($handlersMap, 'file'))),
                 ],
-                recommendedAction: 'Consolidate protocol ownership into a single controller or explicit mediator.',
+                recommendedAction: 'Check controller activation and registration order before consolidating handlers.',
             );
         }
 

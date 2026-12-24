@@ -16,7 +16,7 @@ provider_images:
     tag: symple-mago-cli:1.68.0-php8.6.1
   serena:
     variable: serena_image
-    tag: symple-mago-serena:1.68.0-d7cb7a7-18
+    tag: symple-mago-serena:1.68.0-d7cb7a7-19
 
 docker_images:
   composer:

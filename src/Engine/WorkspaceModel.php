@@ -307,13 +307,23 @@ final class WorkspaceModel
      */
     public function resolve(string $query, ?string $kind = null, ?Plane $plane = null): Resolution
     {
+        return $this->resolveIn($this->nodes($plane), $query, $kind);
+    }
+
+    public function resolveEffective(string $query): Resolution
+    {
+        return $this->resolveIn($this->effectiveNodes(), $query, null);
+    }
+
+    /** @param array<string, array<string, mixed>> $pool */
+    private function resolveIn(array $pool, string $query, ?string $kind): Resolution
+    {
         $trimmed = trim($query);
         if ('' === $trimmed) {
             return Resolution::notFound($query);
         }
 
         $normKind = null !== $kind && '' !== trim($kind) ? strtolower(trim($kind)) : null;
-        $pool = null !== $plane ? $this->nodes($plane) : $this->nodes();
 
         // 1. Exact canonical node ID match.
         $normalizedQuery = NodeId::normalize($trimmed);
@@ -410,8 +420,7 @@ final class WorkspaceModel
             // Follow incoming dependencies (callers depending on $current).
             foreach ($inAdj[$current] ?? [] as $fact) {
                 $caller = NodeId::normalize($fact->subject);
-                $sig = $fact->subject.'|'.$fact->relation.'|'.$fact->object.'|'.$fact->plane->value;
-                $collectedFacts[$sig] = $fact->toArray();
+                $collectedFacts[spl_object_id($fact)] = $fact->toArray();
                 if (!isset($visited[$caller])) {
                     $visited[$caller] = $depth + 1;
                     $queue[] = [$caller, $depth + 1];
@@ -422,8 +431,7 @@ final class WorkspaceModel
             // `uses_protocol -> protocol:X` are reached even when they never name $current!
             foreach ($handlesProtocolOut[$current] ?? [] as $fact) {
                 $protocolId = NodeId::normalize($fact->object);
-                $sig = $fact->subject.'|'.$fact->relation.'|'.$fact->object.'|'.$fact->plane->value;
-                $collectedFacts[$sig] = $fact->toArray();
+                $collectedFacts[spl_object_id($fact)] = $fact->toArray();
                 if (!isset($visited[$protocolId])) {
                     $visited[$protocolId] = $depth + 1;
                     $queue[] = [$protocolId, $depth + 1];

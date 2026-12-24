@@ -14,6 +14,7 @@ use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Engine\CalibrationHarness;
 use Minspec\Symple\Engine\WorkspaceModel;
 use Minspec\Symple\Tests\Support\FakeSources;
+use Minspec\Symple\WorkspaceFactory;
 use PHPUnit\Framework\TestCase;
 
 final class CalibrationHarnessContractTest extends TestCase
@@ -152,7 +153,7 @@ final class CalibrationHarnessContractTest extends TestCase
 
     public function testStandardProductionCalibrationSuiteProvesAllFiveObservers(): void
     {
-        $report = (new CalibrationHarness())->evaluateStandardSuite(workerMode: true, budget: new Budget(maxSteps: 500));
+        $report = (new CalibrationHarness())->evaluateStandardSuite(WorkspaceFactory::observers(true), new Budget(maxSteps: 500));
 
         self::assertSame('calibrated', $report['status']);
         self::assertTrue($report['calibrated']);

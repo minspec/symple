@@ -18,6 +18,10 @@ Use `mate-symple-setup` to configure Mago, Serena, browser diagnostics and profi
 - Prefer graph-first, AST-backed navigation and whole-application intelligence over regex text search or line/character-offset inspection:
   - Symple's Serena REPL disables `fs.search_for_pattern` and `edit.replace_in_files` by default (opt back in
     via `extra.symple.allow-regex-search: true`) and exposes `s.intel.*`, `s.symfony.*`, `s.docs.*`, `s.ast.*`, and `s.lsp.*`.
+  - Discover available adapters and actions with `vendor/bin/symple intel capabilities --format=json` or
+    `s.intel.capabilities()`. Use `intel impact <node> --buffers=...` or `s.intel.impact(node, buffers=...)`
+    to follow callers and indirect protocol relationships on disk and in unsaved edits. Check resolution,
+    completeness and blind spots. Prepared graph queries still require a fresh Symfony snapshot.
   - After preparing Symfony facts in application PHP (`vendor/bin/symple prepare --trust-project-code`, which
     also snapshots the bounded evolution ledger), start with `vendor/bin/symple intel briefing --format=json`,
     `symple_intel`, or `s.intel.briefing()` to see the detected ecosystem, bounded contexts, keystones, 12

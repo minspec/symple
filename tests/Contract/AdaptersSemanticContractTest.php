@@ -24,6 +24,7 @@ use Minspec\Symple\Contract\Finding;
 use Minspec\Symple\Contract\Plane;
 use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Tests\Support\SurfaceDriver;
 use Minspec\Symple\Tests\Support\TempWorkspace;
 use PHPUnit\Framework\TestCase;
 
@@ -92,7 +93,7 @@ PHP,
         ));
 
         $planner = new CrossLayerEditPlanner();
-        self::assertTrue($planner->supports('rename-route'));
+        self::assertContains('rename-route', $planner->actions());
         $plan = $planner->plan($model, $context, new EditIntent('rename-route', 'order_checkout', 'billing_checkout'));
         $writes = [];
         foreach ($plan->writes as $w) {
@@ -179,13 +180,18 @@ PHP,
         self::assertNotEmpty($model->effectiveFacts(subject: 'stimulus:uxor-confirm-dialog', relation: 'handles_protocol', object: 'protocol:turbo-confirm'));
         self::assertNotEmpty($model->effectiveFacts(subject: 'template:order/delete.html.twig', relation: 'uses_protocol', object: 'protocol:turbo-confirm'));
 
-        $impactIds = array_values(array_map(
-            static fn (mixed $n, int|string $k): string => is_array($n) && is_string($n['id'] ?? null) ? $n['id'] : (string) $k,
-            $impactNodes = $model->impact('stimulus:uxor-confirm-dialog', maxDepth: 3, effective: true)['nodes'],
-            array_keys($impactNodes),
-        ));
-        self::assertContains('protocol:turbo-confirm', $impactIds);
-        self::assertContains('template:order/delete.html.twig', $impactIds);
+        $driver = new SurfaceDriver($this->workspace->root);
+        $impact = ['action' => 'impact', 'query' => 'stimulus:uxor-confirm-dialog'];
+        $result = $driver->assertCliMateParity('intel', $impact, 'intel', $impact, 0)['cli']['data'];
+        self::assertArrayHasKey('protocol:turbo-confirm', $result['nodes']);
+        self::assertArrayHasKey('template:order/delete.html.twig', $result['nodes']);
+
+        $buffers = json_encode(['templates/order/delete.html.twig' => '<form></form>'], JSON_THROW_ON_ERROR);
+        $edited = $driver->assertCliMateParity(
+            'intel', $impact + ['--buffers' => $buffers], 'intel', $impact + ['buffers' => $buffers], 0,
+        )['cli']['data'];
+        self::assertArrayNotHasKey('template:order/delete.html.twig', $edited['nodes']);
+        self::assertArrayHasKey('protocol:turbo-confirm', $edited['nodes']);
 
         $singleConflicts = array_filter(
             (new SecurityObserver())->analyze($model, new Budget(maxSteps: 500))->findings,
@@ -202,7 +208,7 @@ PHP,
             (new SecurityObserver())->analyze($conflictModel, new Budget(maxSteps: 500))->findings,
             static fn (Finding $f): bool => 'ambient_protocol_conflict' === $f->category,
         ));
-        self::assertNotEmpty($conflicts);
+        self::assertSame(Certainty::Heuristic, $conflicts[0]->certainty);
         $encoded = json_encode(array_map(static fn (Finding $f): array => $f->toArray(), $conflicts), JSON_THROW_ON_ERROR);
         self::assertStringContainsString('stimulus:uxor-confirm-dialog', $encoded);
         self::assertStringContainsString('stimulus:legacy-confirm', $encoded);

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use `intel capabilities` to discover workspace adapters and `intel impact <node>` to trace
+  dependencies against disk and unsaved buffers. The same planner now supplies previews and commits.
+  Implement `EditPlanner::actions()` in place of `supports()`. Use `Operations::run('refactor', ...)`
+  for execution. Calibration receives the active observers. Rebuild the Serena provider for these actions.
+
 - Symple now targets Symfony 8.3.x and requires PHP 8.6.1+ and Composer 2.11.4+. Use the 8.3
   development skeleton or configure your Flex application to allow 8.3 development
   builds. See the [installation guide](README.md#install).

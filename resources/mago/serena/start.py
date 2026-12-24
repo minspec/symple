@@ -45,6 +45,8 @@ INCLUDED_APIS = [
     "intel.simulate",
     "intel.evolution",
     "intel.invariants",
+    "intel.capabilities",
+    "intel.impact",
     "intel.overlay",
     "intel.drift",
     "intel.calibrate",
