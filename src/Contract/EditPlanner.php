@@ -14,7 +14,8 @@ interface EditPlanner
 {
     public function name(): string;
 
-    public function supports(string $action): bool;
+    /** @return non-empty-list<string> */
+    public function actions(): array;
 
     public function plan(WorkspaceModel $model, WorkspaceContext $context, EditIntent $intent): PatchPlan;
 }

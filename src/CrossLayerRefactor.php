@@ -4,15 +4,8 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
-use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
 use Minspec\Symple\Adapter\Source\PhpAstFactSource;
 use Minspec\Symple\Adapter\Twig\TemplateParser;
-use Minspec\Symple\Contract\EditIntent;
-use Minspec\Symple\Contract\FileMove;
-use Minspec\Symple\Contract\FileWrite;
-use Minspec\Symple\Contract\PatchPlan;
-use Minspec\Symple\Contract\TransactionResult;
-use Minspec\Symple\Engine\PatchTransaction;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Preparation\ProjectPath;
 use PhpParser\Node;
@@ -43,18 +36,8 @@ use Twig\Token;
 use Twig\TokenStream;
 
 /**
- * Zero-regex, AST-verified transactional cross-layer refactoring engine.
- *
- * Atomically plans and executes multi-language renames across:
- *   - PHP AST (nikic/php-parser exact byte spans)
- *   - Twig token stream (Twig\Environment::tokenize)
- *   - YAML configuration (Symfony\Component\Yaml parsed + re-verified)
- *   - Markdown documentation (DocsIndex CommonMark inline code-span scanner)
- *
- * Defaults to dry-run preview (`apply = false`), surfaces dynamic-edge hazards
- * from the fresh semantic graph, refuses apply when unacknowledged dynamic
- * references exist, syntax-verifies every mutated buffer before touching disk,
- * and rolls back on I/O error.
+ * Plan and syntax-check cross-layer edits in memory. RefactorOperation owns
+ * acknowledgement, preview and commit of the resulting planner contract.
  */
 final class CrossLayerRefactor
 {
@@ -119,20 +102,12 @@ final class CrossLayerRefactor
 
     /**
      * Plan AST-verified edits and moves in memory without touching disk.
-     * Shared by CrossLayerEditPlanner and execute().
      *
      * @param array<string, mixed> $options
      *
      * @return array{
-     *     root: string,
-     *     state_dir: string,
-     *     action: string,
-     *     from: string,
-     *     to: string,
      *     prepared_files: array<string, array<string, mixed>>,
      *     file_moves: list<array{from: string, to: string}>,
-     *     edits_by_layer: array<string, int>,
-     *     total_edits: int,
      *     dynamic_warnings: list<array<string, mixed>>,
      *     conflicts: list<array<string, mixed>>,
      * }
@@ -195,8 +170,6 @@ final class CrossLayerRefactor
 
         ksort($plan, SORT_STRING);
         $preparedFiles = [];
-        $editsByLayer = ['php' => 0, 'twig' => 0, 'yaml' => 0, 'markdown' => 0];
-        $totalEdits = 0;
 
         foreach ($plan as $rel => $filePlan) {
             if ([] === $filePlan['edits']) {
@@ -220,15 +193,11 @@ final class CrossLayerRefactor
                 continue;
             }
 
-            $editsByLayer[$filePlan['layer']] = ($editsByLayer[$filePlan['layer']] ?? 0) + count($edits);
-            $totalEdits += count($edits);
             $preparedFiles[$rel] = [
                 'path' => $rel,
                 'layer' => $filePlan['layer'],
-                'original' => $filePlan['original'],
                 'updated' => $updated,
                 'before_sha256' => hash('sha256', $filePlan['original']),
-                'after_sha256' => hash('sha256', $updated),
                 'edits' => array_map(static fn (array $e): array => [
                     'line' => $e['line'],
                     'kind' => $e['kind'],
@@ -239,194 +208,11 @@ final class CrossLayerRefactor
         }
 
         return [
-            'root' => $root,
-            'state_dir' => $layout['state_dir'],
-            'action' => $action,
-            'from' => $from,
-            'to' => $to,
             'prepared_files' => $preparedFiles,
             'file_moves' => $fileMoves,
-            'edits_by_layer' => $editsByLayer,
-            'total_edits' => $totalEdits,
             'dynamic_warnings' => $this->deduplicateWarnings($dynamicWarnings),
             'conflicts' => $conflicts,
         ];
-    }
-
-    /**
-     * Unified dispatcher consumed by CLI (`symple refactor`), Mate (`symple_refactor`),
-     * and Serena (`s.intel.rename_*`).
-     *
-     * @param array<string, mixed> $options
-     *
-     * @return array<string, mixed>
-     */
-    public function execute(string $directory, string $action, array $options = []): array
-    {
-        $apply = true === ($options['apply'] ?? false);
-        $acknowledgeDynamic = true === ($options['acknowledge_dynamic'] ?? false);
-        $planned = $this->planBuffers($directory, $action, $options);
-
-        $root = $planned['root'];
-        $stateDir = $planned['state_dir'];
-        $action = $planned['action'];
-        $from = $planned['from'];
-        $to = $planned['to'];
-        $preparedFiles = $planned['prepared_files'];
-        $fileMoves = $planned['file_moves'];
-        $editsByLayer = $planned['edits_by_layer'];
-        $totalEdits = $planned['total_edits'];
-        $dynamicWarnings = $planned['dynamic_warnings'];
-        $conflicts = $planned['conflicts'];
-
-        $publicFiles = array_values(array_map(static fn (array $f): array => [
-            'path' => $f['path'],
-            'layer' => $f['layer'],
-            'before_sha256' => $f['before_sha256'],
-            'after_sha256' => $f['after_sha256'],
-            'edits_count' => count($f['edits']),
-            'edits' => $f['edits'],
-        ], $preparedFiles));
-
-        $basePayload = [
-            'action' => $action,
-            'from' => $from,
-            'to' => $to,
-            'applied' => false,
-            'preview' => !$apply,
-            'verified_syntax' => [] === $conflicts,
-            'files_affected' => count($publicFiles),
-            'edits_count' => $totalEdits,
-            'edits_by_layer' => $editsByLayer,
-            'file_moves' => $fileMoves,
-            'files' => $publicFiles,
-            'dynamic_warnings' => $dynamicWarnings,
-            'conflicts' => $conflicts,
-            'changes' => [],
-        ];
-
-        if ([] !== $conflicts) {
-            return [
-                'status' => 'incomplete',
-                'summary' => sprintf(
-                    'Refused %s (%s -> %s): %d conflict(s) detected; no files were modified.',
-                    $action,
-                    $from,
-                    $to,
-                    count($conflicts),
-                ),
-            ] + $basePayload;
-        }
-
-        if (!$apply) {
-            return [
-                'status' => 'completed',
-                'summary' => sprintf(
-                    'Preview %s (%s -> %s): %d edit(s) across %d file(s), %d file move(s), %d dynamic warning(s). Pass --apply to execute.',
-                    $action,
-                    $from,
-                    $to,
-                    $totalEdits,
-                    count($publicFiles),
-                    count($fileMoves),
-                    count($dynamicWarnings),
-                ),
-            ] + $basePayload;
-        }
-
-        if ([] !== $dynamicWarnings && !$acknowledgeDynamic) {
-            return [
-                'status' => 'incomplete',
-                'summary' => sprintf(
-                    'Refused to apply %s (%s -> %s): %d dynamic or ambiguous reference(s) cannot be safely rewritten. Review dynamic_warnings and pass --acknowledge-dynamic to apply.',
-                    $action,
-                    $from,
-                    $to,
-                    count($dynamicWarnings),
-                ),
-                'requires_dynamic_acknowledgement' => true,
-            ] + $basePayload;
-        }
-
-        if ([] === $preparedFiles && [] === $fileMoves) {
-            return [
-                'status' => 'completed',
-                'summary' => sprintf('No AST-verified occurrences of %s found for %s; no files modified.', $from, $action),
-                'applied' => true,
-                'preview' => false,
-            ] + $basePayload;
-        }
-
-        // Durable journaled transactional commit via PatchTransaction + LocalFileSystemStore.
-        $fileStore = new LocalFileSystemStore($root);
-        $writes = [];
-        foreach ($preparedFiles as $file) {
-            $writes[] = new FileWrite(
-                path: $file['path'],
-                layer: $file['layer'],
-                beforeSha256: $file['before_sha256'],
-                afterContent: $file['updated'],
-                edits: $file['edits'],
-            );
-        }
-        $moves = [];
-        foreach ($fileMoves as $move) {
-            $moves[] = new FileMove(
-                from: $move['from'],
-                to: $move['to'],
-                beforeSha256: $fileStore->sha256($move['from']),
-            );
-        }
-
-        $patchPlan = new PatchPlan(
-            intent: new EditIntent($action, $from, $to),
-            writes: $writes,
-            moves: $moves,
-            conflicts: [],
-            blindSpots: [],
-            verifiedSyntax: true,
-        );
-        $journalDir = PreparationSnapshot::pathsFor($stateDir)['directory'];
-        $txResult = (new PatchTransaction($fileStore, $journalDir))->commit($patchPlan, acknowledgeBlindSpots: true);
-        $isUnfinalized = TransactionResult::STATUS_COMMIT_UNFINALIZED === $txResult->status;
-        if (TransactionResult::STATUS_COMMITTED !== $txResult->status && !$isUnfinalized) {
-            throw new \RuntimeException(implode('; ', $txResult->errors) ?: 'Transactional refactor commit failed.');
-        }
-
-        $nextSteps = [
-            'Run vendor/bin/symple prepare --trust-project-code to refresh the compiled Symfony graph and record the evolution delta.',
-            'Run impacted PHPUnit / functional tests to verify runtime behavior.',
-        ];
-        if (null !== $txResult->journalPath) {
-            $nextSteps[] = $isUnfinalized
-                ? 'Unfinalized journal remains at '.$txResult->journalPath.': do not edit refactored targets until you verify committed files and remove or recover the journal.'
-                : 'Remove committed transaction journal '.$txResult->journalPath.' (or run PatchTransaction::recover() for cleanup-only removal).';
-        }
-
-        $resultPayload = [
-            'status' => $isUnfinalized ? 'incomplete' : 'completed',
-            'summary' => sprintf(
-                'Applied %s (%s -> %s): %d AST-verified edit(s) across %d file(s) and %d file move(s).%s',
-                $action,
-                $from,
-                $to,
-                $totalEdits,
-                count($publicFiles),
-                count($fileMoves),
-                [] !== $txResult->errors ? ' Warning: '.implode('; ', $txResult->errors) : '',
-            ),
-            'applied' => true,
-            'preview' => false,
-            'recovery_pending' => $txResult->recoveryPending,
-            'changes' => $txResult->changes,
-            'warnings' => $txResult->errors,
-            'next_steps' => $nextSteps,
-        ];
-        if (null !== $txResult->journalPath) {
-            $resultPayload['journal_path'] = $txResult->journalPath;
-        }
-
-        return $resultPayload + $basePayload;
     }
 
     private function validateIdentifiers(string $action, string $from, string $to): void

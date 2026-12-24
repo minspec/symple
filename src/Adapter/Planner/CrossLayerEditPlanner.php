@@ -30,9 +30,9 @@ final class CrossLayerEditPlanner implements EditPlanner
         return 'cross_layer_ast';
     }
 
-    public function supports(string $action): bool
+    public function actions(): array
     {
-        return in_array(strtolower(trim($action)), CrossLayerRefactor::VALID_ACTIONS, true);
+        return CrossLayerRefactor::VALID_ACTIONS;
     }
 
     public function plan(WorkspaceModel $model, WorkspaceContext $context, EditIntent $intent): PatchPlan
@@ -92,8 +92,12 @@ final class CrossLayerEditPlanner implements EditPlanner
             if ('ambiguous_receiver' !== $spot->kind) {
                 continue;
             }
-            $arg = $spot->meta['argument'] ?? $spot->meta['route'] ?? null;
-            if (null !== $arg && $arg !== $intent->from) {
+            $arg = match ($intent->action) {
+                'rename-route' => $spot->meta['route'] ?? $spot->meta['argument'] ?? null,
+                'rename-template' => $spot->meta['template'] ?? null,
+                default => null,
+            };
+            if ($arg !== $intent->from) {
                 continue;
             }
             $already = false;

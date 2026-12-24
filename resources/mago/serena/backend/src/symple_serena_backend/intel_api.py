@@ -11,6 +11,8 @@ from symple_php_domain.intelligence import (
     intel_anomalies,
     intel_briefing,
     intel_calibrate,
+    intel_capabilities,
+    intel_impact,
     intel_domains,
     intel_drift,
     intel_evolution,
@@ -134,6 +136,24 @@ class IntelApi(FacadeApi):
         return intel_invariants(
             Path(project.project_root),
             check=check,
+            trust_project_code=is_project_code_authorized(),
+        )
+
+    @facade_method()
+    def capabilities(self) -> dict[str, Any]:
+        """List active sources, observers, intelligence actions and refactor planners."""
+        project = self._agent.get_active_project_or_raise()
+        return intel_capabilities(Path(project.project_root), trust_project_code=is_project_code_authorized())
+
+    @facade_method()
+    def impact(self, query: str, depth: int = 3, buffers: dict[str, str] | None = None) -> dict[str, Any]:
+        """Follow callers including protocol dependencies in the disk and unsaved buffer view."""
+        project = self._agent.get_active_project_or_raise()
+        return intel_impact(
+            Path(project.project_root),
+            query,
+            depth=depth,
+            buffers=buffers,
             trust_project_code=is_project_code_authorized(),
         )
 

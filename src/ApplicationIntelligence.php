@@ -4,27 +4,12 @@ declare(strict_types=1);
 
 namespace Minspec\Symple;
 
-use Minspec\Symple\Adapter\FileStore\LocalFileSystemStore;
-use Minspec\Symple\Adapter\Observer\CoverageStrengthObserver;
-use Minspec\Symple\Adapter\Observer\PlaneDriftObserver;
-use Minspec\Symple\Adapter\Observer\SecurityObserver;
-use Minspec\Symple\Adapter\Observer\WiringIntegrityObserver;
-use Minspec\Symple\Adapter\Observer\WorkerSafetyObserver;
-use Minspec\Symple\Adapter\Source\AssetsAndTranslationsFactSource;
-use Minspec\Symple\Adapter\Source\CompiledContainerFactSource;
-use Minspec\Symple\Adapter\Source\MarkdownDocsFactSource;
-use Minspec\Symple\Adapter\Source\PhpAstFactSource;
-use Minspec\Symple\Adapter\Source\RuntimeBrowserFactSource;
-use Minspec\Symple\Adapter\Source\TwigFactSource;
-use Minspec\Symple\Adapter\Source\YamlConfigFactSource;
 use Minspec\Symple\Contract\BlindSpot;
-use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Completeness;
 use Minspec\Symple\Contract\Finding;
 use Minspec\Symple\Contract\Plane;
-use Minspec\Symple\Contract\WorkspaceContext;
 use Minspec\Symple\Engine\CalibrationHarness;
-use Minspec\Symple\Engine\WorkspaceModel;
+use Minspec\Symple\Engine\Workspace;
 use Minspec\Symple\Preparation\PreparationSnapshot;
 use Minspec\Symple\Preparation\ProjectPath;
 
@@ -38,7 +23,7 @@ use Minspec\Symple\Preparation\ProjectPath;
  */
 final class ApplicationIntelligence
 {
-    public const VALID_ACTIONS = ['briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', 'overlay', 'drift', 'calibrate'];
+    public const VALID_ACTIONS = ['briefing', 'anomalies', 'domains', 'trace', 'simulate', 'evolution', 'invariants', 'overlay', 'drift', 'calibrate', 'impact', 'capabilities'];
     private const BUILTIN_EVENT_PREFIXES = ['kernel.', 'console.', 'workflow.', 'security.', 'mailer.', 'messenger.', 'scheduler.', 'debug.'];
     private const MUTATING_HTTP_METHODS = ['POST' => true, 'PUT' => true, 'PATCH' => true, 'DELETE' => true];
     private const ECOSYSTEM_WATCH_PACKAGES = [
@@ -78,17 +63,20 @@ final class ApplicationIntelligence
     private readonly DocsIndex $docsIndex;
     private readonly EvolutionLedger $evolutionLedger;
     private readonly BrowserDiagnostics $browserDiagnostics;
+    private readonly WorkspaceFactory $workspaces;
 
     public function __construct(
         private readonly ProjectInspector $inspector = new ProjectInspector(),
         ?DocsIndex $docsIndex = null,
         ?EvolutionLedger $evolutionLedger = null,
         ?BrowserDiagnostics $browserDiagnostics = null,
+        ?WorkspaceFactory $workspaces = null,
     ) {
         $this->snapshot = new PreparationSnapshot();
         $this->docsIndex = $docsIndex ?? new DocsIndex($inspector);
         $this->evolutionLedger = $evolutionLedger ?? new EvolutionLedger();
         $this->browserDiagnostics = $browserDiagnostics ?? new BrowserDiagnostics($inspector);
+        $this->workspaces = $workspaces ?? new WorkspaceFactory($this->docsIndex, $this->browserDiagnostics);
     }
 
     /**
@@ -124,14 +112,27 @@ final class ApplicationIntelligence
             ] + $history;
         }
 
-        if (in_array($action, ['overlay', 'drift', 'calibrate'], true)) {
-            $buffers = $this->parseBuffersOption($options['buffers'] ?? '');
-            $ecosystem = $this->detectEcosystem($root);
+        if (in_array($action, ['overlay', 'drift', 'calibrate', 'impact', 'capabilities'], true)) {
+            $workspace = $this->workspaces->open(
+                $root,
+                $layout['state_dir'],
+                $this->parseBuffersOption($options['buffers'] ?? ''),
+                'overlay' === $action || 'calibrate' === $action
+                    ? true === ($this->detectEcosystem($root)['capabilities']['worker_mode_runtime'] ?? false)
+                    : false,
+            );
 
             return match ($action) {
-                'overlay' => $this->overlayResult($root, $layout['state_dir'], $buffers, $ecosystem),
-                'drift' => $this->driftResult($root, $layout['state_dir'], $buffers),
-                'calibrate' => $this->calibrateResult($root, $layout['state_dir'], $buffers, $ecosystem),
+                'capabilities' => [
+                    'status' => 'completed',
+                    'action' => $action,
+                    'summary' => 'Active workspace adapters and actions.',
+                    'intel' => self::VALID_ACTIONS,
+                ] + $workspace->capabilities(),
+                'impact' => $this->impactResult($workspace, trim((string) ($options['query'] ?? '')), $this->validatedDepth($options['depth'] ?? 3)),
+                'overlay' => $this->overlayResult($workspace),
+                'drift' => $this->driftResult($workspace),
+                'calibrate' => $this->calibrateResult($workspace),
             };
         }
 
@@ -1671,53 +1672,44 @@ final class ApplicationIntelligence
         return $out;
     }
 
-    /**
-     * @param array<string, string> $buffers
-     *
-     * @return array{0: WorkspaceModel, 1: Budget}
-     */
-    private function composeMultiPlaneModel(string $root, string $stateDir, array $buffers): array
+    /** @return array<string, mixed> */
+    private function impactResult(Workspace $workspace, string $query, int $depth): array
     {
-        $budget = new Budget(maxSteps: 10_000);
-        $context = new WorkspaceContext(
-            root: $root,
-            stateDir: $stateDir,
-            fileStore: new LocalFileSystemStore($root),
-            budget: $budget,
-            buffers: $buffers,
-        );
-        $sources = [
-            new CompiledContainerFactSource(),
-            new PhpAstFactSource(),
-            new TwigFactSource(),
-            new YamlConfigFactSource(),
-            new AssetsAndTranslationsFactSource(),
-            new MarkdownDocsFactSource($this->docsIndex),
-            new RuntimeBrowserFactSource($this->browserDiagnostics),
+        if ('' === $query) {
+            throw new \InvalidArgumentException('Impact requires a node ID or name.');
+        }
+        $model = $workspace->model();
+        $resolution = $model->resolveEffective($query);
+        $result = [
+            'action' => 'impact',
+            'view' => 'effective',
+            'depth' => $depth,
+            'resolution' => $resolution->toArray(),
+            'buffered_files' => $workspace->context->bufferedPaths(),
+            'completeness' => $model->completeness()->value,
+            'complete' => $resolution->isResolved() && Completeness::Complete === $model->completeness(),
         ];
+        if (!$resolution->isResolved()) {
+            return $result + [
+                'status' => 'incomplete',
+                'summary' => 'Impact target is ambiguous or absent from disk and unsaved buffers.',
+                'blind_spots' => array_map(static fn (BlindSpot $spot): array => $spot->toArray(), $model->blindSpots()),
+            ];
+        }
+        $impact = $model->impact($resolution->resolvedId, $depth);
 
-        return [WorkspaceModel::compose($context, $sources), $budget];
+        return $result + [
+            'status' => 'completed',
+            'summary' => sprintf('Found %d dependent node(s) on disk and in buffers.', count($impact['nodes']) - 1),
+        ] + $impact;
     }
 
-    /**
-     * @param array<string, string> $buffers
-     * @param array<string, mixed>  $ecosystem
-     *
-     * @return array<string, mixed>
-     */
-    private function overlayResult(string $root, string $stateDir, array $buffers, array $ecosystem): array
+    /** @return array<string, mixed> */
+    private function overlayResult(Workspace $workspace): array
     {
-        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
-        $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
-
-        $observers = [
-            new PlaneDriftObserver(),
-            new WiringIntegrityObserver(),
-            new SecurityObserver(),
-            new WorkerSafetyObserver($workerMode),
-            new CoverageStrengthObserver(),
-        ];
-
+        $model = $workspace->model();
+        $budget = $workspace->context->budget;
+        $buffers = $workspace->context->buffers;
         $allFindings = [];
         $assessments = [];
         $completeness = $model->completeness();
@@ -1726,7 +1718,7 @@ final class ApplicationIntelligence
         foreach ($model->blindSpots() as $spot) {
             $blindSpots[spl_object_id($spot)] = $spot;
         }
-        foreach ($observers as $observer) {
+        foreach ($workspace->observers as $observer) {
             $assessment = $observer->analyze($model, $budget);
             $assessments[$observer->name()] = $assessment->toArray();
             $completeness = Completeness::worst($completeness, $assessment->completeness);
@@ -1774,15 +1766,14 @@ final class ApplicationIntelligence
         ];
     }
 
-    /**
-     * @param array<string, string> $buffers
-     *
-     * @return array<string, mixed>
-     */
-    private function driftResult(string $root, string $stateDir, array $buffers): array
+    /** @return array<string, mixed> */
+    private function driftResult(Workspace $workspace): array
     {
-        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
-        $assessment = (new PlaneDriftObserver())->analyze($model, $budget);
+        $observer = $workspace->observer('plane_drift');
+        $model = $workspace->model();
+        $budget = $workspace->context->budget;
+        $assessment = $observer->analyze($model, $budget);
+        $buffers = $workspace->context->buffers;
 
         $planes = array_map(static fn (Plane $p): string => $p->value, $model->planes());
         sort($planes, SORT_STRING);
@@ -1807,18 +1798,11 @@ final class ApplicationIntelligence
         ];
     }
 
-    /**
-     * @param array<string, string> $buffers
-     * @param array<string, mixed>  $ecosystem
-     *
-     * @return array<string, mixed>
-     */
-    private function calibrateResult(string $root, string $stateDir, array $buffers, array $ecosystem): array
+    /** @return array<string, mixed> */
+    private function calibrateResult(Workspace $workspace): array
     {
-        [$model, $budget] = $this->composeMultiPlaneModel($root, $stateDir, $buffers);
-        $workerMode = true === ($ecosystem['capabilities']['worker_mode_runtime'] ?? false);
-
-        $report = (new CalibrationHarness())->evaluateStandardSuite($workerMode, $budget);
+        $model = $workspace->model();
+        $report = (new CalibrationHarness())->evaluateStandardSuite(array_values($workspace->observers), $workspace->context->budget);
         $calibrationStatus = (string) ($report['status'] ?? CalibrationHarness::STATUS_UNCALIBRATED);
         unset($report['status']);
 

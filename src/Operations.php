@@ -14,7 +14,7 @@ final class Operations
     private readonly DocsIndex $docsIndex;
     private readonly AstQuery $astQuery;
     private readonly ApplicationIntelligence $applicationIntelligence;
-    private readonly CrossLayerRefactor $crossLayerRefactor;
+    private readonly RefactorOperation $refactor;
     private readonly EnvironmentSetup $environmentSetup;
     private readonly EnvironmentStatus $environmentStatus;
 
@@ -30,7 +30,8 @@ final class Operations
         ?DocsIndex $docsIndex = null,
         ?AstQuery $astQuery = null,
         ?ApplicationIntelligence $applicationIntelligence = null,
-        ?CrossLayerRefactor $crossLayerRefactor = null,
+        ?RefactorOperation $refactor = null,
+        ?WorkspaceFactory $workspaces = null,
     ) {
         $this->browserDiagnostics = $browserDiagnostics ?? new BrowserDiagnostics($inspector);
         $this->preparation = $preparation ?? new SymfonyPreparation($inspector);
@@ -38,8 +39,9 @@ final class Operations
         $this->docsIndex = $docsIndex ?? new DocsIndex($inspector);
         $this->astQuery = $astQuery ?? new AstQuery($inspector);
         $this->symfonyGraph = $symfonyGraph ?? new SymfonyGraph($inspector, $this->docsIndex);
-        $this->applicationIntelligence = $applicationIntelligence ?? new ApplicationIntelligence($inspector, $this->docsIndex, null, $this->browserDiagnostics);
-        $this->crossLayerRefactor = $crossLayerRefactor ?? new CrossLayerRefactor($inspector, $this->docsIndex);
+        $workspaces ??= new WorkspaceFactory($this->docsIndex, $this->browserDiagnostics);
+        $this->applicationIntelligence = $applicationIntelligence ?? new ApplicationIntelligence($inspector, $this->docsIndex, null, $this->browserDiagnostics, $workspaces);
+        $this->refactor = $refactor ?? new RefactorOperation($inspector, $workspaces);
         $this->environmentSetup = $environmentSetup ?? new EnvironmentSetup($inspector);
         $this->environmentStatus = $environmentStatus ?? new EnvironmentStatus($inspector, $this->preparation, $nativeTools);
     }
@@ -115,7 +117,7 @@ final class Operations
                     (string) ($arguments['action'] ?? 'briefing'),
                     $arguments,
                 ),
-                'refactor' => $this->crossLayerRefactor->execute(
+                'refactor' => $this->refactor->execute(
                     $root,
                     (string) ($arguments['action'] ?? ''),
                     $arguments,

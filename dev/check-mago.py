@@ -363,11 +363,15 @@ async def check_installed(launcher: Path, root: Path) -> None:
             assert json.loads(await repl("json.dumps(s.ast.php(kind='method', attribute='Route'))"))["total"] >= 1
             briefing = json.loads(await repl("json.dumps(s.intel.briefing())"))
             assert briefing["complete"] is True and briefing["ecosystem"]["symfony_version"], briefing
+            capabilities = json.loads(await repl("json.dumps(s.intel.capabilities())"))
+            assert capabilities["refactor"]["rename-route"] == "cross_layer_ast", capabilities
             dev_ctrl = "src/Controller/DevelopmentController.php"
             buf_src = (root / dev_ctrl).read_text().replace("development_home", "development_landing")
             sha_before = hashlib.sha256((root / dev_ctrl).read_bytes()).hexdigest()
             overlay = json.loads(await repl(f"json.dumps(s.intel.overlay(buffers={{{dev_ctrl!r}: {buf_src!r}}}))"))
             assert "buffer" in overlay["planes"] and any(f["category"] == "plane_drift" for f in overlay["findings"]), overlay
+            impact = json.loads(await repl(f"json.dumps(s.intel.impact('route:development_landing', buffers={{{dev_ctrl!r}: {buf_src!r}}}))"))
+            assert impact["resolution"]["resolved_id"] == "route:development_landing", impact
             assert hashlib.sha256((root / dev_ctrl).read_bytes()).hexdigest() == sha_before
 
             # Serena LSP diagnostics + live edit + stale refusal + refresh.

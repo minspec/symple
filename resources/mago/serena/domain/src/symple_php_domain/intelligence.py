@@ -218,6 +218,40 @@ def _validate_buffers(buffers: dict[str, str] | None) -> str | None:
     return json.dumps(cleaned, separators=(",", ":"))
 
 
+def intel_capabilities(
+    workspace_root: Path,
+    *,
+    trust_project_code: Any = False,
+    php_binary: str | None = None,
+) -> dict[str, Any]:
+    return _run_symple_command(
+        workspace_root, "intel", ["capabilities"], trust_project_code=trust_project_code, php_binary=php_binary,
+    )
+
+
+def intel_impact(
+    workspace_root: Path,
+    query: str,
+    *,
+    depth: int = 3,
+    buffers: dict[str, str] | None = None,
+    trust_project_code: Any = False,
+    php_binary: str | None = None,
+) -> dict[str, Any]:
+    require_project_trust(trust_project_code)
+    if not isinstance(query, str) or not query.strip() or query.strip().startswith("-"):
+        raise ValueError("Impact requires a node ID or name.")
+    if type(depth) is not int or not 1 <= depth <= 6:
+        raise ValueError("Impact depth must be an integer between 1 and 6.")
+    args = ["impact", query.strip(), f"--depth={depth}"]
+    encoded = _validate_buffers(buffers)
+    if encoded is not None:
+        args.append(f"--buffers={encoded}")
+    return _run_symple_command(
+        workspace_root, "intel", args, trust_project_code=trust_project_code, php_binary=php_binary,
+    )
+
+
 def intel_overlay(
     workspace_root: Path,
     *,
@@ -310,6 +344,8 @@ __all__ = [
     "intel_anomalies",
     "intel_briefing",
     "intel_calibrate",
+    "intel_capabilities",
+    "intel_impact",
     "intel_domains",
     "intel_drift",
     "intel_evolution",

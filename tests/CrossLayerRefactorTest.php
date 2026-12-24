@@ -59,6 +59,7 @@ PHP);
 
         $rename = ['action' => 'rename-route', 'from' => 'order_show', 'to' => 'order_view', 'apply' => true];
         $blocked = $this->driver->run('refactor', $rename);
+        self::assertSame('cross_layer_ast', $blocked['data']['planner']);
         self::assertFalse($blocked['data']['applied']);
         self::assertSame(['references_route'], array_column($blocked['data']['dynamic_warnings'], 'kind'));
         $result = $this->driver->run('refactor', $rename + ['acknowledge_dynamic' => true]);

@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Engine;
 
-use Minspec\Symple\Adapter\Observer\CoverageStrengthObserver;
-use Minspec\Symple\Adapter\Observer\PlaneDriftObserver;
-use Minspec\Symple\Adapter\Observer\SecurityObserver;
-use Minspec\Symple\Adapter\Observer\WiringIntegrityObserver;
-use Minspec\Symple\Adapter\Observer\WorkerSafetyObserver;
 use Minspec\Symple\Contract\BlindSpot;
 use Minspec\Symple\Contract\Budget;
 use Minspec\Symple\Contract\Certainty;
@@ -173,24 +168,17 @@ final class CalibrationHarness
     }
 
     /**
-     * Evaluate all five production observers against independent, in-memory known-broken
+     * Evaluate active observers against independent, in-memory known-broken
      * and known-valid control fixtures so calibration proves genuine detection capability
      * and false-positive silence without mutating any project files.
      *
+     * @param list<Observer> $observers
+     *
      * @return array<string, mixed>
      */
-    public function evaluateStandardSuite(bool $workerMode = false, ?Budget $budget = null): array
+    public function evaluateStandardSuite(array $observers, Budget $budget): array
     {
-        $budget ??= new Budget(maxSteps: 500);
         $model = $this->buildStandardCalibrationModel();
-
-        $observers = [
-            new PlaneDriftObserver(),
-            new WiringIntegrityObserver(),
-            new SecurityObserver(),
-            new WorkerSafetyObserver($workerMode),
-            new CoverageStrengthObserver(),
-        ];
 
         $expectedBrokenControls = [
             ['observer' => 'plane_drift', 'category' => 'plane_drift', 'target' => 'route:cal_old_checkout'],
@@ -209,7 +197,10 @@ final class CalibrationHarness
             ['observer' => 'coverage_strength', 'category' => 'weak_test_coverage', 'target' => 'symbol:App\\Calibration\\TestedService'],
         ];
 
-        return $this->evaluate($model, $observers, $expectedBrokenControls, $validControls, $budget);
+        $names = array_map(static fn (Observer $observer): string => $observer->name(), $observers);
+        $active = static fn (array $control): bool => in_array($control['observer'], $names, true);
+
+        return $this->evaluate($model, $observers, array_values(array_filter($expectedBrokenControls, $active)), array_values(array_filter($validControls, $active)), $budget);
     }
 
     private function buildStandardCalibrationModel(): WorkspaceModel

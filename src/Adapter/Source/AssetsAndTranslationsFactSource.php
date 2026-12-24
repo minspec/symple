@@ -179,7 +179,7 @@ final class AssetsAndTranslationsFactSource implements FactSource
             'synapse' => $isSynapse,
         ];
 
-        // Ambient Turbo confirm protocol handler registration (e.g. UXor ConfirmDialog).
+        // Text can occur in a comment or behind a runtime flag. It only suggests ownership.
         $mechanisms = [];
         if (str_contains($raw, 'Turbo.config.forms.confirm')) {
             $mechanisms[] = 'Turbo.config.forms.confirm';
@@ -195,7 +195,7 @@ final class AssetsAndTranslationsFactSource implements FactSource
                 relation: 'handles_protocol',
                 object: $protoId,
                 plane: $plane,
-                certainty: Certainty::Proven,
+                certainty: Certainty::Heuristic,
                 source: $this->name(),
                 evidence: [
                     'file' => $rel,
