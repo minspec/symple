@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Minspec\Symple\Engine;
 
+use Minspec\Symple\Contract\AdapterRegistry;
 use Minspec\Symple\Contract\EditPlanner;
 use Minspec\Symple\Contract\FactSource;
 use Minspec\Symple\Contract\Observer;
 use Minspec\Symple\Contract\WorkspaceContext;
+use Minspec\Symple\Contract\WorkspaceExtension;
 
 /** Resolved operation scope. Discovery never needs to observe files or plan an edit. */
 final readonly class Workspace
@@ -19,29 +21,26 @@ final readonly class Workspace
     /** @var array<string, EditPlanner> */
     private array $actions;
 
-    /** @param iterable<FactSource|Observer|EditPlanner> $adapters */
-    public function __construct(public WorkspaceContext $context, iterable $adapters)
+    private array $history;
+
+    public function __construct(public WorkspaceContext $context, AdapterRegistry $registry)
     {
-        $sources = $observers = $actions = $seen = [];
-        foreach ($adapters as $adapter) {
+        $this->history = $registry->history();
+        $sources = $observers = $actions = [];
+        foreach ($registry->active() as $adapter) {
             $name = $adapter->name();
-            $port = match (true) {
-                $adapter instanceof FactSource => 'source',
-                $adapter instanceof Observer => 'observer',
-                $adapter instanceof EditPlanner => 'planner',
-            };
-            if ('' === trim($name) || isset($seen[$port][$name])) {
-                throw new \InvalidArgumentException("Invalid or duplicate $port name: $name");
-            }
-            $seen[$port][$name] = true;
             if ($adapter instanceof FactSource) {
                 $sources[$name] = $adapter;
             } elseif ($adapter instanceof Observer) {
                 $observers[$name] = $adapter;
             } elseif ($adapter instanceof EditPlanner) {
-                foreach ($adapter->actions() as $action) {
-                    if (isset($actions[$action]) || '' === trim($action)) {
-                        throw new \InvalidArgumentException('Invalid or conflicting refactor action: '.$action);
+                $supported = $adapter->actions();
+                if ([] === $supported || !array_is_list($supported)) {
+                    throw new \InvalidArgumentException("Planner $name must declare a non-empty list of actions.");
+                }
+                foreach ($supported as $action) {
+                    if (!is_string($action) || '' === $action || trim($action) !== $action || strtolower($action) !== $action || str_starts_with($action, '-') || isset($actions[$action])) {
+                        throw new \InvalidArgumentException('Invalid or conflicting refactor action for planner '.$name);
                     }
                     $actions[$action] = $adapter;
                 }
@@ -71,6 +70,8 @@ final readonly class Workspace
     public function capabilities(): array
     {
         return [
+            'extension_api' => WorkspaceExtension::API,
+            'adapters' => $this->history,
             'sources' => array_map(static fn (FactSource $source): string => $source->plane()->value, $this->sources),
             'observers' => array_keys($this->observers),
             'refactor' => array_map(static fn (EditPlanner $planner): string => $planner->name(), $this->actions),

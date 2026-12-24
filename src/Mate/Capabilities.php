@@ -237,6 +237,7 @@ final class Capabilities
      * @param int    $depth    Traversal depth (1-6; 0 uses action default: 6 for trace, 3 for simulate and impact).
      * @param int    $limit    Maximum results (0 uses action default: 50 for anomalies, 10 for evolution).
      * @param bool   $check    Enforce architectural invariants (returns status=incomplete when violations exist).
+     * @param bool $trustProjectCode Allow configured workspace extensions to execute for this call.
      */
     #[MateTool('symple_intel', description: 'Proactive whole-application intelligence: architectural briefing, 12 cross-plane anomaly detectors, bounded-context domain clustering, full multi-layer execution traces, pre-flight change simulation with exact required tests, workspace capabilities, impact with unsaved buffers, overlays/drift/calibration, temporal evolution deltas, and architectural invariant gates.')]
     public function intel(
@@ -249,9 +250,11 @@ final class Capabilities
         int $depth = 0,
         int $limit = 0,
         bool $check = false,
+        bool $trustProjectCode = false,
     ): string {
         $args = [
             'project_root' => $this->projectRoot,
+            'trust_project_code' => $trustProjectCode,
             'action' => $action,
             'query' => $query,
             'targets' => $targets,
@@ -271,11 +274,12 @@ final class Capabilities
     }
 
     /**
-     * @param string $action             Refactor action: rename-route, rename-template, or rename-parameter.
+     * @param string $action             Planner action listed by intel capabilities.
      * @param string $from               Existing route name, logical template path, or parameter name.
      * @param string $to                 New route name, logical template path, or parameter name.
      * @param bool   $apply              Apply edits transactionally to disk (false returns AST-verified dry-run preview).
      * @param bool   $acknowledgeDynamic Allow apply when dynamic expressions exist in the semantic graph or AST.
+     * @param bool $trustProjectCode Allow configured workspace extensions to execute for this call.
      */
     #[MateTool('symple_refactor', description: 'Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter). Defaults to dry-run preview.')]
     public function refactor(
@@ -284,9 +288,11 @@ final class Capabilities
         string $to,
         bool $apply = false,
         bool $acknowledgeDynamic = false,
+        bool $trustProjectCode = false,
     ): string {
         return ResponseEncoder::encodeUntrusted($this->operations->run('refactor', [
             'project_root' => $this->projectRoot,
+            'trust_project_code' => $trustProjectCode,
             'action' => $action,
             'from' => $from,
             'to' => $to,

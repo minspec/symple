@@ -28,6 +28,35 @@ final class ApplicationIntelligenceTest extends TestCase
         $this->workspace->cleanup();
     }
 
+    public function testConfiguredExtensionsCannotBeSilentlySkippedOrLeakAcrossOperations(): void
+    {
+        $settings = ['extensions' => ['Shop\\Rules'], 'disabled-adapters' => ['observer:plane_drift']];
+        $this->workspace->writeJson('composer.json', ['extra' => ['symple' => $settings]]);
+        $this->workspace->write('templates/cart.html.twig', "{{ path('cart') }}");
+        $discovery = $this->driver->assertCliMateParity(
+            'intel', ['action' => 'capabilities'], 'intel', ['action' => 'capabilities'], 2,
+        )['cli']['data'];
+        self::assertSame(['Shop\\Rules'], $discovery['pending_extensions']);
+        $edit = ['action' => 'rename-route', 'from' => 'cart', 'to' => 'basket', 'apply' => true];
+        $blocked = $this->driver->run('refactor', $edit);
+        self::assertStringContainsString('--trust-project-code', $blocked['summary']);
+        $missing = $this->driver->run('refactor', $edit + ['trust_project_code' => true]);
+        self::assertSame('failed', $missing['status']);
+        self::assertSame("{{ path('cart') }}", file_get_contents($this->workspace->root.'/templates/cart.html.twig'));
+
+        unset($settings['extensions']);
+        $this->workspace->writeJson('composer.json', ['extra' => ['symple' => $settings]]);
+        $active = $this->driver->run('intel', ['action' => 'capabilities'])['data'];
+        self::assertNotContains('drift', $active['intel']);
+        self::assertNotContains('plane_drift', $active['observers']);
+        $calibration = $this->driver->run('intel', ['action' => 'calibrate'])['data'];
+        self::assertTrue($calibration['calibrated']);
+        self::assertCount(4, $calibration['results']);
+        self::assertSame('failed', $this->driver->run('intel', ['action' => 'drift'])['status']);
+        $this->workspace->writeJson('composer.json', ['name' => 'shop/app']);
+        self::assertSame('completed', $this->driver->run('intel', ['action' => 'drift'])['status']);
+    }
+
     public function testTwentySemanticNodeKindsStaticFactsAndZeroSecretLeakage(): void
     {
         $graph = $this->prepareRichApplication();

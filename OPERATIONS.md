@@ -405,6 +405,7 @@ Whole-application intelligence: architectural briefing, 12 cross-plane proactive
 - `[<query>]` — Target semantic node ID or file path (for trace, impact or simulate)
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--trust-project-code]` — Acknowledge execution of this trusted application and its native tools
 - `[--targets TARGETS]` — Comma-separated semantic node IDs or project-relative file paths for simulate
 - `[--buffers BUFFERS]` — JSON object mapping project-relative paths to unsaved buffer contents (for impact, overlay, drift, or calibrate)
 - `[--severity SEVERITY]` — Filter anomalies by severity: high, medium, or low
@@ -431,11 +432,12 @@ Refresh sanitized compiled Symfony wiring for Mago/Serena.
 
 Zero-regex AST-verified transactional cross-layer refactoring across PHP, Twig, YAML, and Markdown docs (rename-route, rename-template, rename-parameter).
 
-- `<action>` — rename-route, rename-template, or rename-parameter
+- `<action>` — Planner action from intel capabilities (built-ins: rename-route, rename-template, rename-parameter)
 - `<from>` — Existing route name, logical template path, or parameter name
 - `<to>` — New route name, logical template path, or parameter name
 - `[--format FORMAT]` — text or json
 - `[--project-root PROJECT-ROOT]` — Explicit application directory; defaults to current directory
+- `[--trust-project-code]` — Acknowledge execution of this trusted application and its native tools
 - `[--apply]` — Execute the AST-verified transactional refactor on disk (defaults to dry-run preview)
 - `[--acknowledge-dynamic]` — Permit apply even when dynamic expressions exist in the semantic graph or AST
 

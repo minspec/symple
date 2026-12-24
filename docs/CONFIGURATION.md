@@ -56,6 +56,8 @@ Every directory, filename, MCP server key, module toggle, and automatic bootstra
 | `browser-output` | `var/symple/browser-diagnostics.json` | Default project-relative output path for headless browser diagnostics |
 | `auto-setup` | `true` | Configure the project and initialize and discover Mate on development installs and updates. Set to false for manual setup. |
 | `allow-regex-search` | `false` | Keep Serena regex search/bulk-replace APIs (`fs.search_for_pattern`, `edit.replace_in_files`) disabled by default in favor of graph, AST, and docs facades; set to true to re-enable them. |
+| `extensions` | `[]` | Ordered Composer class names implementing WorkspaceExtension. Only explicitly trusted workspace operations load them. |
+| `disabled-adapters` | `[]` | Adapter IDs disabled after extensions run, for example `observer:coverage_strength`. |
 | `modules` | `mago, serena, browser, profiler, debug, maker, monolog` | Map of module names to booleans (all enabled by default) |
 
 ## Setup defaults
@@ -98,7 +100,7 @@ The launcher uses these local image tags by default. Set `SYMPLE_MAGO_IMAGE` on 
 | Provider | Default image |
 | --- | --- |
 | Mago CLI | `symple-mago-cli:1.68.0-php8.6.1` |
-| Serena | `symple-mago-serena:1.68.0-d7cb7a7-19` |
+| Serena | `symple-mago-serena:1.68.0-d7cb7a7-20` |
 
 Run `vendor/bin/symple-mago image cli` or `vendor/bin/symple-mago image serena` to see the selection on your host.
 See [provider preparation](../OPERATIONS.md#prepare-the-providers-on-the-docker-host) to build or pull it.

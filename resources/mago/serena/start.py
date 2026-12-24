@@ -50,6 +50,7 @@ INCLUDED_APIS = [
     "intel.overlay",
     "intel.drift",
     "intel.calibrate",
+    "intel.refactor",
     "intel.rename_route",
     "intel.rename_template",
     "intel.rename_parameter",

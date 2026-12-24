@@ -200,6 +200,23 @@ class IntelApi(FacadeApi):
         )
 
     @facade_method(can_edit=True)
+    def refactor(
+        self,
+        action: str,
+        old_value: str,
+        new_value: str,
+        apply: bool = False,
+        acknowledge_dynamic: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or apply a planner action listed by capabilities()."""
+        project = self._agent.get_active_project_or_raise()
+        return refactor_cross_layer(
+            Path(project.project_root), action, old_value, new_value,
+            apply=apply, acknowledge_dynamic=acknowledge_dynamic,
+            trust_project_code=is_project_code_authorized(),
+        )
+
+    @facade_method(can_edit=True)
     def rename_route(
         self,
         old_name: str,
@@ -215,16 +232,7 @@ class IntelApi(FacadeApi):
         :param apply: set True to write verified edits atomically to disk.
         :param acknowledge_dynamic: permit apply when dynamic route references exist.
         """
-        project = self._agent.get_active_project_or_raise()
-        return refactor_cross_layer(
-            Path(project.project_root),
-            "rename-route",
-            old_name,
-            new_name,
-            apply=apply,
-            acknowledge_dynamic=acknowledge_dynamic,
-            trust_project_code=is_project_code_authorized(),
-        )
+        return self.refactor("rename-route", old_name, new_name, apply, acknowledge_dynamic)
 
     @facade_method(can_edit=True)
     def rename_template(
@@ -242,16 +250,7 @@ class IntelApi(FacadeApi):
         :param apply: set True to write verified edits and move the template atomically.
         :param acknowledge_dynamic: permit apply when dynamic template references exist.
         """
-        project = self._agent.get_active_project_or_raise()
-        return refactor_cross_layer(
-            Path(project.project_root),
-            "rename-template",
-            old_template,
-            new_template,
-            apply=apply,
-            acknowledge_dynamic=acknowledge_dynamic,
-            trust_project_code=is_project_code_authorized(),
-        )
+        return self.refactor("rename-template", old_template, new_template, apply, acknowledge_dynamic)
 
     @facade_method(can_edit=True)
     def rename_parameter(
@@ -269,13 +268,4 @@ class IntelApi(FacadeApi):
         :param apply: set True to write verified edits atomically to disk.
         :param acknowledge_dynamic: permit apply when dynamic parameter lookups exist.
         """
-        project = self._agent.get_active_project_or_raise()
-        return refactor_cross_layer(
-            Path(project.project_root),
-            "rename-parameter",
-            old_name,
-            new_name,
-            apply=apply,
-            acknowledge_dynamic=acknowledge_dynamic,
-            trust_project_code=is_project_code_authorized(),
-        )
+        return self.refactor("rename-parameter", old_name, new_name, apply, acknowledge_dynamic)
